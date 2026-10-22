@@ -42,12 +42,13 @@ service cloud.firestore {
     match /departments/{id} {
       allow read: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId);
       allow create: if validTenantCreate() && isManager();
-      allow update, delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
+      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
+      allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
     }
     match /attendance/{id} {
       allow read: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId);
       allow create: if validTenantCreate() && (isManager() || request.resource.data.employeeUid == request.auth.uid);
-      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
+      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
       allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
     }
     match /leaveRequests/{id} {
@@ -55,18 +56,23 @@ service cloud.firestore {
         (isManager() || resource.data.employeeUid == request.auth.uid);
       allow create: if validTenantCreate() && request.resource.data.employeeUid == request.auth.uid;
       allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) &&
+        request.resource.data.organizationId == resource.data.organizationId &&
         (isManager() || (resource.data.employeeUid == request.auth.uid &&
           request.resource.data.status == resource.data.status));
       allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
     }
     match /performanceReviews/{id} {
       allow read: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId);
-      allow write: if validTenantCreate() && isManager();
+      allow create: if validTenantCreate() && isManager();
+      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
+      allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
     }
     match /payrollRecords/{id} {
       allow read: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) &&
         (isManager() || resource.data.employeeUid == request.auth.uid);
-      allow write: if validTenantCreate() && isManager();
+      allow create: if validTenantCreate() && isManager();
+      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
+      allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
     }
     match /{document=**} {
       allow read, write: if false;
