@@ -11,7 +11,7 @@ import {
   PieChart, Pie, Cell
 } from "recharts";
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, type User } from "firebase/auth";
-import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
+import { addDoc, collection, doc, onSnapshot, query, serverTimestamp, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, firebaseConfigured, functions } from "./lib/firebase";
 
@@ -53,6 +53,8 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [showEmployeeForm, setShowEmployeeForm] = useState(false);
+  const [employeeForm, setEmployeeForm] = useState({ fullName: "", email: "", jobTitle: "", department: "" });
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -102,6 +104,37 @@ export default function App() {
   }
 
   async function handleLogout() { await signOut(auth); setNotice("You have signed out."); }
+
+  async function saveEmployee(event: FormEvent) {
+    event.preventDefault();
+    if (!user || !profile?.organizationId) {
+      setNotice("Create or sign in to your organization workspace before adding employees.");
+      return;
+    }
+    setBusy(true);
+    setAuthError("");
+    try {
+      await addDoc(collection(db, "employees"), {
+        organizationId: profile.organizationId,
+        fullName: employeeForm.fullName.trim(),
+        email: employeeForm.email.trim().toLowerCase(),
+        jobTitle: employeeForm.jobTitle.trim(),
+        department: employeeForm.department.trim() || "Unassigned",
+        status: "Active",
+        employmentStatus: "Active",
+        createdBy: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      setEmployeeForm({ fullName: "", email: "", jobTitle: "", department: "" });
+      setShowEmployeeForm(false);
+      setNotice("Employee added to your organization.");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not add this employee.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const isLive = Boolean(user && profile?.organizationId);
   const employeeCount = isLive ? employees.length : 248;
@@ -169,7 +202,7 @@ export default function App() {
               <h1>{active === "Overview" ? <>Good morning, {displayName.split(" ")[0]} <span className="wave">✳</span></> : active}</h1>
               <p>{active === "Overview" ? "Here’s what’s happening with your team today." : `Your ${active.toLowerCase()} workspace, all in one place.`}</p>
             </div>
-            <div className="heading-actions"><button className="button-secondary" onClick={() => setNotice("Your report is ready to export once live organization data is connected.")}><Download size={16} /> Export report</button><button className="button-primary" onClick={() => { setAuthMode(user ? "login" : "register"); setShowAuth(true); }}><Plus size={17} /> {user ? "Invite a teammate" : "Get started"}</button></div>
+            <div className="heading-actions"><button className="button-secondary" onClick={() => setNotice("Your report is ready to export once live organization data is connected.")}><Download size={16} /> Export report</button><button className="button-primary" onClick={() => user && profile?.organizationId ? setShowEmployeeForm(true) : (setAuthMode("register"), setShowAuth(true))}><Plus size={17} /> {user && profile?.organizationId ? "Add employee" : "Get started"}</button></div>
           </section>
 
           <section className="metric-grid">
@@ -199,13 +232,15 @@ export default function App() {
               {(isLive ? visibleEmployees.slice(0, 6).map((e) => ({ initials: initials(e.fullName || e.name || e.email || "N"), name: e.fullName || e.name || "New employee", role: e.jobTitle || "Team member", department: e.department || "Unassigned", status: e.status || e.employmentStatus || "Active", color: "blue", id: e.id })) : activitySeed.filter((e) => [e.name, e.role, e.department].some((v) => v.toLowerCase().includes(search.toLowerCase())))).map((person) => <tr key={"id" in person ? person.id : person.name}><td><div className="person-cell"><span className={`person-avatar avatar-${person.color}`}>{person.initials}</span><span><strong>{person.name}</strong><small>{person.role}</small></span></div></td><td><span className="department-name">{person.department}</span></td><td><span className="employment-pill"><i /> Active</span></td><td><span className={`status-pill ${person.status.toLowerCase().replace(/\s/g, "-")}`}><i />{person.status}</span></td><td><button className="row-more" aria-label={`More options for ${person.name}`} onClick={() => setNotice(`Employee profile: ${person.name}`)}><MoreHorizontal size={18} /></button></td></tr>)}
               {isLive && visibleEmployees.length === 0 && <tr><td colSpan={5} className="empty-state"><Users size={22} /><strong>No employees yet</strong><span>Add your first team member to see them here.</span></td></tr>}
             </tbody></table></div>
-            <div className="table-footer"><span>Showing <strong>{isLive ? Math.min(visibleEmployees.length, 6) : 4}</strong> of <strong>{employeeCount}</strong> employees</span><button onClick={() => setActive("Employees")}>Manage people <ArrowUpRight size={14} /></button></div>
+            <div className="table-footer"><span>Showing <strong>{isLive ? Math.min(visibleEmployees.length, 6) : 4}</strong> of <strong>{employeeCount}</strong> employees</span><button onClick={() => isLive ? setShowEmployeeForm(true) : (setAuthMode("register"), setShowAuth(true))}>Manage people <ArrowUpRight size={14} /></button></div>
           </section>
 
           <section className="bottom-callout"><div className="callout-icon"><UserRoundPlus size={21} /></div><div><strong>Your workspace, your way.</strong><p>Bring everyone together. Invite your team and make Nexora yours.</p></div><button onClick={() => { setAuthMode("register"); setShowAuth(true); }}>Set up your workspace <ArrowUpRight size={15} /></button><button className="callout-close" aria-label="Dismiss" onClick={(e) => (e.currentTarget.parentElement as HTMLElement).remove()}><X size={16} /></button></section>
           <footer className="page-footer"><span>© 2026 Nexora Technologies</span><span><i className="live-dot" /> All systems operational</span><a href="mailto:support@nexora.app">Need a hand?</a></footer>
         </div>
       </main>
+
+      {showEmployeeForm && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowEmployeeForm(false); }}><section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="employee-title"><button className="modal-close icon-button" onClick={() => setShowEmployeeForm(false)} aria-label="Close"><X size={18} /></button><div className="modal-brand"><span className="brand-mark"><Users size={20} /></span><span>nexora<span>.</span></span></div><div className="modal-kicker">YOUR PEOPLE, IN ONE PLACE</div><h2 id="employee-title">Add an employee</h2><p className="modal-subtitle">Create an employee record in {orgName}. You can manage their details from your workspace.</p><form onSubmit={saveEmployee} className="auth-form"><label>Full name<input required autoComplete="name" value={employeeForm.fullName} onChange={(e) => setEmployeeForm({ ...employeeForm, fullName: e.target.value })} placeholder="e.g. Maya Chen" /></label><label>Work email<input required type="email" autoComplete="email" value={employeeForm.email} onChange={(e) => setEmployeeForm({ ...employeeForm, email: e.target.value })} placeholder="maya@company.com" /></label><label>Job title<input required value={employeeForm.jobTitle} onChange={(e) => setEmployeeForm({ ...employeeForm, jobTitle: e.target.value })} placeholder="e.g. Product Designer" /></label><label>Department<input value={employeeForm.department} onChange={(e) => setEmployeeForm({ ...employeeForm, department: e.target.value })} placeholder="e.g. Design" /></label>{authError && <p className="form-error">{authError}</p>}<button className="button-primary auth-submit" type="submit" disabled={busy || !isLive}>{busy ? "Saving…" : "Add employee"} <Plus size={16} /></button></form><p className="auth-legal"><ShieldCheck size={13} /> Employee records are scoped to your organization.</p></section></div>}
 
       {showAuth && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAuth(false); }}><section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close icon-button" onClick={() => setShowAuth(false)} aria-label="Close"><X size={18} /></button><div className="modal-brand"><span className="brand-mark"><Command size={20} /></span><span>nexora<span>.</span></span></div><div className="modal-kicker">A BETTER WAY TO WORK</div><h2 id="auth-title">{authMode === "register" ? "Create your workspace" : "Welcome back"}</h2><p className="modal-subtitle">{authMode === "register" ? "Start with your organization. Invite your team when you're ready." : "Sign in to continue to your organization."}</p>
         {!firebaseConfigured && <div className="auth-warning">Firebase is not configured yet. Add the VITE_FIREBASE_* variables to enable registration.</div>}
