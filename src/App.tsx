@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, CalendarDays,
-  Check, ChevronDown, CircleHelp, Clock3, Command, Download, FileText,
+  Activity, ArrowUpRight, Bell, Building2, CalendarDays,
+  ChevronDown, CircleHelp, Clock3, Command, Download, FileText,
   LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2,
-  ShieldCheck, Sparkles, Users, UserRoundPlus, WalletCards, X, BriefcaseBusiness,
+  ShieldCheck, Sparkles, Users, UserRoundPlus, WalletCards, X,
   CalendarCheck, TrendingUp
 } from "lucide-react";
 import {
@@ -11,7 +11,7 @@ import {
   PieChart, Pie, Cell
 } from "recharts";
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, type User } from "firebase/auth";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, firebaseConfigured, functions } from "./lib/firebase";
 
@@ -62,15 +62,10 @@ export default function App() {
   useEffect(() => onAuthStateChanged(auth, setUser), []);
   useEffect(() => {
     if (!user) { setProfile(null); setEmployees([]); return; }
-    // Membership/profile reads are limited by Firestore rules to the authenticated user.
-    return onSnapshot(collection(db, "users", user.uid, "profile"), () => undefined, () => undefined);
-  }, [user]);
-  useEffect(() => {
-    if (!user) return;
-    // The profile document is read directly; no organization data is loaded until membership is known.
-    import("firebase/firestore").then(({ doc, onSnapshot: listen }) =>
-      listen(doc(db, "users", user.uid), (snap) => setProfile(snap.exists() ? snap.data() as Profile : null))
-    );
+    // The profile is server-created and readable only by its authenticated owner.
+    return onSnapshot(doc(db, "users", user.uid), (snap) => {
+      setProfile(snap.exists() ? snap.data() as Profile : null);
+    }, () => setNotice("Could not load your organization profile. Check Firebase configuration and rules."));
   }, [user]);
   useEffect(() => {
     if (!user || !profile?.organizationId) { setEmployees([]); return; }
