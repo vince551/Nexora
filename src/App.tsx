@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowUpRight, Bell, Building2, CalendarDays,
   ChevronDown, CircleHelp, Clock3, Command, Download, FileText,
@@ -80,7 +80,7 @@ export default function App() {
     return employees.filter((e) => [e.fullName, e.name, e.email, e.department, e.jobTitle].some((v) => v?.toLowerCase().includes(q)));
   }, [employees, search]);
 
-  async function submitAuth(event: React.FormEvent) {
+  async function submitAuth(event: FormEvent) {
     event.preventDefault(); setBusy(true); setAuthError(""); setNotice("");
     try {
       if (!firebaseConfigured) throw new Error("Add your Firebase web configuration to the environment before signing in.");
@@ -215,6 +215,6 @@ export default function App() {
   );
 }
 
-function MetricCard({ label, value, delta, positive, icon, iconTone, caption }: { label: string; value: string; delta: string; positive?: boolean; icon: React.ReactNode; iconTone: string; caption: string }) {
+function MetricCard({ label, value, delta, positive, icon, iconTone, caption }: { label: string; value: string; delta: string; positive?: boolean; icon: ReactNode; iconTone: string; caption: string }) {
   return <article className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-icon tone-${iconTone}`}>{icon}</span></div><div className="metric-value-row"><strong>{value}</strong><span className={`metric-delta ${positive ? "positive" : ""}`}>{positive ? <ArrowUpRight size={13} /> : <Activity size={13} />}{delta}</span></div><p>{caption}</p></article>;
 }
