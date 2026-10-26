@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Command, Download, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 
 const people = [
@@ -21,6 +21,8 @@ const departments = [{ name: "Engineering", percent: 34, color: "#7775f7" }, { n
 export default function App() {
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [notice, setNotice] = useState("");
@@ -31,6 +33,24 @@ export default function App() {
   const [customPeople, setCustomPeople] = useState<typeof people>([]);
   const allPeople = useMemo(() => [...customPeople, ...people].filter(p => [p.name, p.role, p.department].some(v => v.toLowerCase().includes(search.toLowerCase()))), [customPeople, search]);
   const closeNotice = () => setNotice("");
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
+  useEffect(() => {
+    const handleKeys = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+      if (event.key === "Escape") {
+        setSearchOpen(false);
+        setMobileMenu(false);
+        setShowAdd(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeys);
+    return () => window.removeEventListener("keydown", handleKeys);
+  }, []);
   function addPerson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCustomPeople([{ name: name.trim(), role: role.trim(), department: team, status: "New", initials: name.trim().split(/\s+/).slice(0,2).map(v => v[0]).join("").toUpperCase(), color: "lilac" }, ...customPeople]);
@@ -49,9 +69,9 @@ export default function App() {
     </aside>
     {mobileMenu&&<button className="scrim" aria-label="Close menu" onClick={()=>setMobileMenu(false)}/>}
     <main className="main-area">
-      <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className="search"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd></label><button className="icon-btn notification" aria-label="Notifications" onClick={()=>setNotice("You are all caught up.")}><Bell size={18}/><i/></button><span className="top-divider"/><span className="avatar avatar-lilac">VO</span></div></header>
+      <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className={`search ${searchOpen ? "search-open" : ""}`} onClick={() => setSearchOpen(true)}><Search size={16}/><input ref={searchInput} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd>{searchOpen&&<button type="button" className="search-clear" aria-label="Close search" onClick={e=>{e.preventDefault();e.stopPropagation();setSearchOpen(false);setSearch("")}}><X size={14}/></button>}</label><button className="icon-btn notification" aria-label="Notifications" onClick={()=>setNotice("You are all caught up.")}><Bell size={18}/><i/></button><span className="top-divider"/><span className="avatar avatar-lilac">VO</span></div></header>
       <div className="content">
-        {notice&&<div className="notice"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
+        {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> YOUR PEOPLE, AT A GLANCE</div><h1>{active==="Overview"?"Good morning, Vince":active}<span className="wave">✳</span></h1><p>Here’s what’s happening with your team today.</p></div><div className="heading-buttons"><button className="btn secondary" onClick={()=>setNotice("Your demo report is ready to export in a future release.")}><Download size={16}/> Export report</button><button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button></div></section>
         <section className="metrics">
           <article className="metric"><div className="metric-top">Total employees<span className="metric-icon purple"><Users size={18}/></span></div><div className="metric-value">{248+customPeople.length}<span className="delta"><ArrowUpRight size={13}/> 12%</span></div><p>Across all departments</p></article>
@@ -68,6 +88,6 @@ export default function App() {
         <footer className="footer"><span>© 2026 Nexora Workforce</span><span><i/> Demo interface operational</span><a href="mailto:support@nexora.app">Need a hand?</a></footer>
       </div>
     </main>
-    {showAdd&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowAdd(false)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title"><button className="modal-close icon-btn" onClick={()=>setShowAdd(false)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">YOUR PEOPLE, IN ONE PLACE</span><h2 id="add-title">Add a team member</h2><p>This creates a temporary record in this browser demo. It is not saved to a server.</p><form onSubmit={addPerson}><label>Full name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Maya Chen"/></label><label>Work email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="maya@company.com"/></label><label>Job title<input required value={role} onChange={e=>setRole(e.target.value)} placeholder="e.g. Product Designer"/></label><label>Department<select value={team} onChange={e=>setTeam(e.target.value)}>{["Engineering","Operations","Sales","Design","People"].map(t=><option key={t}>{t}</option>)}</select></label><button className="btn primary submit" type="submit">Add employee <Plus size={16}/></button></form><small className="demo-note"><ShieldCheck size={13}/> Demo only — Firebase is not connected.</small></section></div>}
+    {showAdd&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowAdd(false)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title" aria-describedby="add-description"><button className="modal-close icon-btn" onClick={()=>setShowAdd(false)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">YOUR PEOPLE, IN ONE PLACE</span><h2 id="add-title">Add a team member</h2><p id="add-description">This creates a temporary record in this browser demo. It is not saved to a server.</p><form onSubmit={addPerson}><label>Full name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Maya Chen"/></label><label>Work email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="maya@company.com"/></label><label>Job title<input required value={role} onChange={e=>setRole(e.target.value)} placeholder="e.g. Product Designer"/></label><label>Department<select value={team} onChange={e=>setTeam(e.target.value)}>{["Engineering","Operations","Sales","Design","People"].map(t=><option key={t}>{t}</option>)}</select></label><button className="btn primary submit" type="submit">Add employee <Plus size={16}/></button></form><small className="demo-note"><ShieldCheck size={13}/> Demo only — Firebase is not connected.</small></section></div>}
   </div>;
 }
