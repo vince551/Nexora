@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Command, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 
 const people = [
@@ -31,7 +31,7 @@ export default function App() {
   const [customPeople, setCustomPeople] = useState<typeof people>([]);
   const allPeople = useMemo(() => [...customPeople, ...people].filter(p => [p.name, p.role, p.department].some(v => v.toLowerCase().includes(search.toLowerCase()))), [customPeople, search]);
   const closeNotice = () => setNotice("");
-  function addPerson(event: React.FormEvent<HTMLFormElement>) {
+  function addPerson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCustomPeople([{ name: name.trim(), role: role.trim(), department: team, status: "New", initials: name.trim().split(/\s+/).slice(0,2).map(v => v[0]).join("").toUpperCase(), color: "lilac" }, ...customPeople]);
     setName(""); setEmail(""); setRole(""); setShowAdd(false); setNotice("Employee added to this demo workspace.");
