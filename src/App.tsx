@@ -70,7 +70,7 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
-      <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><Command size={21}/></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
+      <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src="/nexora-mark.svg" alt="" width="29" height="29" /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
       <button className="workspace"><span className="workspace-icon"><Building2 size={17}/></span><span><strong>Acme Studio</strong><small>Workspace</small></span><ChevronDown size={15}/></button>
       <p className="nav-caption">WORKSPACE</p>
       <nav>{navigation.map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span>{name==="Leave management"&&<i className="nav-badge">8</i>}</button>)}</nav>
