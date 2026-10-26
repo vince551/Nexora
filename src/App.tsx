@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Command, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Command, Download, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 
 const people = [
   { name: "Maya Chen", role: "Product Designer", department: "Design", status: "Present", initials: "MC", color: "lilac" },
