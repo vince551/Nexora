@@ -110,6 +110,7 @@ export const createOrganization = onCall({ enforceAppCheck: false, maxInstances:
     organizationId: orgRef.id,
     organizationName,
     role: "OWNER",
+    trialUsedAt: now,
     createdAt: now,
     updatedAt: now
   });
@@ -372,4 +373,55 @@ export const intasendSubscriptionWebhook = onRequest({
     logger.error("Nexora IntaSend webhook processing failed", { error });
     response.status(500).json({ error: "Payment verification could not be completed; retry delivery." });
   }
+});
+
+
+
+/** One-time trial migration for existing organizations created before billing was added. */
+export const startOrganizationTrial = onCall({ maxInstances: 10 }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in before starting a trial.");
+  const uid = request.auth.uid;
+  const userRef = db.doc(`users/${uid}`);
+  const userSnapshot = await userRef.get();
+  const organizationId = userSnapshot.get("organizationId");
+  if (typeof organizationId !== "string" || !organizationId) {
+    throw new HttpsError("failed-precondition", "This account is not linked to an organization.");
+  }
+  const organizationRef = db.doc(`organizations/${organizationId}`);
+  const billingRef = organizationRef.collection("billing").doc("current");
+  const [organization, billing] = await Promise.all([organizationRef.get(), billingRef.get()]);
+  if (!organization.exists || organization.get("ownerUid") !== uid) {
+    throw new HttpsError("permission-denied", "Only the organization owner can start the trial.");
+  }
+  if (billing.exists) throw new HttpsError("already-exists", "This organization already has a billing record.");
+  if (userSnapshot.get("trialUsedAt")) {
+    throw new HttpsError("failed-precondition", "This owner account has already used its free trial.");
+  }
+  const now = Timestamp.now();
+  const trialEnd = Timestamp.fromMillis(now.toMillis() + 14 * 24 * 60 * 60 * 1000);
+  await db.runTransaction(async (transaction) => {
+    const [freshUser, freshBilling] = await Promise.all([transaction.get(userRef), transaction.get(billingRef)]);
+    if (freshBilling.exists || freshUser.get("trialUsedAt")) {
+      throw new HttpsError("already-exists", "A trial has already been started for this owner or organization.");
+    }
+    transaction.set(userRef, { trialUsedAt: now, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    transaction.create(billingRef, {
+      organizationId,
+      ownerUid: uid,
+      planId: "trial",
+      status: "trialing",
+      billingCycle: "trial",
+      amountMinor: 0,
+      currency: "KES",
+      provider: "none",
+      trialStartedAt: now,
+      trialUsedAt: now,
+      currentPeriodStart: now,
+      currentPeriodEnd: trialEnd,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      schemaVersion: 1
+    });
+  });
+  return { planId: "trial", status: "trialing", currentPeriodEnd: trialEnd.toDate().toISOString() };
 });
