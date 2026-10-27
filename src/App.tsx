@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import { auth, db } from "./lib/firebase";
 import { fetchWorkforceAnalytics, type WorkforceAnalytics } from "./lib/analytics";
-import { createSubscriptionCheckout } from "./lib/billing";
+import { createSubscriptionCheckout, startOrganizationTrial } from "./lib/billing";
 import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from "firebase/firestore";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string };
@@ -23,6 +23,19 @@ function BillingPage({ subscription, notice }: {
   const [cycle, setCycle] = useState<"weekly" | "monthly" | "yearly">("monthly");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  async function beginTrial() {
+    setBusy(true);
+    setError("");
+    try {
+      await startOrganizationTrial();
+      notice("Your 14-day trial is active. Reloading your workspace.");
+      window.location.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not start the free trial.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function beginCheckout() {
     setBusy(true);
     setError("");
@@ -47,6 +60,7 @@ function BillingPage({ subscription, notice }: {
       </div>
       <p>Plan prices are configured on the server. If checkout reports that pricing is not configured, the platform administrator must set the approved KES prices before payments can start.</p>
       <label>Billing cycle<select value={cycle} onChange={event => setCycle(event.target.value as typeof cycle)}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+      {!subscription && <button className="btn secondary" disabled={busy} onClick={() => void beginTrial()}>{busy ? "Starting trial…" : "Start 14-day free trial"}</button>}
       <button className="btn primary" disabled={busy} onClick={() => void beginCheckout()}>{busy ? "Preparing secure checkout…" : "Continue to secure checkout"} <ArrowUpRight size={15}/></button>
       {error && <p className="notice" role="alert">{error}</p>}
     </div>
