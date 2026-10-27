@@ -75,13 +75,13 @@ service cloud.firestore {
       allow read: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && hasCurrentSubscription(resource.data.organizationId);
       allow create: if validTenantCreate() && hasCurrentSubscription(request.resource.data.organizationId) && isManager();
       allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && hasCurrentSubscription(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
-      allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
+      allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && hasCurrentSubscription(resource.data.organizationId) && isManager();
     }
     match /payrollRecords/{id} {
       allow read: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && hasCurrentSubscription(resource.data.organizationId) &&
         (isManager() || resource.data.employeeUid == request.auth.uid);
-      allow create: if validTenantCreate() && isManager();
-      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
+      allow create: if validTenantCreate() && hasCurrentSubscription(request.resource.data.organizationId) && isManager();
+      allow update: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && hasCurrentSubscription(resource.data.organizationId) && isManager() && request.resource.data.organizationId == resource.data.organizationId;
       allow delete: if resource.data.organizationId is string && isOrgMember(resource.data.organizationId) && isManager();
     }
     match /{document=**} {
