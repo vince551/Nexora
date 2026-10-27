@@ -16,6 +16,44 @@ const navigation = [
   { name: "Billing", icon: WalletCards },
 ];
 
+function BillingPage({ subscription, notice }: {
+  subscription: WorkforceAnalytics["subscription"];
+  notice: (message: string) => void;
+}) {
+  const [cycle, setCycle] = useState<"weekly" | "monthly" | "yearly">("monthly");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function beginCheckout() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await createSubscriptionCheckout(cycle);
+      notice(result.message);
+      window.location.assign(result.checkoutUrl);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not start secure checkout.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="workspace-view">
+    <div className="view-intro"><div><h2>Plan and billing</h2><p>Start with a 14-day trial, then choose a billing cycle. Payment status is updated only after IntaSend verifies the payment.</p></div><span className="demo-tag">{subscription?.status?.toUpperCase() ?? "BILLING SETUP"}</span></div>
+    <div className="panel simple-panel">
+      <h2>Current subscription</h2>
+      <div className="view-summary">
+        <div><span>Plan</span><strong>{subscription?.planId ?? "Not available"}</strong></div>
+        <div><span>Status</span><strong>{subscription?.status ?? "Not available"}</strong></div>
+        <div><span>Period ends</span><strong>{subscription?.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "Not available"}</strong></div>
+      </div>
+      <p>Plan prices are configured on the server. If checkout reports that pricing is not configured, the platform administrator must set the approved KES prices before payments can start.</p>
+      <label>Billing cycle<select value={cycle} onChange={event => setCycle(event.target.value as typeof cycle)}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+      <button className="btn primary" disabled={busy} onClick={() => void beginCheckout()}>{busy ? "Preparing secure checkout…" : "Continue to secure checkout"} <ArrowUpRight size={15}/></button>
+      {error && <p className="notice" role="alert">{error}</p>}
+    </div>
+    <div className="panel simple-panel"><h2>Payment security</h2><p>Nexora does not activate paid access from a browser redirect. The server verifies the IntaSend invoice, reference, currency, and amount before recording payment.</p></div>
+  </section>;
+}
+
 export default function App() {
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
