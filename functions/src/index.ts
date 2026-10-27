@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
@@ -211,7 +212,7 @@ export const createSubscriptionCheckout = onCall({
   }
   const appBaseUrl = process.env.NEXORA_APP_BASE_URL;
   if (!appBaseUrl) throw new HttpsError("failed-precondition", "NEXORA_APP_BASE_URL is not configured.");
-  const apiRef = `nexora-${organizationId.slice(0, 24)}-${crypto.randomUUID()}`;
+  const apiRef = `nexora-${organizationId.slice(0, 24)}-${randomUUID()}`;
   const redirectUrl = new URL("/?billing=return", appBaseUrl).toString();
   const response = await fetch(INTASEND_API + "checkout/", {
     method: "POST",
