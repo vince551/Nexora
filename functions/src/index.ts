@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
@@ -35,7 +35,7 @@ function cents(value: unknown): number | null {
 function safeEqual(left: unknown, right: unknown): boolean {
   const a = Buffer.from(String(left || ""));
   const b = Buffer.from(String(right || ""));
-  return a.length > 0 && a.length === b.length && a.equals(b);
+  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
 function slugify(value: string) {
