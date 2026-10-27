@@ -126,14 +126,6 @@ export default function App() {
         setOrganizationId(orgId);
         setWorkspaceName(typeof profile.organizationName === "string" ? profile.organizationName : "Workspace");
         if (!orgId) { setEmployeeLoading(false); return; }
-        const records = await getDocs(query(collection(db, "employees"), where("organizationId", "==", orgId)));
-        if (cancelled) return;
-        const loaded: Person[] = records.docs.map((record) => {
-          const data = record.data();
-          const fullName = typeof data.name === "string" ? data.name : "Unnamed employee";
-          return { id: record.id, name: fullName, email: typeof data.email === "string" ? data.email : "", role: typeof data.role === "string" ? data.role : "Employee", department: typeof data.department === "string" ? data.department : "Unassigned", status: typeof data.status === "string" ? data.status : "Active", initials: fullName.split(/\\s+/).slice(0, 2).map((part: string) => part[0] ?? "").join("").toUpperCase(), color: "blue" };
-        }).sort((left, right) => left.name.localeCompare(right.name));
-        setCustomPeople(loaded);
         setAnalyticsLoading(true);
         try {
           const summary = await fetchWorkforceAnalytics();
@@ -143,6 +135,14 @@ export default function App() {
         } finally {
           if (!cancelled) setAnalyticsLoading(false);
         }
+        const records = await getDocs(query(collection(db, "employees"), where("organizationId", "==", orgId)));
+        if (cancelled) return;
+        const loaded: Person[] = records.docs.map((record) => {
+          const data = record.data();
+          const fullName = typeof data.name === "string" ? data.name : "Unnamed employee";
+          return { id: record.id, name: fullName, email: typeof data.email === "string" ? data.email : "", role: typeof data.role === "string" ? data.role : "Employee", department: typeof data.department === "string" ? data.department : "Unassigned", status: typeof data.status === "string" ? data.status : "Active", initials: fullName.split(/\\s+/).slice(0, 2).map((part: string) => part[0] ?? "").join("").toUpperCase(), color: "blue" };
+        }).sort((left, right) => left.name.localeCompare(right.name));
+        setCustomPeople(loaded);
       } catch {
         if (!cancelled) setNotice("Could not load employee records. Check Firestore rules and network access.");
       } finally { if (!cancelled) setEmployeeLoading(false); }
