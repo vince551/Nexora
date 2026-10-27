@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import { auth, db } from "./lib/firebase";
 import { fetchWorkforceAnalytics, type WorkforceAnalytics } from "./lib/analytics";
+import { createSubscriptionCheckout } from "./lib/billing";
 import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from "firebase/firestore";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string };
@@ -12,6 +13,7 @@ const navigation = [
   { name: "Attendance", icon: CalendarDays },
   { name: "Leave management", icon: CalendarDays },
   { name: "Payroll", icon: WalletCards },
+  { name: "Billing", icon: WalletCards },
 ];
 
 export default function App() {
@@ -40,7 +42,7 @@ export default function App() {
     return Object.entries(counts).map(([name, count], index) => ({ name, count, percent: customPeople.length ? Math.round(count / customPeople.length * 100) : 0, color: palette[index % palette.length] }));
   }, [customPeople]);
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", Payroll: "Payroll functionality is not yet connected.", Settings: "Manage workspace preferences and account settings." };
+  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", Payroll: "Payroll functionality is not yet connected.", Settings: "Manage workspace preferences and account settings.", Billing: "Manage your plan and secure subscription payments." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
@@ -119,6 +121,7 @@ export default function App() {
     if (active === "Attendance") return <section className="workspace-view"><div className="view-intro"><div><h2>Attendance</h2><p>Attendance tracking is not yet connected to a real clock-in/out workflow.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Attendance records</h2><p>Once implemented, this area will show organization-scoped check-ins, check-outs, daily totals, and attendance reports. No sample attendance is presented as real data.</p></div></section>;
     if (active === "Leave management") return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Request submission and manager approval workflows are not yet connected.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Leave requests</h2><p>This module needs persistent leave requests, leave balances, approval history, and role-based actions. The previous simulated approval buttons have been removed so they cannot be mistaken for real decisions.</p></div></section>;
     if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
+    if (active === "Billing") return <BillingPage subscription={workforceAnalytics?.subscription ?? null} notice={setNotice} />;
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Preferences are a local preview and are not persisted.</p></div><span className="demo-tag">LOCAL PREVIEW</span></div><div className="settings-layout"><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span><span>Security</span><span>Members & roles</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These controls demonstrate the settings layout; no account configuration is changed.</p><label>Workspace name<input defaultValue="Acme Studio" aria-label="Workspace name"/></label><label>Default department<select defaultValue="Engineering" aria-label="Default department"><option>Engineering</option><option>Operations</option><option>Sales</option><option>People</option></select></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Example preference, not connected to email.</small></span><input type="checkbox" defaultChecked aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Show a weekly digest preview.</small></span><input type="checkbox" defaultChecked aria-label="Weekly summary"/></label><button className="btn primary" onClick={() => setNotice("Settings preview only — changes are not saved.")}>Save preferences</button></div></div></section>;
     return null;
   }
