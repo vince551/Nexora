@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import { auth, db } from "./lib/firebase";
+import { fetchWorkforceAnalytics, type WorkforceAnalytics } from "./lib/analytics";
 import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from "firebase/firestore";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string };
@@ -29,6 +30,9 @@ export default function App() {
   const [organizationId, setOrganizationId] = useState("");
   const [workspaceName, setWorkspaceName] = useState("Workspace");
   const [employeeLoading, setEmployeeLoading] = useState(true);
+  const [workforceAnalytics, setWorkforceAnalytics] = useState<WorkforceAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState("");
   const allPeople = useMemo(() => customPeople.filter(p => [p.name, p.email ?? "", p.role, p.department].some(v => v.toLowerCase().includes(search.toLowerCase()))), [customPeople, search]);
   const departments = useMemo(() => {
     const palette = ["#2563eb", "#16a36a", "#60a5fa", "#34a853", "#173b70", "#73c9a0"];
@@ -76,6 +80,15 @@ export default function App() {
           return { id: record.id, name: fullName, email: typeof data.email === "string" ? data.email : "", role: typeof data.role === "string" ? data.role : "Employee", department: typeof data.department === "string" ? data.department : "Unassigned", status: typeof data.status === "string" ? data.status : "Active", initials: fullName.split(/\\s+/).slice(0, 2).map((part: string) => part[0] ?? "").join("").toUpperCase(), color: "blue" };
         }).sort((left, right) => left.name.localeCompare(right.name));
         setCustomPeople(loaded);
+        setAnalyticsLoading(true);
+        try {
+          const summary = await fetchWorkforceAnalytics();
+          if (!cancelled) setWorkforceAnalytics(summary);
+        } catch (error) {
+          if (!cancelled) setAnalyticsError(error instanceof Error ? error.message : "Live analytics could not be loaded.");
+        } finally {
+          if (!cancelled) setAnalyticsLoading(false);
+        }
       } catch {
         if (!cancelled) setNotice("Could not load employee records. Check Firestore rules and network access.");
       } finally { if (!cancelled) setEmployeeLoading(false); }
@@ -129,12 +142,12 @@ export default function App() {
         <section className="page-heading"><div><div className="eyebrow"><i/> YOUR PEOPLE, AT A GLANCE</div><h1>{active==="Overview"?"Good morning, Vince":active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons"><button className="btn secondary" onClick={()=>setNotice("Your demo report is ready to export in a future release.")}><Download size={16}/> Export report</button><button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button></div></section>
         {active === "Overview" && <><section className="metrics">
           <article className="metric"><div className="metric-top">Total employees<span className="metric-icon purple"><Users size={18}/></span></div><div className="metric-value">{customPeople.length}</div><p>Across all departments</p></article>
-          <article className="metric"><div className="metric-top">Attendance<span className="metric-icon green"><Activity size={18}/></span></div><div className="metric-value">—</div><p>Attendance workflow not connected</p></article>
-          <article className="metric"><div className="metric-top">Leave requests<span className="metric-icon amber"><CalendarDays size={18}/></span></div><div className="metric-value">—</div><p>Leave workflow not connected</p></article>
+          <article className="metric"><div className="metric-top">Attendance<span className="metric-icon green"><Activity size={18}/></span></div><div className="metric-value">{analyticsLoading ? "…" : workforceAnalytics?.attendanceRecordsToday ?? "—"}</div><p>Attendance records today</p></article>
+          <article className="metric"><div className="metric-top">Leave requests<span className="metric-icon amber"><CalendarDays size={18}/></span></div><div className="metric-value">{analyticsLoading ? "…" : workforceAnalytics?.pendingLeaveRequests ?? "—"}</div><p>Pending leave requests</p></article>
           <article className="metric"><div className="metric-top">Payroll<span className="metric-icon rose"><ShieldCheck size={18}/></span></div><div className="metric-value">—</div><p>Payroll processing not connected</p></article>
         </section>
         <section className="analytics">
-          <article className="panel workforce"><div className="panel-title"><div><h2>Workforce overview</h2><p>Attendance analytics will appear when attendance tracking is connected</p></div><button className="select-pill" onClick={()=>setNotice("Attendance analytics are unavailable until attendance tracking is implemented.")}>Attendance <ChevronDown size={14}/></button></div><div className="chart-number"><strong>{customPeople.length}</strong><span>saved employee records</span><i><ShieldCheck size={13}/> Live</i></div><div className="chart chart-empty"><p>Attendance trend charts will appear once attendance records are available.</p></div><div className="chart-footer"><span><i/> Active employees</span><span>Demo data · not live attendance</span></div></article>
+          <article className="panel workforce"><div className="panel-title"><div><h2>Workforce overview</h2><p>Calculated from organization-scoped Firestore records</p></div><button className="select-pill" onClick={()=>{setAnalyticsLoading(true); void fetchWorkforceAnalytics().then(setWorkforceAnalytics).catch(error=>setAnalyticsError(error instanceof Error?error.message:"Analytics unavailable")).finally(()=>setAnalyticsLoading(false));}}>Refresh <ChevronDown size={14}/></button></div><div className="chart-number"><strong>{analyticsLoading ? "…" : workforceAnalytics?.employeeCount ?? customPeople.length}</strong><span>employees in this organization</span><i><ShieldCheck size={13}/> {workforceAnalytics ? "Live" : "Pending"}</i></div><div className="chart chart-empty"><p>{analyticsError || (workforceAnalytics ? `${workforceAnalytics.attendanceRecordsToday} attendance records today · ${workforceAnalytics.lateAttendanceToday} marked late (${workforceAnalytics.lateRatePercent}%).` : "Live analytics will appear when the organization and manager permissions are configured.")}</p></div><div className="chart-footer"><span><i/> Organization analytics</span><span>{workforceAnalytics?.subscription ? `Plan: ${workforceAnalytics.subscription.planId} · ${workforceAnalytics.subscription.status}` : "Subscription status unavailable"}</span></div></article>
           <article className="panel distribution"><div className="panel-title"><div><h2>Team distribution</h2><p>Saved employee records by department</p></div><button className="icon-btn" aria-label="Department info" onClick={()=>setNotice("Department distribution is calculated from saved employee records.")}><MoreHorizontal size={18}/></button></div><div className="donut-area"><div className="donut"><div><strong>{customPeople.length}</strong><span>employees</span></div></div></div><div className="dept-list">{departments.map(d=><div className="dept" key={d.name}><span><i style={{background:d.color}}/>{d.name}</span><strong>{d.percent}%</strong></div>)}</div></article>
         </section>
         <section className="panel people-panel"><div className="panel-title people-heading"><div><div className="title-line"><h2>{active==="Overview"?"People at a glance":active}</h2><span className="count">{allPeople.length} shown</span></div><p>Stay close to the people who move your business forward.</p></div><button className="link-btn" onClick={()=>setActive("Employees")}>View all <ArrowUpRight size={15}/></button></div><div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>EMPLOYMENT</th><th>TODAY</th><th/></tr></thead><tbody>{allPeople.slice(0,7).map(p=><tr key={p.name}><td><div className="person"><span className={`avatar avatar-${p.color}`}>{p.initials}</span><span><strong>{p.name}</strong><small>{p.role}</small></span></div></td><td>{p.department}</td><td><span className="status active"><i/> Active</span></td><td><span className={`status ${p.status.toLowerCase().replace(" ","-")}`}><i/>{p.status}</span></td><td><button className="icon-btn" aria-label={`More options for ${p.name}`} onClick={()=>setNotice(`Showing demo profile for ${p.name}.`)}><MoreHorizontal size={17}/></button></td></tr>)}</tbody></table>{allPeople.length===0&&<div className="empty">No people match “{search}”. Try another search.</div>}</div><div className="table-footer"><span>Showing <strong>{Math.min(allPeople.length,7)}</strong> demo records · This is sample data</span><button onClick={()=>setShowAdd(true)}>Add a team member <Plus size={14}/></button></div></section>
