@@ -29,6 +29,11 @@ service cloud.firestore {
       match /invitations/{inviteId} {
         allow read, write: if false;
       }
+      match /billing/{billingId} {
+        // Subscription state is created and changed only by trusted server code.
+        allow read: if isOrgMember(organizationId) && isManager();
+        allow write: if false;
+      }
     }
 
     match /employees/{employeeId} {
