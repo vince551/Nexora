@@ -21,7 +21,7 @@ const INTASEND_API = "https://api.intasend.com/api/v1/";
 
 function configuredPrice(cycle: string): number {
   const raw = process.env[PRICE_ENV[cycle]];
-  if (!raw || !/^\\d+(\\.\\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+  if (!raw || !/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
     throw new HttpsError("failed-precondition", `Pricing for the ${cycle} plan is not configured. No payment was started.`);
   }
   return Number(raw);
