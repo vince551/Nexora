@@ -173,10 +173,21 @@ app.post("/api/auth/refresh", asyncRoute(async (req, res) => {
     return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
   }
   const nextToken = randomBytes(48).toString("base64url");
-  await prisma.$transaction([
-    prisma.refreshSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } }),
-    prisma.refreshSession.create({ data: { userId: session.userId, tokenHash: hashToken(nextToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } }),
-  ]);
+  const rotated = await prisma.$transaction(async (tx) => {
+    const revoked = await tx.refreshSession.updateMany({
+      where: { id: session.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      data: { revokedAt: new Date() },
+    });
+    if (revoked.count !== 1) return false;
+    await tx.refreshSession.create({
+      data: { userId: session.userId, tokenHash: hashToken(nextToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+    });
+    return true;
+  });
+  if (!rotated) {
+    clearRefreshCookie(res);
+    return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
+  }
   setRefreshCookie(res, nextToken);
   return res.json({ success: true, accessToken: createAccessToken(session.userId) });
 }));
