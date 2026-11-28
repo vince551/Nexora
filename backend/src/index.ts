@@ -46,9 +46,9 @@ const cookieOptions = {
 };
 
 type AuthRequest = Request & { userId?: string; organizationId?: string; role?: MembershipRole };
-const asyncRoute = (handler: (req: AuthRequest, res: Response) => Promise<unknown>) =>
+const asyncRoute = (handler: (req: AuthRequest, res: Response, next: NextFunction) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) =>
-    Promise.resolve(handler(req as AuthRequest, res)).catch(next);
+    Promise.resolve(handler(req as AuthRequest, res, next)).catch(next);
 
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
