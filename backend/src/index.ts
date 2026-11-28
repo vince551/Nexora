@@ -37,6 +37,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false });
 const refreshCookie = "nexora_refresh";
 const cookieOptions = {
   httpOnly: true,
@@ -107,7 +108,10 @@ const employeeSchema = z.object({
   department: z.string().trim().min(1).max(100).default("Unassigned"),
 });
 
-app.get("/health", (_req, res) => res.json({ success: true, service: "nexora-api", status: "ok" }));
+app.get("/health", asyncRoute(async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  return res.json({ success: true, service: "nexora-api", status: "ok", database: "connected" });
+}));
 
 app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
@@ -164,7 +168,7 @@ app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
   });
 }));
 
-app.post("/api/auth/refresh", asyncRoute(async (req, res) => {
+app.post("/api/auth/refresh", refreshLimiter, asyncRoute(async (req, res) => {
   const token = req.cookies?.[refreshCookie];
   if (!token) return res.status(401).json({ success: false, message: "Authentication required." });
   const session = await prisma.refreshSession.findUnique({ where: { tokenHash: hashToken(token) } });
