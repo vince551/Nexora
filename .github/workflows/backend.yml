@@ -1,17 +1,35 @@
-name: Nexora API build
+name: Nexora build checks
 
 on:
   push:
     branches: [backend-migration]
     paths:
       - "backend/**"
+      - "src/**"
+      - "package.json"
       - ".github/workflows/backend.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "src/**"
+      - "package.json"
 
 jobs:
-  build:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install frontend dependencies
+        run: npm install
+      - name: Build frontend
+        run: npm run build
+
+  backend:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -23,9 +41,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
+      - name: Install API dependencies
         run: npm install
       - name: Generate Prisma client
         run: npx prisma generate
-      - name: Type-check and build API
+      - name: Build API
         run: npm run build
