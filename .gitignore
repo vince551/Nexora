@@ -1,11 +1,10 @@
 node_modules/
 dist/
-functions/lib/
-functions/node_modules/
 .env
 .env.*
 !.env.example
-.firebase/
-firebase-debug.log
 .DS_Store
 *.tsbuildinfo
+backend/node_modules/
+backend/dist/
+backend/.env
