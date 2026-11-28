@@ -1,0 +1,246 @@
+import "dotenv/config";
+import { randomBytes, createHash } from "node:crypto";
+import express, { type NextFunction, type Request, type Response } from "express";
+import cors from "cors";
+import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { z } from "zod";
+import { PrismaClient, MembershipRole } from "@prisma/client";
+
+const app = express();
+const prisma = new PrismaClient();
+const isProduction = process.env.NODE_ENV === "production";
+const PORT = Number(process.env.PORT || 4000);
+const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET;
+
+if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
+if (!ACCESS_TOKEN_SECRET || ACCESS_TOKEN_SECRET.length < 32) {
+  throw new Error("ACCESS_TOKEN_SECRET must contain at least 32 characters.");
+}
+
+const allowedOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || "http://localhost:5173")
+  .split(",").map((origin) => origin.trim()).filter(Boolean);
+
+app.set("trust proxy", 1);
+app.use(helmet());
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error("Origin is not allowed by CORS."));
+  },
+  credentials: true,
+}));
+app.use(express.json({ limit: "1mb" }));
+app.use(cookieParser());
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const refreshCookie = "nexora_refresh";
+const cookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: (isProduction ? "none" : "lax") as "none" | "lax",
+  path: "/api/auth",
+};
+
+type AuthRequest = Request & { userId?: string; organizationId?: string; role?: MembershipRole };
+const asyncRoute = (handler: (req: AuthRequest, res: Response) => Promise<unknown>) =>
+  (req: Request, res: Response, next: NextFunction) =>
+    Promise.resolve(handler(req as AuthRequest, res)).catch(next);
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+function createAccessToken(userId: string) {
+  return jwt.sign({ sub: userId }, ACCESS_TOKEN_SECRET!, { expiresIn: "15m", issuer: "nexora-api", audience: "nexora-web" });
+}
+function setRefreshCookie(res: Response, token: string) {
+  res.cookie(refreshCookie, token, { ...cookieOptions, maxAge: 30 * 24 * 60 * 60 * 1000 });
+}
+function clearRefreshCookie(res: Response) {
+  res.clearCookie(refreshCookie, cookieOptions);
+}
+
+const requireAuth = asyncRoute(async (req, res, next) => {
+  const header = req.headers.authorization;
+  const token = header?.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) return res.status(401).json({ success: false, message: "Authentication required." });
+  try {
+    const payload = jwt.verify(token, ACCESS_TOKEN_SECRET!, { issuer: "nexora-api", audience: "nexora-web" }) as jwt.JwtPayload;
+    if (typeof payload.sub !== "string") return res.status(401).json({ success: false, message: "Invalid access token." });
+    req.userId = payload.sub;
+    return next();
+  } catch {
+    return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
+  }
+});
+
+const requireOrganization = asyncRoute(async (req, res, next) => {
+  const organizationId = req.header("X-Organization-Id");
+  if (!organizationId || !req.userId) return res.status(400).json({ success: false, message: "Select an organization workspace." });
+  const membership = await prisma.membership.findUnique({
+    where: { userId_organizationId: { userId: req.userId, organizationId } },
+    select: { role: true },
+  });
+  if (!membership) return res.status(403).json({ success: false, message: "You do not have permission to access this resource." });
+  req.organizationId = organizationId;
+  req.role = membership.role;
+  return next();
+});
+
+const registerSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(10).max(128),
+  organizationName: z.string().trim().min(2).max(120),
+});
+const loginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1).max(128),
+});
+const employeeSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(254),
+  jobTitle: z.string().trim().min(2).max(120),
+  department: z.string().trim().min(1).max(100).default("Unassigned"),
+});
+
+app.get("/health", (_req, res) => res.json({ success: true, service: "nexora-api", status: "ok" }));
+
+app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please check your registration details.", errors: parsed.error.flatten() });
+  const name = parsed.data.name;
+  const email = parsed.data.email.toLowerCase();
+  const organizationName = parsed.data.organizationName;
+  const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (existing) return res.status(409).json({ success: false, message: "An account with this email already exists." });
+
+  const baseSlug = organizationName.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "workspace";
+  const slug = baseSlug + "-" + randomBytes(3).toString("hex");
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const result = await prisma.$transaction(async (tx) => {
+    const organization = await tx.organization.create({ data: { name: organizationName, slug } });
+    const user = await tx.user.create({ data: { name, email, passwordHash } });
+    await tx.membership.create({ data: { userId: user.id, organizationId: organization.id, role: "OWNER" } });
+    await tx.auditLog.create({ data: { organizationId: organization.id, userId: user.id, action: "ORGANIZATION_CREATED", entityType: "Organization", entityId: organization.id } });
+    return { user, organization };
+  });
+
+  const refreshToken = randomBytes(48).toString("base64url");
+  await prisma.refreshSession.create({
+    data: { userId: result.user.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+  });
+  setRefreshCookie(res, refreshToken);
+  return res.status(201).json({
+    success: true,
+    accessToken: createAccessToken(result.user.id),
+    user: { id: result.user.id, name: result.user.name, email: result.user.email },
+    organization: { id: result.organization.id, name: result.organization.name, slug: result.organization.slug, role: "OWNER" },
+  });
+}));
+
+app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a valid email and password." });
+  const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() } });
+  if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
+    return res.status(401).json({ success: false, message: "Invalid email or password." });
+  }
+  const memberships = await prisma.membership.findMany({
+    where: { userId: user.id }, include: { organization: { select: { id: true, name: true, slug: true } } },
+  });
+  const refreshToken = randomBytes(48).toString("base64url");
+  await prisma.refreshSession.create({
+    data: { userId: user.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+  });
+  setRefreshCookie(res, refreshToken);
+  return res.json({
+    success: true, accessToken: createAccessToken(user.id),
+    user: { id: user.id, name: user.name, email: user.email },
+    organizations: memberships.map((m) => ({ ...m.organization, role: m.role })),
+  });
+}));
+
+app.post("/api/auth/refresh", asyncRoute(async (req, res) => {
+  const token = req.cookies?.[refreshCookie];
+  if (!token) return res.status(401).json({ success: false, message: "Authentication required." });
+  const session = await prisma.refreshSession.findUnique({ where: { tokenHash: hashToken(token) } });
+  if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+    clearRefreshCookie(res);
+    return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
+  }
+  const nextToken = randomBytes(48).toString("base64url");
+  await prisma.$transaction([
+    prisma.refreshSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } }),
+    prisma.refreshSession.create({ data: { userId: session.userId, tokenHash: hashToken(nextToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } }),
+  ]);
+  setRefreshCookie(res, nextToken);
+  return res.json({ success: true, accessToken: createAccessToken(session.userId) });
+}));
+
+app.post("/api/auth/logout", asyncRoute(async (req, res) => {
+  const token = req.cookies?.[refreshCookie];
+  if (token) await prisma.refreshSession.updateMany({ where: { tokenHash: hashToken(token), revokedAt: null }, data: { revokedAt: new Date() } });
+  clearRefreshCookie(res);
+  return res.json({ success: true, message: "Signed out." });
+}));
+
+app.get("/api/auth/me", requireAuth, asyncRoute(async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.userId! },
+    select: { id: true, name: true, email: true, memberships: { include: { organization: { select: { id: true, name: true, slug: true } } } } },
+  });
+  if (!user) return res.status(404).json({ success: false, message: "Account not found." });
+  return res.json({
+    success: true,
+    user: { id: user.id, name: user.name, email: user.email },
+    organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
+  });
+}));
+
+app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const employees = await prisma.employee.findMany({
+    where: { organizationId: req.organizationId! }, orderBy: { name: "asc" },
+  });
+  return res.json({ success: true, employees });
+}));
+
+app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to add employees." });
+  }
+  const parsed = employeeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
+  try {
+    const employee = await prisma.employee.create({
+      data: { ...parsed.data, email: parsed.data.email.toLowerCase(), organizationId: req.organizationId! },
+    });
+    await prisma.auditLog.create({
+      data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_CREATED", entityType: "Employee", entityId: employee.id },
+    });
+    return res.status(201).json({ success: true, employee });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
+    }
+    throw error;
+  }
+}));
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const message = err instanceof Error ? err.message : "Unexpected server error.";
+  if (message.includes("CORS")) return res.status(403).json({ success: false, message: "Origin is not allowed." });
+  console.error(err);
+  return res.status(500).json({ success: false, message: "An unexpected server error occurred." });
+});
+
+const server = app.listen(PORT, () => console.log(`Nexora API listening on port ${PORT}`));
+async function shutdown() {
+  server.close();
+  await prisma.$disconnect();
+}
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
