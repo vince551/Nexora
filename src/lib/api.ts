@@ -1,18 +1,23 @@
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:4000";
 let accessToken: string | null = null;
+let refreshPromise: Promise<string | null> | null = null;
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
-export async function refreshAccessToken(): Promise<string | null> {
-  const response = await fetch(`${API_URL}/api/auth/refresh`, {
-    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-  });
-  if (!response.ok) { accessToken = null; return null; }
-  const data = await response.json() as { accessToken?: string };
-  accessToken = data.accessToken ?? null;
-  return accessToken;
+export function refreshAccessToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    const response = await fetch(`${API_URL}/api/auth/refresh`, {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) { accessToken = null; return null; }
+    const data = await response.json() as { accessToken?: string };
+    accessToken = data.accessToken ?? null;
+    return accessToken;
+  })().finally(() => { refreshPromise = null; });
+  return refreshPromise;
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}, organizationId?: string): Promise<T> {
