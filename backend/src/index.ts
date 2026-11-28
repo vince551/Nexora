@@ -230,11 +230,14 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
   const parsed = employeeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
   try {
-    const employee = await prisma.employee.create({
-      data: { ...parsed.data, email: parsed.data.email.toLowerCase(), organizationId: req.organizationId! },
-    });
-    await prisma.auditLog.create({
-      data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_CREATED", entityType: "Employee", entityId: employee.id },
+    const employee = await prisma.$transaction(async (tx) => {
+      const created = await tx.employee.create({
+        data: { ...parsed.data, email: parsed.data.email.toLowerCase(), organizationId: req.organizationId! },
+      });
+      await tx.auditLog.create({
+        data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_CREATED", entityType: "Employee", entityId: created.id },
+      });
+      return created;
     });
     return res.status(201).json({ success: true, employee });
   } catch (error) {
