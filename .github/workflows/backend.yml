@@ -31,6 +31,9 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/nexora?schema=public
     defaults:
       run:
         working-directory: backend
