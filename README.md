@@ -1,65 +1,49 @@
 # Nexora
 
-**People, moving forward.** Nexora is a multi-tenant employee management SaaS: any company can register, create its own private workspace, and manage people and day-to-day HR operations.
+**People, moving forward.** Nexora is a multi-company employee management SaaS. Each company creates a private workspace, manages its workforce, and controls access through organization-specific roles.
 
-## Product foundation
+## Application stack
 
-- Organization registration and email/password authentication
-- Trusted Cloud Function creates the organization and first owner
-- Organization-scoped employee data using a required `organizationId`
-- Firestore Security Rules for tenant boundaries and role-based access
-- Responsive HR dashboard with workforce charts, department distribution, employee search, and attendance/leave summaries
-- Firebase Hosting configuration for SPA routes
+- Frontend: React 18, TypeScript, Vite
+- API: Node.js, Express, TypeScript
+- Database: PostgreSQL
+- ORM: Prisma
+- Hosting target: Vercel (frontend) and Render (API); PostgreSQL can run on Neon
 
-## Stack
+## Local development
 
-- React 18 + TypeScript + Vite
-- Firebase Authentication, Cloud Firestore, Cloud Functions (Node.js 20), Firebase Hosting
-- Recharts and Lucide React
-
-## Run locally
-
+### Frontend
 1. Install Node.js 20 or newer.
-2. Copy `.env.example` to `.env.local` and add the Firebase web app configuration.
-3. In Firebase Console, create a project and a Web App. Enable **Authentication → Email/Password** and create a **Cloud Firestore** database.
-4. Install dependencies and start the web app:
+2. Copy `.env.example` to `.env.local`.
+3. Set `VITE_API_URL=http://localhost:4000`.
+4. Run `npm install`, then `npm run dev`.
 
-   ```bash
-   npm install
-   npm run dev
-   ```
+### Backend
+1. Create a PostgreSQL database and copy `backend/.env.example` to `backend/.env`.
+2. Set `DATABASE_URL`, a random `ACCESS_TOKEN_SECRET` of at least 32 characters, and `CORS_ORIGINS=http://localhost:5173`.
+3. Run `cd backend && npm install && npm run db:generate && npm run db:dev -- --name init`.
+4. Start the API with `npm run dev` from the backend directory.
 
-5. Deploy backend dependencies and rules:
+The API health check is available at `/health`.
 
-   ```bash
-   cd functions && npm install && npm run build && cd ..
-   npx firebase-tools login
-   npx firebase-tools use YOUR_FIREBASE_PROJECT_ID
-   npx firebase-tools deploy --only functions,firestore:rules
-   ```
+## Multi-tenant security
 
-6. Add the same `VITE_FIREBASE_*` variables to your hosting provider and run `npm run build`.
+- A user can belong to multiple organizations through separate memberships.
+- Organization-scoped API requests require an `X-Organization-Id` header.
+- The API verifies that the authenticated user is a member of that organization before reading or writing tenant data.
+- The server assigns the first registrant the OWNER role; clients cannot submit their own role.
+- Access tokens are short-lived. Refresh tokens are random, stored only as SHA-256 hashes, rotated on use, and delivered in an HttpOnly cookie.
+- Passwords are hashed with bcrypt before storage.
+- Employee reads and writes are always scoped to the verified organization ID.
 
-## Multi-tenant security model
+## Current implementation status
 
-- A signed-in user has a server-created `users/{uid}` profile containing their organization ID and role.
-- Every organization-owned record includes `organizationId`; reads must be scoped by it.
-- `createOrganization` is a trusted callable Cloud Function. It creates the organization, membership, and owner profile in one Firestore batch. The browser cannot assign itself an owner role by writing a profile.
-- Organization members and role grants are not writable from the client. Employee writes are limited to organization managers. Leave requests are scoped to the organization and the requesting employee.
-- Payroll is a data module placeholder only; statutory calculations, approvals, and payslip generation must be implemented and reviewed for each supported jurisdiction before production use.
+The Express API foundation includes registration, login, refresh/logout, account profile, organization memberships, employee listing and employee creation. Dashboard authentication and employee data access are being migrated from Firebase to this API.
 
-## Important production checklist
+Attendance, leave management, payroll, invitations, email verification, password reset, and complete employee lifecycle workflows still require implementation and testing. Payroll must not be used for real payments until jurisdiction-specific statutory rules and approvals have been reviewed.
 
-- Configure Firebase App Check and enforce it for callable functions before public launch.
-- Add email verification, password reset, account deletion, rate limits, and a secure invitation/employee onboarding flow.
-- Add automated Firestore Rules tests and emulator integration tests before storing real employee data.
-- Set up monitoring, backups, retention policies, privacy notices, and a data-processing agreement.
-- Never commit Firebase service-account keys or production secrets.
+## Deployment
 
-## Current scope
+Deploy the `backend` directory as a Node web service. Build command: `npm install && npm run db:generate && npm run build`. Start command: `npm start`. Configure `DATABASE_URL`, `ACCESS_TOKEN_SECRET`, `CORS_ORIGINS`, and `NODE_ENV=production` as backend environment variables. Set the frontend `VITE_API_URL` to the deployed API origin.
 
-The dashboard uses sample metrics until a Firebase organization profile exists. The organization registration flow requires a deployed `createOrganization` callable function. Some dashboard modules are presentation scaffolding and should not be treated as finished HR workflows until their CRUD screens and security tests are complete.
-
-## License
-
-All rights reserved unless a license is added by the repository owner.
+Do not commit environment files, database credentials, or token secrets.
