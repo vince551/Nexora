@@ -7,7 +7,7 @@ Express + TypeScript API backed by PostgreSQL and Prisma.
 ```sh
 npm install
 cp .env.example .env
-# Configure DATABASE_URL and ACCESS_TOKEN_SECRET
+# Configure pooled DATABASE_URL, direct DIRECT_URL, and ACCESS_TOKEN_SECRET
 npm run db:generate
 npm run db:dev -- --name init
 npm run dev
