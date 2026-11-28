@@ -20,7 +20,7 @@
 
 ### Backend
 1. Create a PostgreSQL database and copy `backend/.env.example` to `backend/.env`.
-2. Set `DATABASE_URL`, a random `ACCESS_TOKEN_SECRET` of at least 32 characters, and `CORS_ORIGINS=http://localhost:5173`.
+2. Set the pooled `DATABASE_URL`, direct `DIRECT_URL` for migrations, a random `ACCESS_TOKEN_SECRET` of at least 32 characters, and `CORS_ORIGINS=http://localhost:5173`.
 3. Run `cd backend && npm install && npm run db:generate && npm run db:dev -- --name init`.
 4. Start the API with `npm run dev` from the backend directory.
 
