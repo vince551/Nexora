@@ -50,6 +50,7 @@ export default function App() {
         setSearchOpen(false);
         setMobileMenu(false);
         setShowAdd(false);
+        setWorkspaceMenuOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeys);
