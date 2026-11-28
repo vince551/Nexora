@@ -14,7 +14,8 @@ const navigation = [
 ];
 
 export default function App() {
-  const { user, activeOrganization, logout } = useAuth();
+  const { user, organizations, activeOrganization, logout, selectOrganization } = useAuth();
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -108,7 +109,7 @@ export default function App() {
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
       <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src="/nexora-mark.svg" alt="" width="29" height="29" /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
-      <button className="workspace"><span className="workspace-icon"><Building2 size={17}/></span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>Organization workspace</small></span><ChevronDown size={15}/></button>
+      <div className="workspace-switcher"><button className="workspace" onClick={() => setWorkspaceMenuOpen(open => !open)} aria-expanded={workspaceMenuOpen}><span className="workspace-icon"><Building2 size={17}/></span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>Organization workspace</small></span><ChevronDown size={15}/></button>{workspaceMenuOpen && <div className="workspace-menu">{organizations.map(org => <button key={org.id} className={activeOrganization?.id === org.id ? "selected" : ""} onClick={() => { selectOrganization(org.id); setWorkspaceMenuOpen(false); }}><strong>{org.name}</strong><small>{org.role.replace("_", " ")}</small></button>)}</div>}</div>
       <p className="nav-caption">WORKSPACE</p>
       <nav>{navigation.map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <p className="nav-caption preferences">PREFERENCES</p>
