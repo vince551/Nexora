@@ -1,0 +1,45 @@
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:4000";
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null) {
+  accessToken = token;
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
+  const response = await fetch(`${API_URL}/api/auth/refresh`, {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+  });
+  if (!response.ok) { accessToken = null; return null; }
+  const data = await response.json() as { accessToken?: string };
+  accessToken = data.accessToken ?? null;
+  return accessToken;
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}, organizationId?: string): Promise<T> {
+  const send = () => {
+    const headers = new Headers(options.headers);
+    if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+    if (organizationId) headers.set("X-Organization-Id", organizationId);
+    if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    return fetch(`${API_URL}${path}`, { ...options, headers, credentials: "include" });
+  };
+  let response = await send();
+  if (response.status === 401 && path !== "/api/auth/refresh" && path !== "/api/auth/login" && path !== "/api/auth/register") {
+    const token = await refreshAccessToken();
+    if (token) response = await send();
+  }
+  const data = await response.json().catch(() => ({})) as T & { message?: string };
+  if (!response.ok) throw new Error(data.message || "The request could not be completed.");
+  return data;
+}
+
+export async function authRequest<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: "POST", credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = await response.json().catch(() => ({})) as T & { message?: string };
+  if (!response.ok) throw new Error(data.message || "Authentication failed.");
+  return data;
+}
