@@ -23,6 +23,12 @@ enum EmployeeStatus {
   TERMINATED
 }
 
+enum PerformanceGoalStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
 model Organization {
   id          String       @id @default(cuid())
   name        String
@@ -46,6 +52,7 @@ model Organization {
   publicHolidays PublicHoliday[]
   payrollRuns PayrollRun[]
   employeeDocuments EmployeeDocument[]
+  performanceGoals PerformanceGoal[]
 }
 
 model User {
@@ -97,6 +104,7 @@ model Employee {
   compensations Compensation[]
   payrollItems PayrollItem[]
   documents EmployeeDocument[]
+  performanceGoals PerformanceGoal[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
@@ -359,4 +367,24 @@ model EmployeeDocument {
 
   @@index([organizationId, employeeId, createdAt])
   @@index([uploadedById, createdAt])
+}
+
+
+model PerformanceGoal {
+  id             String               @id @default(cuid())
+  organizationId String
+  employeeId     String
+  title          String
+  description    String               @default("")
+  dueDate        DateTime?            @db.Date
+  progress       Int                  @default(0)
+  status         PerformanceGoalStatus @default(ACTIVE)
+  createdById    String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, employeeId, status])
+  @@index([organizationId, dueDate])
 }
