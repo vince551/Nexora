@@ -313,3 +313,55 @@ td details summary{cursor:pointer;color:var(--accent,#2563eb);font-size:12px}
 .asset-history p{display:grid;gap:3px;margin:7px 0;padding:7px;border-radius:7px;background:var(--surface-muted,#f6f8fb)}
 .asset-history p strong{font-size:10px;color:var(--text,#26304a)}
 .asset-history p small{font-size:9px;line-height:1.4}
+
+
+/* Responsive navigation and touch interaction hardening */
+html,body,#root{width:100%;min-width:320px;min-height:100%;overflow-x:hidden}
+.app-shell,.main-area,.content{min-width:0}
+.sidebar{
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  overflow:hidden;
+}
+.sidebar nav{
+  flex:1 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#cbd5e1 transparent;
+  padding:0 2px 8px 0;
+  align-content:start;
+}
+.sidebar nav::-webkit-scrollbar{width:5px}
+.sidebar nav::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:99px}
+.sidebar nav .nav-item{flex:0 0 auto;min-height:44px}
+.sidebar-bottom{flex:0 0 auto;min-width:0}
+.workspace-switcher{flex:0 0 auto;position:relative}
+.workspace-menu{z-index:45}
+.scrim{touch-action:manipulation}
+.nav-item,.workspace,.profile-edit-btn,.signout-btn,.mobile-menu{touch-action:manipulation}
+@media(max-width:850px){
+  .sidebar{width:min(290px,86vw);padding:20px 14px 12px}
+  .sidebar nav{padding-bottom:14px}
+  .main-area{width:100%;min-width:0}
+  .topbar{min-width:0}
+  .content{width:100%;min-width:0}
+}
+@media(max-width:620px){
+  .sidebar{width:min(310px,88vw);padding:18px 13px 10px}
+  .sidebar .brand{padding-bottom:20px}
+  .sidebar .workspace{margin-bottom:18px}
+  .sidebar .nav-caption{padding-bottom:8px}
+  .sidebar .preferences{margin-top:14px}
+  .sidebar-bottom .upgrade{margin-bottom:10px}
+  .account{gap:7px;flex-wrap:wrap}
+  .account-name{min-width:100px}
+  .main-area,.content,.workspace-view,.panel{max-width:100%;min-width:0}
+  .page-heading,.view-intro,.panel-title{min-width:0;flex-wrap:wrap}
+  .table-scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .modal-backdrop{padding:10px}
+  .modal{width:100%;max-height:calc(100dvh - 20px)}
+}
