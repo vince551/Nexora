@@ -5,6 +5,7 @@ import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string };
+type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
@@ -44,6 +45,12 @@ export default function App() {
   const [departmentName, setDepartmentName] = useState("");
   const [departmentDescription, setDepartmentDescription] = useState("");
   const [departmentHeadId, setDepartmentHeadId] = useState("");
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceEmployeeId, setAttendanceEmployeeId] = useState("");
+  const [attendanceNote, setAttendanceNote] = useState("");
+  const [attendanceSaving, setAttendanceSaving] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
@@ -105,6 +112,30 @@ export default function App() {
     return () => { cancelled = true; };
   }, [activeOrganization?.id]);
 
+
+  async function loadAttendance() {
+    if (!activeOrganization?.id) { setAttendanceRecords([]); return; }
+    setAttendanceLoading(true);
+    try {
+      const result = await apiRequest<{ records: AttendanceRecord[] }>("/api/attendance?date=" + attendanceDate, {}, activeOrganization.id);
+      setAttendanceRecords(result.records);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load attendance records.");
+    } finally { setAttendanceLoading(false); }
+  }
+
+  async function recordAttendance(action: "check-in" | "check-out", employeeId: string) {
+    if (!activeOrganization?.id) return;
+    setAttendanceSaving(true);
+    try {
+      await apiRequest("/api/attendance/" + action, { method: "POST", body: JSON.stringify({ employeeId, note: attendanceNote.trim() }) }, activeOrganization.id);
+      setAttendanceNote("");
+      setNotice(action === "check-in" ? "Employee checked in successfully." : "Employee checked out successfully.");
+      await loadAttendance();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Attendance could not be recorded.");
+    } finally { setAttendanceSaving(false); }
+  }
 
   async function loadDepartments() {
     if (!activeOrganization?.id) { setManagedDepartments([]); return; }
@@ -227,7 +258,25 @@ export default function App() {
       })}</div>}
       {selectedDepartment && <div className="panel simple-panel"><div className="panel-title"><div><h2>{selectedDepartment.name} members</h2><p>{selectedDepartment.description || "Department member directory."}</p></div><button className="btn secondary" onClick={() => setSelectedDepartment(null)}>Close</button></div><div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>JOB TITLE</th><th>STATUS</th><th>EMAIL</th></tr></thead><tbody>{selectedDepartment.employees.map(employee => <tr key={employee.id}><td>{employee.name}</td><td>{employee.jobTitle}</td><td>{employee.status.replace("_", " ")}</td><td>{employee.email}</td></tr>)}</tbody></table>{selectedDepartment.employees.length === 0 && <div className="empty">No employees are assigned to this department yet.</div>}</div></div>}
     </section>;
-    if (active === "Attendance") return <section className="workspace-view"><div className="view-intro"><div><h2>Attendance</h2><p>Attendance tracking is not yet connected to a real clock-in/out workflow.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Attendance records</h2><p>Once implemented, this area will show organization-scoped check-ins, check-outs, daily totals, and attendance reports. No sample attendance is presented as real data.</p></div></section>;
+    if (active === "Attendance") {
+      const activeEmployees = customPeople.filter(person => person.id && person.status === "Active");
+      const checkedIn = attendanceRecords.filter(record => record.checkInAt);
+      const checkedOut = attendanceRecords.filter(record => record.checkOutAt);
+      const pending = checkedIn.filter(record => !record.checkOutAt);
+      const recordedIds = new Set(attendanceRecords.map(record => record.employee.id));
+      const notRecorded = activeEmployees.filter(person => !recordedIds.has(person.id!));
+      const canRecord = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(activeOrganization?.role ?? "");
+      const formatTime = (value: string | null) => value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>Attendance management</h2><p>Record employee check-ins and check-outs and review daily attendance.</p></div><label className="attendance-date">Attendance date<input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)}/></label></div>
+        <div className="view-summary attendance-summary"><div><span>Active employees</span><strong>{activeEmployees.length}</strong></div><div><span>Checked in</span><strong>{checkedIn.length}</strong></div><div><span>Checked out</span><strong>{checkedOut.length}</strong></div><div><span>Currently working</span><strong>{pending.length}</strong></div></div>
+        {canRecord && attendanceDate === new Date().toISOString().slice(0, 10) && <div className="panel simple-panel attendance-entry"><div><h2>Record attendance</h2><p>Select an employee to record their attendance for today.</p></div><label>Employee<select value={attendanceEmployeeId} onChange={event => setAttendanceEmployeeId(event.target.value)}><option value="">Select an employee</option>{activeEmployees.map(person => <option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label><label>Note (optional)<input value={attendanceNote} onChange={event => setAttendanceNote(event.target.value)} placeholder="e.g. Site visit, approved late arrival"/></label><button className="btn primary" disabled={!attendanceEmployeeId || attendanceSaving} onClick={() => void recordAttendance(recordedIds.has(attendanceEmployeeId) ? "check-out" : "check-in", attendanceEmployeeId)}>{attendanceSaving ? "Saving…" : recordedIds.has(attendanceEmployeeId) ? "Check out employee" : "Check in employee"}</button></div>}
+        <div className="panel simple-panel"><div className="panel-title"><div><h2>Daily attendance register</h2><p>Records for {attendanceDate}. All times are displayed in your browser's local timezone.</p></div><button className="btn secondary" onClick={() => void loadAttendance()} disabled={attendanceLoading}>Refresh</button></div>
+          {attendanceLoading ? <div className="empty">Loading attendance records…</div> : <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>CHECK IN</th><th>CHECK OUT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{attendanceRecords.map(record => <tr key={record.id}><td><div className="person"><span className="avatar avatar-blue">{record.employee.name.split(/\\s+/).slice(0,2).map(part=>part[0]??"").join("").toUpperCase()}</span><span><strong>{record.employee.name}</strong><small>{record.employee.jobTitle}</small></span></div></td><td>{record.employee.department}</td><td>{formatTime(record.checkInAt)}</td><td>{formatTime(record.checkOutAt)}</td><td><span className={"status " + (record.checkOutAt ? "active" : "on-leave")}><i/>{record.checkOutAt ? "Completed" : "Working"}</span></td><td>{canRecord && attendanceDate === new Date().toISOString().slice(0,10) && !record.checkOutAt ? <button className="btn secondary" disabled={attendanceSaving} onClick={() => void recordAttendance("check-out", record.employee.id)}>Check out</button> : "—"}</td></tr>)}</tbody></table>{attendanceRecords.length === 0 && <div className="empty">No attendance has been recorded for this date.</div>}</div>}
+        </div>
+        {attendanceDate === new Date().toISOString().slice(0,10) && notRecorded.length > 0 && <div className="panel simple-panel"><h2>Not yet checked in</h2><p>{notRecorded.length} active employee{notRecorded.length === 1 ? "" : "s"} without an attendance record today.</p><div className="attendance-pending">{notRecorded.map(person=><span key={person.id}>{person.name}</span>)}</div></div>}
+      </section>;
+    }
     if (active === "Leave management") return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Request submission and manager approval workflows are not yet connected.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Leave requests</h2><p>This module needs persistent leave requests, leave balances, approval history, and role-based actions. The previous simulated approval buttons have been removed so they cannot be mistaken for real decisions.</p></div></section>;
     if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Preferences are a local preview and are not persisted.</p></div><span className="demo-tag">LOCAL PREVIEW</span></div><div className="settings-layout"><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span><span>Security</span><span>Members & roles</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These controls demonstrate the settings layout; no account configuration is changed.</p><label>Workspace name<input defaultValue={activeOrganization?.name ?? ""} aria-label="Workspace name"/></label><label>Default department<select defaultValue={departments[0]?.name ?? "Unassigned"} aria-label="Default department"><option>Unassigned</option>{departments.map(department => <option key={department.name}>{department.name}</option>)}</select></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Example preference, not connected to email.</small></span><input type="checkbox" defaultChecked aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Show a weekly digest preview.</small></span><input type="checkbox" defaultChecked aria-label="Weekly summary"/></label><button className="btn primary" onClick={() => setNotice("Settings preview only — changes are not saved.")}>Save preferences</button></div></div></section>;
