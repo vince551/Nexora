@@ -129,6 +129,13 @@ const leaveRequestSchema = z.object({
   endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
   reason: z.string().trim().max(1000).default(""),
 });
+const invitationAcceptSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  name: z.string().trim().min(2).max(100),
+  password: z.string().min(10).max(128),
+});
+const existingInvitationAcceptSchema = z.object({ token: z.string().trim().min(32).max(200) });
+const employeeRoleSchema = z.object({ role: z.enum(["ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]) });
 const leaveReviewSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED"]),
   reviewNote: z.string().trim().max(500).default(""),
@@ -546,6 +553,107 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
     }
     throw error;
   }
+}));
+
+
+app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to invite employees." });
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: req.params.employeeId, organizationId: req.organizationId! },
+    include: { user: { select: { id: true } } },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (employee.userId) return res.status(409).json({ success: false, message: "This employee already has an account." });
+  const token = randomBytes(32).toString("base64url");
+  const invitation = await prisma.employeeInvitation.create({
+    data: {
+      organizationId: req.organizationId!, employeeId: employee.id, email: employee.email.toLowerCase(),
+      tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), createdById: req.userId!,
+    },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_INVITED", entityType: "Employee", entityId: employee.id } });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  return res.status(201).json({
+    success: true,
+    invitation: { id: invitation.id, email: invitation.email, expiresAt: invitation.expiresAt, url: frontend ? `${frontend}/accept-invitation?token=${token}` : null },
+  });
+}));
+
+app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = invitationAcceptSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the invitation details and password. Passwords must be at least 10 characters." });
+  const invitation = await prisma.employeeInvitation.findUnique({ where: { tokenHash: hashToken(parsed.data.token) }, include: { employee: true, organization: true } });
+  if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
+  const email = invitation.email.toLowerCase();
+  if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+    return res.status(409).json({ success: false, message: "An account with this email already exists. Sign in first, then accept the invitation." });
+  }
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const result = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
+    await tx.membership.create({ data: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" } });
+    await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id, name: parsed.data.name } });
+    await tx.employeeInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
+    await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
+    return user;
+  });
+  const refreshToken = randomBytes(48).toString("base64url");
+  await prisma.refreshSession.create({ data: { userId: result.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } });
+  setRefreshCookie(res, refreshToken);
+  return res.status(201).json({
+    success: true, accessToken: createAccessToken(result.id),
+    user: { id: result.id, name: result.name, email: result.email },
+    organization: { id: invitation.organization.id, name: invitation.organization.name, slug: invitation.organization.slug, role: "EMPLOYEE" },
+  });
+}));
+
+app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => {
+  const parsed = existingInvitationAcceptSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid invitation token." });
+  const invitation = await prisma.employeeInvitation.findUnique({ where: { tokenHash: hashToken(parsed.data.token) }, include: { employee: true, organization: true } });
+  if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
+  const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
+  if (!user || user.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(403).json({ success: false, message: "Sign in with the email address this invitation was sent to." });
+  await prisma.$transaction(async (tx) => {
+    await tx.membership.upsert({
+      where: { userId_organizationId: { userId: user.id, organizationId: invitation.organizationId } },
+      create: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" },
+      update: { role: "EMPLOYEE" },
+    });
+    await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
+    await tx.employeeInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
+    await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
+  });
+  return res.json({ success: true, message: "Your employee account is now linked to this workspace." });
+}));
+
+app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to manage employee access." });
+  }
+  const parsed = employeeRoleSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid employee role." });
+  if (req.role !== "OWNER" && ["ADMIN", "HR_MANAGER"].includes(parsed.data.role)) {
+    return res.status(403).json({ success: false, message: "Only the workspace owner can assign administrator or HR manager roles." });
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: req.params.employeeId, organizationId: req.organizationId! },
+    select: { id: true, userId: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (!employee.userId) return res.status(409).json({ success: false, message: "Invite this employee and link an account before changing their role." });
+  await prisma.$transaction(async (tx) => {
+    await tx.membership.update({
+      where: { userId_organizationId: { userId: employee.userId!, organizationId: req.organizationId! } },
+      data: { role: parsed.data.role },
+    });
+    await tx.auditLog.create({
+      data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_ROLE_UPDATED", entityType: "Employee", entityId: employee.id, metadata: { role: parsed.data.role } },
+    });
+  });
+  return res.json({ success: true, role: parsed.data.role });
 }));
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
