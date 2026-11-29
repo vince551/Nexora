@@ -650,6 +650,12 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
   if (!employee.userId) return res.status(409).json({ success: false, message: "Invite this employee and link an account before changing their role." });
+  const currentMembership = await prisma.membership.findUnique({
+    where: { userId_organizationId: { userId: employee.userId, organizationId: req.organizationId! } },
+    select: { role: true },
+  });
+  if (!currentMembership) return res.status(404).json({ success: false, message: "Employee workspace membership was not found." });
+  if (currentMembership.role === "OWNER") return res.status(409).json({ success: false, message: "The workspace owner role cannot be changed from the employee directory." });
   await prisma.$transaction(async (tx) => {
     await tx.membership.update({
       where: { userId_organizationId: { userId: employee.userId!, organizationId: req.organizationId! } },
