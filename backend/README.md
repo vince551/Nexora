@@ -50,7 +50,7 @@ All organization-scoped endpoints require a Bearer access token and `X-Organizat
 
 ## Integration tests
 
-The CI API job provisions a disposable PostgreSQL 16 service, runs `prisma migrate deploy`, builds the API, and executes `npm test`. The tests create isolated organizations and verify that membership is required for workspace access, tenant records remain isolated, cross-organization employee assignments are rejected, duplicate active asset assignments are blocked, return states are persisted, and employee roles cannot register company assets.
+The CI API job provisions a disposable PostgreSQL 16 service, runs `prisma migrate deploy`, builds the API, and executes `npm test`. The tests create isolated organizations and verify that membership is required for workspace access, cross-organization employee-linked records are rejected at the database layer, asset assignments cannot cross tenant boundaries, approved payroll runs are immutable, duplicate active asset assignments are blocked, return states are persisted, and employee roles cannot register company assets.
 
 For local execution, configure the test database in the environment, then run:
 
@@ -62,6 +62,14 @@ npm test
 ```
 
 Use a dedicated disposable test database. Never point integration tests at the production database.
+
+## Tenant integrity migration
+
+The migration `20261129250000_tenant_composite_foreign_keys` adds PostgreSQL-enforced organization/employee and organization/asset constraints. It also validates department heads and payroll item ownership with database triggers. Payroll item writes are serialized against approval, and approved payroll items cannot be inserted, updated or directly deleted.
+
+These additional database constraints are intentionally managed in the committed SQL migration. Do not remove them when creating future schema migrations. Before applying this migration to an existing database, run the read-only queries in `prisma/tenant-integrity-preflight.sql`; every query must return zero rows. The migration itself repeats the checks and aborts if it finds a cross-organization relationship.
+
+Never apply the production migration until a restorable Neon backup or restore point has been confirmed and the production migration history has been reviewed.
 
 ## Security and current limitations
 
