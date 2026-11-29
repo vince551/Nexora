@@ -18,7 +18,7 @@ const navigation = [
 ];
 
 export default function App() {
-  const { user, organizations, activeOrganization, logout, selectOrganization, updateProfile } = useAuth();
+  const { user, organizations, activeOrganization, logout, selectOrganization, updateProfile, updateOrganizationName } = useAuth();
   const canManageDepartments = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
   const canManageAccounts = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
@@ -269,6 +269,7 @@ export default function App() {
       }, activeOrganization.id);
       setSettingsName(result.settings.name);
       setSettingsCurrency(result.settings.currency);
+      updateOrganizationName(activeOrganization.id, result.settings.name);
       setNotice("Workspace settings saved.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Workspace settings could not be saved.");
