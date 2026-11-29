@@ -357,8 +357,11 @@ app.post("/api/departments", requireAuth, requireOrganization, asyncRoute(async 
   const parsed = departmentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the department details." });
   if (parsed.data.headEmployeeId) {
-    const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
+    const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true, department: true } });
     if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
+    if (head.department.toLowerCase() !== parsed.data.name.toLowerCase()) {
+      return res.status(400).json({ success: false, message: "The department head must be assigned to this department first." });
+    }
   }
   try {
     const department = await prisma.$transaction(async (tx) => {
@@ -389,8 +392,7 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
   if (parsed.data.headEmployeeId) {
     const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true, department: true } });
     if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
-    const targetName = parsed.data.name ?? existing.name;
-    if (head.department.toLowerCase() !== targetName.toLowerCase()) {
+    if (head.department.toLowerCase() !== existing.name.toLowerCase()) {
       return res.status(400).json({ success: false, message: "The department head must be assigned to this department first." });
     }
   }
