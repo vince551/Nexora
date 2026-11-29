@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
-import nexoraIcon from "../favicon.jpg";
+import nexoraIcon from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
