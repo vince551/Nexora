@@ -14,6 +14,7 @@ const navigation = [
   { name: "Departments", icon: Building2 },
   { name: "Attendance", icon: CalendarDays },
   { name: "Leave management", icon: CalendarDays },
+  { name: "Audit log", icon: ClipboardList },
   { name: "Payroll", icon: WalletCards },
 ];
 
@@ -431,7 +432,8 @@ export default function App() {
     }
     if (active === "Leave management") {
       const canReviewLeave = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(activeOrganization?.role ?? "");
-      if (!canReviewLeave) return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Leave request access is managed by your workspace HR team.</p></div></div><div className="panel simple-panel"><h2>Employee self-service is not enabled yet</h2><p>Employee accounts are not yet linked to employee records. Once that connection is implemented, employees will be able to submit and track their own leave requests here.</p></div></section>;
+      const isEmployee = activeOrganization?.role === "EMPLOYEE";
+      if (!canReviewLeave && !isEmployee) return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Leave request access is managed by your workspace HR team.</p></div></div><div className="panel simple-panel"><h2>Leave access unavailable</h2><p>Your workspace role does not have access to leave management.</p></div></section>;
       const pendingLeave = leaveRequests.filter(request => request.status === "PENDING");
       const approvedLeave = leaveRequests.filter(request => request.status === "APPROVED");
       const leaveTypeLabel = (type: string) => ({ ANNUAL: "Annual", SICK: "Sick", PERSONAL: "Personal", MATERNITY: "Maternity", PATERNITY: "Paternity", UNPAID: "Unpaid", OTHER: "Other" }[type] ?? type);
@@ -461,7 +463,7 @@ export default function App() {
       <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src={nexoraIcon} alt="" width="29" height="29" style={{ objectFit: "contain" }} /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
       <div className="workspace-switcher"><button className="workspace" onClick={() => setWorkspaceMenuOpen(open => !open)} aria-expanded={workspaceMenuOpen}><span className="workspace-icon"><Building2 size={17}/></span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>Organization workspace</small></span><ChevronDown size={15}/></button>{workspaceMenuOpen && <div className="workspace-menu">{organizations.map(org => <button key={org.id} className={activeOrganization?.id === org.id ? "selected" : ""} onClick={() => { selectOrganization(org.id); setWorkspaceMenuOpen(false); }}><strong>{org.name}</strong><small>{org.role.replace("_", " ")}</small></button>)}</div>}</div>
       <p className="nav-caption">WORKSPACE</p>
-      <nav>{navigation.filter(({name}) => activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Payroll", "Audit log"].includes(name)).map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
+      <nav>{navigation.filter(({name}) => (activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Payroll", "Audit log"].includes(name)) && (name !== "Audit log" || canManageAccounts)).map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <p className="nav-caption preferences">PREFERENCES</p>
       {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button className={`nav-item ${active==="Settings"?"active":""}`} onClick={()=>setActive("Settings")}><Settings2 size={18}/><span>Settings</span></button>}
       <button className="nav-item" onClick={()=>setNotice("Help and support: support@nexora.app")}><CircleHelp size={18}/><span>Help & support</span></button>
