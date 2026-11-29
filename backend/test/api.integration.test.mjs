@@ -208,6 +208,20 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(employeeCannotPromoteSelf.response.status, 403, "An employee cannot grant themselves administrator access.");
 
+  for (const [path, label] of [
+    ["/api/payroll-runs", "payroll runs"],
+    ["/api/compensation", "compensation records"],
+    ["/api/audit-logs", "workspace audit logs"],
+    ["/api/settings", "workspace settings"],
+    ["/api/departments", "department directory"],
+  ]) {
+    const denied = await api(path, {
+      token: acceptedInvitation.data.accessToken,
+      organizationId: tenantA.organizationId,
+    });
+    assert.equal(denied.response.status, 403, `An employee must not access ${label}.`);
+  }
+
   const hrManager = await register("hr-manager");
   await prisma.membership.create({
     data: { userId: hrManager.userId, organizationId: tenantA.organizationId, role: "HR_MANAGER" },
