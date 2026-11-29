@@ -137,6 +137,22 @@ const performanceGoalSchema = z.object({
   description: z.string().trim().max(1500).default(""),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
+const offboardingCaseSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  lastWorkingDay: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  reason: z.string().trim().max(500).default(""),
+  notes: z.string().trim().max(2000).default(""),
+  tasks: z.array(z.object({ title: z.string().trim().min(3).max(160), description: z.string().trim().max(1000).default("") })).max(30).default([]),
+});
+const offboardingCaseUpdateSchema = z.object({
+  lastWorkingDay: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+  reason: z.string().trim().max(500).optional(),
+  notes: z.string().trim().max(2000).optional(),
+  status: z.enum(["OPEN", "IN_PROGRESS", "COMPLETED"]).optional(),
+}).refine(data => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
+const offboardingTaskUpdateSchema = z.object({
+  status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]),
+});
 const onboardingTaskSchema = z.object({
   employeeId: z.string().trim().min(1),
   title: z.string().trim().min(3).max(160),
@@ -526,6 +542,85 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, asyncRout
     }
     throw error;
   }
+}));
+
+app.get("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) {
+    return res.status(403).json({ success: false, message: "Only HR and managers can view offboarding cases." });
+  }
+  const cases = await prisma.offboardingCase.findMany({
+    where: { organizationId: req.organizationId! },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: { orderBy: { createdAt: "asc" } } },
+    orderBy: [{ status: "asc" }, { lastWorkingDay: "asc" }],
+  });
+  return res.json({ success: true, cases });
+}));
+
+app.post("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) {
+    return res.status(403).json({ success: false, message: "Only HR, administrators and owners can start offboarding." });
+  }
+  const parsed = offboardingCaseSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the offboarding details and checklist." });
+  const lastWorkingDay = parseAttendanceDate(parsed.data.lastWorkingDay);
+  if (!lastWorkingDay) return res.status(400).json({ success: false, message: "Enter a valid last working day." });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: { not: "TERMINATED" } }, select: { id: true, name: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  try {
+    const record = await prisma.$transaction(async tx => {
+      const created = await tx.offboardingCase.create({
+        data: { organizationId: req.organizationId!, employeeId: employee.id, lastWorkingDay, reason: parsed.data.reason, notes: parsed.data.notes, createdById: req.userId!, tasks: { create: parsed.data.tasks.map(task => ({ title: task.title, description: task.description })) } },
+        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: true },
+      });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_STARTED", entityType: "OffboardingCase", entityId: created.id, metadata: { employeeId: employee.id, lastWorkingDay: parsed.data.lastWorkingDay } } });
+      return created;
+    });
+    return res.status(201).json({ success: true, offboardingCase: record });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "An offboarding case already exists for this employee." });
+    throw error;
+  }
+}));
+
+app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR can update offboarding cases." });
+  const parsed = offboardingCaseUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the offboarding update." });
+  const existing = await prisma.offboardingCase.findFirst({ where: { id: req.params.caseId, organizationId: req.organizationId! }, include: { tasks: { select: { status: true } } } });
+  if (!existing) return res.status(404).json({ success: false, message: "Offboarding case not found." });
+  if (parsed.data.status === "COMPLETED" && existing.tasks.some(task => task.status !== "COMPLETED")) {
+    return res.status(409).json({ success: false, message: "Complete every clearance task before closing this offboarding case." });
+  }
+  const lastWorkingDay = parsed.data.lastWorkingDay === undefined ? undefined : parseAttendanceDate(parsed.data.lastWorkingDay);
+  if (parsed.data.lastWorkingDay && !lastWorkingDay) return res.status(400).json({ success: false, message: "Enter a valid last working day." });
+  const updated = await prisma.$transaction(async tx => {
+    const record = await tx.offboardingCase.update({
+      where: { id: existing.id },
+      data: { ...parsed.data, ...(parsed.data.lastWorkingDay !== undefined ? { lastWorkingDay: lastWorkingDay! } : {}), ...(parsed.data.status !== undefined ? { completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } : {}) },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: { orderBy: { createdAt: "asc" } } },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_UPDATED", entityType: "OffboardingCase", entityId: record.id, metadata: { previousStatus: existing.status, status: record.status } } });
+    return record;
+  });
+  return res.json({ success: true, offboardingCase: updated });
+}));
+
+app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
+  const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid task status." });
+  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true } });
+  if (!task) return res.status(404).json({ success: false, message: "Clearance task not found." });
+  const updated = await prisma.$transaction(async tx => {
+    const item = await tx.offboardingTask.update({ where: { id: task.id }, data: { status: parsed.data.status, completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_TASK_UPDATED", entityType: "OffboardingTask", entityId: item.id, metadata: { caseId: task.caseId, previousStatus: task.status, status: item.status } } });
+    const counts = await tx.offboardingTask.groupBy({ by: ["status"], where: { caseId: task.caseId }, _count: { _all: true } });
+    const total = counts.reduce((sum, row) => sum + row._count._all, 0);
+    const completed = counts.find(row => row.status === "COMPLETED")?._count._all ?? 0;
+    if (total > 0) await tx.offboardingCase.updateMany({ where: { id: task.caseId, status: { not: "COMPLETED" } }, data: { status: completed === total ? "IN_PROGRESS" : "IN_PROGRESS" } });
+    return item;
+  });
+  return res.json({ success: true, task: updated });
 }));
 
 app.get("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
