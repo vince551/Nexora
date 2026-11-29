@@ -176,6 +176,39 @@ const employeeUpdateSchema = z.object({
 }).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
 
+
+app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const [notifications, unreadCount] = await Promise.all([
+    prisma.notification.findMany({
+      where: { organizationId: req.organizationId!, userId: req.userId! },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
+    prisma.notification.count({ where: { organizationId: req.organizationId!, userId: req.userId!, readAt: null } }),
+  ]);
+  return res.json({ success: true, notifications, unreadCount });
+}));
+
+app.patch("/api/notifications/:notificationId/read", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const result = await prisma.notification.updateMany({
+    where: { id: req.params.notificationId, organizationId: req.organizationId!, userId: req.userId!, readAt: null },
+    data: { readAt: new Date() },
+  });
+  if (result.count === 0) {
+    const exists = await prisma.notification.findFirst({ where: { id: req.params.notificationId, organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+    if (!exists) return res.status(404).json({ success: false, message: "Notification not found." });
+  }
+  return res.json({ success: true });
+}));
+
+app.post("/api/notifications/read-all", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  await prisma.notification.updateMany({
+    where: { organizationId: req.organizationId!, userId: req.userId!, readAt: null },
+    data: { readAt: new Date() },
+  });
+  return res.json({ success: true });
+}));
+
 app.get("/api/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view workspace settings." });
@@ -527,6 +560,16 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "LEAVE_REQUEST_CREATED", entityType: "LeaveRequest", entityId: created.id } });
+    const recipients = await tx.membership.findMany({
+      where: { organizationId: req.organizationId!, role: { in: ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] } },
+      select: { userId: true },
+    });
+    const notificationData = recipients.filter(recipient => recipient.userId !== req.userId).map(recipient => ({
+      organizationId: req.organizationId!, userId: recipient.userId, type: "LEAVE_REQUEST",
+      title: "New leave request", message: `${created.employee.name} submitted a ${created.type.toLowerCase()} leave request.`,
+      href: "Leave management",
+    }));
+    if (notificationData.length) await tx.notification.createMany({ data: notificationData });
     return created;
   });
   return res.status(201).json({ success: true, request });
@@ -551,7 +594,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to review leave requests." });
   const parsed = leaveReviewSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
-  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true } });
+  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employee: { select: { userId: true, name: true } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
   const request = await prisma.$transaction(async (tx) => {
@@ -561,6 +604,14 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "LEAVE_REQUEST_APPROVED" : "LEAVE_REQUEST_REJECTED", entityType: "LeaveRequest", entityId: updated.id, metadata: { reviewNote: parsed.data.reviewNote } } });
+    if (existing.employee.userId) {
+      await tx.notification.create({ data: {
+        organizationId: req.organizationId!, userId: existing.employee.userId, type: "LEAVE_REVIEW",
+        title: parsed.data.status === "APPROVED" ? "Leave request approved" : "Leave request declined",
+        message: `Your ${updated.type.toLowerCase()} leave request was ${parsed.data.status.toLowerCase()}.`,
+        href: "Leave management",
+      } });
+    }
     return updated;
   });
   return res.json({ success: true, request });
