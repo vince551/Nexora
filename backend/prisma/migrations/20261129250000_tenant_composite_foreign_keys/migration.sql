@@ -109,25 +109,52 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 DECLARE
+  target_run_id TEXT;
+  target_employee_id TEXT;
   run_organization_id TEXT;
   employee_organization_id TEXT;
+  run_status TEXT;
 BEGIN
-  SELECT "organizationId" INTO run_organization_id
-  FROM "PayrollRun" WHERE "id" = NEW."payrollRunId";
-  SELECT "organizationId" INTO employee_organization_id
-  FROM "Employee" WHERE "id" = NEW."employeeId";
+  IF TG_OP = 'DELETE' THEN
+    target_run_id := OLD."payrollRunId";
+    target_employee_id := OLD."employeeId";
+  ELSE
+    target_run_id := NEW."payrollRunId";
+    target_employee_id := NEW."employeeId";
+  END IF;
+
+  -- Lock the parent run so approval and item writes cannot race each other.
+  SELECT "organizationId", "status"
+  INTO run_organization_id, run_status
+  FROM "PayrollRun"
+  WHERE "id" = target_run_id
+  FOR UPDATE;
+
+  SELECT "organizationId"
+  INTO employee_organization_id
+  FROM "Employee"
+  WHERE "id" = target_employee_id;
 
   IF run_organization_id IS NULL OR employee_organization_id IS NULL
      OR run_organization_id <> employee_organization_id THEN
     RAISE EXCEPTION 'Payroll item employee and payroll run must belong to the same organization'
       USING ERRCODE = '23514';
   END IF;
+
+  IF run_status <> 'DRAFT' THEN
+    RAISE EXCEPTION 'Payroll items cannot be changed after the payroll run is approved'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
   RETURN NEW;
 END;
 $$;
 
 CREATE TRIGGER "PayrollItem_tenant_guard"
-BEFORE INSERT OR UPDATE OF "payrollRunId", "employeeId"
+BEFORE INSERT OR UPDATE OR DELETE
 ON "PayrollItem"
 FOR EACH ROW
 EXECUTE FUNCTION "nexora_check_payroll_item_tenant"();
