@@ -89,11 +89,20 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(refresh.response.status, 200);
   const newCookie = refresh.response.headers.get("set-cookie")?.split(";")[0];
   assert.ok(newCookie && newCookie !== oldCookie);
+  const independentLogin = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" },
+  });
+  const independentCookie = independentLogin.response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(independentCookie && independentCookie !== newCookie, "A second device gets an independent refresh-token family.");
   const replay = await api("/api/auth/refresh", { method: "POST", cookie: oldCookie });
   assert.equal(replay.response.status, 401);
   const replayedFamilyRefresh = await api("/api/auth/refresh", { method: "POST", cookie: newCookie });
   assert.equal(replayedFamilyRefresh.response.status, 401,
     "Replaying a revoked refresh token must revoke the active descendant in the same token family.");
+  const independentDeviceRefresh = await api("/api/auth/refresh", { method: "POST", cookie: independentCookie });
+  assert.equal(independentDeviceRefresh.response.status, 200,
+    "Replay detection must not revoke a separate login session on another device.");
   const logout = await api("/api/auth/logout", { method: "POST", cookie: newCookie });
   assert.equal(logout.response.status, 200);
   const loggedOutRefresh = await api("/api/auth/refresh", { method: "POST", cookie: newCookie });
