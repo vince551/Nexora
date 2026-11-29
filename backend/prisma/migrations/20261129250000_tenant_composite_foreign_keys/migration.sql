@@ -115,6 +115,10 @@ DECLARE
   employee_organization_id TEXT;
   run_status TEXT;
 BEGIN
+  -- Permit parent/organization cascades; direct deletion of approved items remains blocked.
+  IF TG_OP = 'DELETE' AND pg_trigger_depth() > 1 THEN
+    RETURN OLD;
+  END IF;
   IF TG_OP = 'DELETE' THEN
     target_run_id := OLD."payrollRunId";
     target_employee_id := OLD."employeeId";
