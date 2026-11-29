@@ -634,6 +634,26 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
   return res.json({ success: true, date: date.toISOString().slice(0, 10), today: today.toISOString().slice(0, 10), totalEmployees, records });
 }));
 
+app.get("/api/my-attendance-history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "This endpoint is for employee self-service accounts." });
+  const employee = await prisma.employee.findFirst({
+    where: { organizationId: req.organizationId!, userId: req.userId! },
+    select: { id: true, name: true, jobTitle: true, department: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Your employee record is not linked to this account." });
+  const from = parseAttendanceDate(req.query.from);
+  const to = parseAttendanceDate(req.query.to);
+  if (!from || !to || to < from) return res.status(400).json({ success: false, message: "Choose a valid attendance date range." });
+  const days = Math.floor((to.getTime() - from.getTime()) / 86400000);
+  if (days > 366) return res.status(400).json({ success: false, message: "Attendance history range cannot exceed 367 days." });
+  const records = await prisma.attendance.findMany({
+    where: { organizationId: req.organizationId!, employeeId: employee.id, date: { gte: from, lte: to } },
+    orderBy: { date: "desc" },
+    select: { id: true, date: true, checkInAt: true, checkOutAt: true, note: true },
+  });
+  return res.json({ success: true, employee, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), records });
+}));
+
 app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
   const parsed = attendanceActionSchema.safeParse(req.body);
