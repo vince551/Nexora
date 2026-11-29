@@ -173,3 +173,5 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .workspace-menu button small { font-size: 11px; opacity: .65; }
 
 .signout-btn{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;border:1px solid #e7eaf1;background:#fff;color:#68748a;border-radius:8px;padding:7px 9px;font-size:10px;font-weight:700;cursor:pointer;transition:background .18s,border-color .18s,color .18s}.signout-btn:hover{background:#fff2f0;border-color:#ffd7d1;color:#c64d42}.auth-brand img{display:block;width:190px;max-width:100%;height:auto;object-fit:contain;border-radius:0;box-shadow:none}
+
+.profile-edit-btn{flex:none;border:0;background:transparent;color:#2563eb;font-size:10px;font-weight:700;padding:5px 3px;cursor:pointer}.profile-edit-btn:hover{text-decoration:underline}.signout-btn{white-space:nowrap}
