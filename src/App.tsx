@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import nexoraIcon from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
@@ -7,7 +7,7 @@ import { useAuth } from "./lib/auth";
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
-type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
+type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null }; type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
@@ -55,7 +55,7 @@ export default function App() {
   const [attendanceEmployeeId, setAttendanceEmployeeId] = useState("");
   const [attendanceNote, setAttendanceNote] = useState("");
   const [attendanceSaving, setAttendanceSaving] = useState(false);
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);\n  const [auditLoading, setAuditLoading] = useState(false);\n  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leaveLoading, setLeaveLoading] = useState(false);
   const [leaveSaving, setLeaveSaving] = useState(false);
   const [leaveEmployeeId, setLeaveEmployeeId] = useState("");
@@ -82,7 +82,7 @@ export default function App() {
     return Object.entries(counts).map(([name, count], index) => ({ name, count, percent: customPeople.length ? Math.round(count / customPeople.length * 100) : 0, color: palette[index % palette.length] }));
   }, [customPeople]);
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", Payroll: "Payroll functionality is not yet connected.", Settings: "Manage workspace preferences and account settings." };
+  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Payroll functionality is not yet connected.", Settings: "Manage workspace preferences and account settings." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
@@ -229,8 +229,19 @@ export default function App() {
     if (!activeOrganization?.id) return;
     if (active === "Attendance" || active === "Overview") void loadAttendance();
     if (active === "Leave management" || active === "Overview") void loadLeaveRequests();
-    if (active === "Departments") void loadDepartments();
+    if (active === "Departments") void loadDepartments();\n    if (active === "Audit log") void loadAuditLogs();
   }, [active, activeOrganization?.id, attendanceDate]);
+
+  async function loadAuditLogs() {
+    if (!activeOrganization?.id) { setAuditLogs([]); return; }
+    setAuditLoading(true);
+    try {
+      const result = await apiRequest<{ logs: AuditLogItem[] }>("/api/audit-logs?limit=100", {}, activeOrganization.id);
+      setAuditLogs(result.logs);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load audit history.");
+    } finally { setAuditLoading(false); }
+  }
 
   async function loadDepartments() {
     if (!activeOrganization?.id) { setManagedDepartments([]); return; }
@@ -391,6 +402,11 @@ export default function App() {
         {reviewingLeaveId&&<div className="panel simple-panel"><h2>Reject leave request</h2><p>Add an optional reason for the employee record.</p><label className="review-note">Review note<textarea maxLength={500} value={leaveReviewNote} onChange={event=>setLeaveReviewNote(event.target.value)} placeholder="Reason for rejection"/></label><div className="leave-actions"><button className="btn secondary" onClick={()=>setReviewingLeaveId("")}>Cancel</button><button className="btn primary" disabled={leaveSaving} onClick={()=>void reviewLeaveRequest(reviewingLeaveId,"REJECTED")}>{leaveSaving?"Saving…":"Confirm rejection"}</button></div></div>}
       </section>;
     }
+    if (active === "Audit log") return <section className="workspace-view">
+      <div className="view-intro"><div><h2>Workspace audit log</h2><p>Security-relevant changes and actions recorded for this organization.</p></div><button className="btn secondary" onClick={()=>void loadAuditLogs()} disabled={auditLoading}>Refresh</button></div>
+      <div className="view-summary"><div><span>Recent events</span><strong>{auditLogs.length}</strong></div><div><span>Showing</span><strong>Latest 100</strong></div><div><span>Workspace</span><strong>{activeOrganization?.name ?? "—"}</strong></div></div>
+      <div className="panel simple-panel"><div className="table-scroll">{auditLoading ? <div className="empty">Loading audit history…</div> : <table><thead><tr><th>DATE & TIME</th><th>ACTOR</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead><tbody>{auditLogs.map(log=><tr key={log.id}><td>{new Date(log.createdAt).toLocaleString()}</td><td>{log.user?.name ?? "System"}<small>{log.user?.email ?? ""}</small></td><td><span className="status active"><i/>{log.action.replaceAll("_"," ")}</span></td><td>{log.entityType}{log.entityId ? <small>{log.entityId}</small> : ""}</td><td>{log.metadata ? <details><summary>View details</summary><pre className="audit-metadata">{JSON.stringify(log.metadata,null,2)}</pre></details> : "—"}</td></tr>)}</tbody></table>}{!auditLoading&&auditLogs.length===0&&<div className="empty">No audit events have been recorded yet.</div>}</div></div>
+    </section>;
     if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Preferences are a local preview and are not persisted.</p></div><span className="demo-tag">LOCAL PREVIEW</span></div><div className="settings-layout"><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span><span>Security</span><span>Members & roles</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These controls demonstrate the settings layout; no account configuration is changed.</p><label>Workspace name<input defaultValue={activeOrganization?.name ?? ""} aria-label="Workspace name"/></label><label>Default department<select defaultValue={departments[0]?.name ?? "Unassigned"} aria-label="Default department"><option>Unassigned</option>{departments.map(department => <option key={department.name}>{department.name}</option>)}</select></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Example preference, not connected to email.</small></span><input type="checkbox" defaultChecked aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Show a weekly digest preview.</small></span><input type="checkbox" defaultChecked aria-label="Weekly summary"/></label><button className="btn primary" onClick={() => setNotice("Settings preview only — changes are not saved.")}>Save preferences</button></div></div></section>;
     return null;
