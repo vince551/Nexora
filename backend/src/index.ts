@@ -126,8 +126,8 @@ const departmentUpdateSchema = z.object({
 const leaveRequestSchema = z.object({
   employeeId: z.string().trim().min(1).optional(),
   type: z.enum(["ANNUAL", "SICK", "PERSONAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER"]),
-  startDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-  endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.string().trim().max(1000).default(""),
 });
 const invitationAcceptSchema = z.object({
@@ -142,7 +142,7 @@ const compensationSchema = z.object({
   amount: z.number().positive().max(999999999.99),
   currency: z.string().trim().regex(/^[A-Z]{3}$/),
   frequency: z.enum(["MONTHLY", "BIWEEKLY", "WEEKLY", "HOURLY"]),
-  effectiveFrom: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   notes: z.string().trim().max(500).default(""),
 });
 const workspaceSettingsSchema = z.object({
@@ -465,7 +465,7 @@ const attendanceActionSchema = z.object({
   note: z.string().trim().max(500).optional().default(""),
 });
 function parseAttendanceDate(value: unknown) {
-  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
 }
