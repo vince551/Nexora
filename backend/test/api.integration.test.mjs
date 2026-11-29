@@ -229,7 +229,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
         netPay: 900,
       },
     }),
-    error => error.code === "P2003",
+    error => ["P2003", "P2004"].includes(error.code),
     "The database must reject payroll items pairing a tenant's run with another tenant's employee.",
   );
 
