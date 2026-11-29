@@ -125,6 +125,15 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(employeeB.response.status, 201, JSON.stringify(employeeB.data));
 
+  const employeeBEmployeeId = employeeB.data.employee.id;
+  await assert.rejects(
+    prisma.attendance.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, date: new Date("2026-11-29") },
+    }),
+    error => error.code === "P2003",
+    "The database must reject attendance linked to an employee in another organization.",
+  );
+
   const invite = await api(`/api/employees/${employeeA.data.employee.id}/invite`, {
     token: tenantA.token,
     organizationId: tenantA.organizationId,
@@ -189,6 +198,40 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(createdA.response.status, 201, JSON.stringify(createdA.data));
   const assetId = createdA.data.asset.id;
+  await assert.rejects(
+    prisma.assetAssignment.create({
+      data: {
+        organizationId: tenantA.organizationId,
+        assetId,
+        employeeId: employeeBEmployeeId,
+        assignedById: tenantA.userId,
+      },
+    }),
+    error => error.code === "P2003",
+    "The database must reject an asset assignment to an employee in another organization.",
+  );
+  const payrollRun = await prisma.payrollRun.create({
+    data: {
+      organizationId: tenantA.organizationId,
+      periodStart: new Date("2026-11-01"),
+      periodEnd: new Date("2026-11-30"),
+      createdById: tenantA.userId,
+    },
+  });
+  await assert.rejects(
+    prisma.payrollItem.create({
+      data: {
+        organizationId: tenantA.organizationId,
+        payrollRunId: payrollRun.id,
+        employeeId: employeeBEmployeeId,
+        grossPay: 1000,
+        deductions: 100,
+        netPay: 900,
+      },
+    }),
+    error => error.code === "P2003",
+    "The database must reject payroll items pairing a tenant's run with another tenant's employee.",
+  );
 
   const sameTagInOtherTenant = await api("/api/assets", {
     token: tenantB.token,
