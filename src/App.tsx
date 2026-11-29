@@ -441,6 +441,18 @@ export default function App() {
     } finally { setPayrollItemSaving(false); }
   }
 
+  async function removePayrollItem(runId: string, itemId: string) {
+    if (!activeOrganization?.id) return;
+    if (!window.confirm("Remove this employee from the draft payroll run?")) return;
+    try {
+      await apiRequest(`/api/payroll-runs/${runId}/items/${itemId}`, { method: "DELETE" }, activeOrganization.id);
+      setNotice("Payroll item removed from the draft run.");
+      await loadPayrollRuns();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Payroll item could not be removed.");
+    }
+  }
+
   async function approvePayrollRun(runId: string) {
     if (!activeOrganization?.id) return;
     try {
@@ -785,7 +797,7 @@ export default function App() {
         </div>
         {selectedPayrollRun && <div className="panel simple-panel"><div className="panel-title"><div><h2>Run details</h2><p>{dateLabel(selectedPayrollRun.periodStart)} – {dateLabel(selectedPayrollRun.periodEnd)} · {selectedPayrollRun.currency}</p></div><span className={"status "+(selectedPayrollRun.status==="APPROVED"?"active":"on-leave")}><i/>{selectedPayrollRun.status}</span></div>
           {selectedPayrollRun.status==="DRAFT" && <form className="leave-form" onSubmit={savePayrollItem}><div><h3>Add or update employee pay item</h3><p>Enter manually verified amounts. Net pay is gross pay less deductions.</p></div><label>Employee<select required value={payrollEmployeeId} onChange={event=>setPayrollEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status==="Active").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label><label>Gross pay<input type="number" min="0" max="999999999.99" step="0.01" required value={payrollGrossPay} onChange={event=>setPayrollGrossPay(event.target.value)}/></label><label>Total deductions<input type="number" min="0" max="999999999.99" step="0.01" required value={payrollDeductions} onChange={event=>setPayrollDeductions(event.target.value)}/></label><label className="leave-reason">Notes (optional)<textarea maxLength={500} value={payrollItemNotes} onChange={event=>setPayrollItemNotes(event.target.value)} placeholder="Manual deduction breakdown or approval reference"/></label><button className="btn primary" type="submit" disabled={payrollItemSaving||!payrollEmployeeId||!payrollGrossPay||Number(payrollDeductions)>Number(payrollGrossPay)}>{payrollItemSaving?"Saving…":"Save pay item"}</button></form>}
-          <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>GROSS</th><th>DEDUCTIONS</th><th>NET</th><th>NOTES</th></tr></thead><tbody>{selectedPayrollRun.items.map(item=><tr key={item.id}><td><strong>{item.employee.name}</strong><small>{item.employee.jobTitle} · {item.employee.department}</small></td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.grossPay))}</td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.deductions))}</td><td><strong>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.netPay))}</strong></td><td>{item.notes||"—"}</td></tr>)}</tbody></table>{selectedPayrollRun.items.length===0&&<div className="empty">Add at least one employee pay item before approval.</div>}</div>
+          <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>GROSS</th><th>DEDUCTIONS</th><th>NET</th><th>NOTES</th>{selectedPayrollRun.status==="DRAFT"&&<th>ACTION</th>}</tr></thead><tbody>{selectedPayrollRun.items.map(item=><tr key={item.id}><td><strong>{item.employee.name}</strong><small>{item.employee.jobTitle} · {item.employee.department}</small></td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.grossPay))}</td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.deductions))}</td><td><strong>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.netPay))}</strong></td><td>{item.notes||"—"}</td>{selectedPayrollRun.status==="DRAFT"&&<td><button className="btn secondary" onClick={()=>void removePayrollItem(selectedPayrollRun.id,item.id)}>Remove</button></td>}</tr>)}</tbody></table>{selectedPayrollRun.items.length===0&&<div className="empty">Add at least one employee pay item before approval.</div>}</div>
           {selectedPayrollRun.status==="DRAFT" && <div className="leave-actions"><span className="muted">Approval locks this run. It does not make payments.</span>{["OWNER","ADMIN"].includes(activeOrganization?.role??"")&&<button className="btn primary" disabled={!selectedPayrollRun.items.length} onClick={()=>void approvePayrollRun(selectedPayrollRun.id)}>Approve & lock run</button>}</div>}
           {selectedPayrollRun.status==="APPROVED"&&<p className="demo-note"><ShieldCheck size={13}/> Approved by an authorized workspace administrator. No payment has been initiated.</p>}
         </div>}
