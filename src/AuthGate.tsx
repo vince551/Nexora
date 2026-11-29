@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck, Users } from "lucide-react";
+import nexoraLogo from "../logo.jpg";
 import { AuthProvider, useAuth } from "./lib/auth";
 
 type Props = { children: ReactNode };
@@ -52,4 +53,4 @@ function AuthScreen({ children }: Props) {
   </section></main>;
 }
 
-function Brand() { return <div className="auth-brand"><img src="/nexora-mark.svg" width="44" height="44" alt=""/><span>Nexora<small>WORKFORCE</small></span></div>; }
+function Brand() { return <div className="auth-brand"><img src={nexoraLogo} alt="Nexora Workforce" /></div>; }
