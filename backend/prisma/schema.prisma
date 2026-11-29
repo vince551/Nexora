@@ -176,7 +176,7 @@ model Attendance {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@unique([employeeId, date])
   @@index([organizationId, date])
@@ -269,7 +269,7 @@ model Compensation {
   createdById    String
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, employeeId, effectiveFrom])
   @@index([organizationId, effectiveTo])
@@ -386,7 +386,7 @@ model EmployeeDocument {
   content        Bytes
   createdAt      DateTime         @default(now())
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee         @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
   uploadedBy     User             @relation("UploadedEmployeeDocuments", fields: [uploadedById], references: [id], onDelete: Restrict)
 
   @@index([organizationId, employeeId, createdAt])
@@ -407,7 +407,7 @@ model PerformanceGoal {
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee             @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, employeeId, status])
   @@index([organizationId, dueDate])
@@ -448,7 +448,7 @@ model OnboardingTask {
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee             @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, status, dueDate])
   @@index([employeeId, status])
