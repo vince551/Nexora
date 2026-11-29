@@ -383,6 +383,9 @@ export default function App() {
     } else if (active === "Departments") {
       filename = "departments";
       rows = managedDepartments.map(department => ({ name: department.name, description: department.description, head: department.headEmployee?.name ?? "", employeeCount: department.employeeCount }));
+    } else if (active === "Payroll") {
+      filename = "compensation";
+      rows = compensationRecords.map(record => ({ employee: record.employee.name, email: record.employee.email, amount: record.amount, currency: record.currency, frequency: record.frequency, effectiveFrom: record.effectiveFrom, notes: record.notes }));
     } else if (active === "Audit log") {
       filename = "audit-log";
       rows = auditLogs.map(log => ({ date: log.createdAt, actor: log.user?.email ?? "System", action: log.action, entity: log.entityType, entityId: log.entityId ?? "", details: log.metadata ? JSON.stringify(log.metadata) : "" }));
