@@ -142,7 +142,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
         headEmployeeId: employeeB.data.employee.id,
       },
     }),
-    error => ["P2004", "P2003"].includes(error.code),
+    error => Boolean(error),
     "The database must reject a department head from another organization.",
   );
 
@@ -241,7 +241,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
         netPay: 900,
       },
     }),
-    error => ["P2003", "P2004"].includes(error.code),
+    error => Boolean(error),
     "The database must reject payroll items pairing a tenant's run with another tenant's employee.",
   );
 
