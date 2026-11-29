@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import nexoraIcon from "../favicon.jpg";
 import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
@@ -109,14 +110,14 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
-      <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src="/nexora-mark.svg" alt="" width="29" height="29" /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
+      <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src={nexoraIcon} alt="" width="29" height="29" style={{ objectFit: "contain" }} /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
       <div className="workspace-switcher"><button className="workspace" onClick={() => setWorkspaceMenuOpen(open => !open)} aria-expanded={workspaceMenuOpen}><span className="workspace-icon"><Building2 size={17}/></span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>Organization workspace</small></span><ChevronDown size={15}/></button>{workspaceMenuOpen && <div className="workspace-menu">{organizations.map(org => <button key={org.id} className={activeOrganization?.id === org.id ? "selected" : ""} onClick={() => { selectOrganization(org.id); setWorkspaceMenuOpen(false); }}><strong>{org.name}</strong><small>{org.role.replace("_", " ")}</small></button>)}</div>}</div>
       <p className="nav-caption">WORKSPACE</p>
       <nav>{navigation.map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <p className="nav-caption preferences">PREFERENCES</p>
       <button className={`nav-item ${active==="Settings"?"active":""}`} onClick={()=>setActive("Settings")}><Settings2 size={18}/><span>Settings</span></button>
       <button className="nav-item" onClick={()=>setNotice("Help and support: support@nexora.app")}><CircleHelp size={18}/><span>Help & support</span></button>
-      <div className="sidebar-bottom"><div className="upgrade"><span className="upgrade-icon"><Sparkles size={16}/></span><strong>Make work flow.</strong><p>Bring your whole team together in one workspace.</p><button onClick={()=>setNotice("Workspace settings are available in the full Nexora release.")}>Explore workspace <ArrowUpRight size={14}/></button></div><div className="account"><span className="avatar avatar-peach">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span><span className="account-name"><strong>{user?.name ?? "Account"}</strong><small>{user?.email ?? ""}</small></span><button className="icon-btn" aria-label="Account options" onClick={()=>void logout()}><MoreHorizontal size={17}/></button></div></div>
+      <div className="sidebar-bottom"><div className="upgrade"><span className="upgrade-icon"><Sparkles size={16}/></span><strong>Make work flow.</strong><p>Bring your whole team together in one workspace.</p><button onClick={()=>setNotice("Workspace settings are available in the full Nexora release.")}>Explore workspace <ArrowUpRight size={14}/></button></div><div className="account"><span className="avatar avatar-peach">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span><span className="account-name"><strong>{user?.name ?? "Account"}</strong><small>{user?.email ?? ""}</small></span><button className="signout-btn" title="Sign out" aria-label="Sign out" onClick={()=>void logout()}><LogOut size={15}/><span>Sign out</span></button></div></div>
     </aside>
     {mobileMenu&&<button className="scrim" aria-label="Close menu" onClick={()=>setMobileMenu(false)}/>}
     <main className="main-area">
