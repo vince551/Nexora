@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -368,7 +368,7 @@ app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
 
   const refreshToken = randomBytes(48).toString("base64url");
   await prisma.refreshSession.create({
-    data: { userId: result.user.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+    data: { userId: result.user.id, tokenHash: hashToken(refreshToken), familyId: randomUUID(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
   });
   setRefreshCookie(res, refreshToken);
   return res.status(201).json({
@@ -391,7 +391,7 @@ app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
   });
   const refreshToken = randomBytes(48).toString("base64url");
   await prisma.refreshSession.create({
-    data: { userId: user.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+    data: { userId: user.id, tokenHash: hashToken(refreshToken), familyId: randomUUID(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
   });
   setRefreshCookie(res, refreshToken);
   return res.json({
@@ -405,9 +405,19 @@ app.post("/api/auth/refresh", refreshLimiter, asyncRoute(async (req, res) => {
   const token = req.cookies?.[refreshCookie];
   if (!token) return res.status(401).json({ success: false, message: "Authentication required." });
   const session = await prisma.refreshSession.findUnique({ where: { tokenHash: hashToken(token) } });
-  if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+  if (!session || session.expiresAt <= new Date()) {
     clearRefreshCookie(res);
     return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
+  }
+  if (session.revokedAt) {
+    // A revoked token presented again is evidence that a rotated token may
+    // have been copied. Revoke every active descendant in this token family.
+    await prisma.refreshSession.updateMany({
+      where: { familyId: session.familyId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    clearRefreshCookie(res);
+    return res.status(401).json({ success: false, message: "This session was revoked after token reuse was detected. Please sign in again." });
   }
   const nextToken = randomBytes(48).toString("base64url");
   const rotated = await prisma.$transaction(async (tx) => {
@@ -417,7 +427,7 @@ app.post("/api/auth/refresh", refreshLimiter, asyncRoute(async (req, res) => {
     });
     if (revoked.count !== 1) return false;
     await tx.refreshSession.create({
-      data: { userId: session.userId, tokenHash: hashToken(nextToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+      data: { userId: session.userId, tokenHash: hashToken(nextToken), familyId: session.familyId, expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
     });
     return true;
   });
@@ -1602,7 +1612,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
     throw error;
   }
   const refreshToken = randomBytes(48).toString("base64url");
-  await prisma.refreshSession.create({ data: { userId: result.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } });
+  await prisma.refreshSession.create({ data: { userId: result.id, tokenHash: hashToken(refreshToken), familyId: randomUUID(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } });
   setRefreshCookie(res, refreshToken);
   return res.status(201).json({
     success: true, accessToken: createAccessToken(result.id),
