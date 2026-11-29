@@ -730,42 +730,54 @@ app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, as
   if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR can update offboarding cases." });
   const parsed = offboardingCaseUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the offboarding update." });
-  const existing = await prisma.offboardingCase.findFirst({ where: { id: req.params.caseId, organizationId: req.organizationId! }, include: { tasks: { select: { status: true } } } });
+  const existing = await prisma.offboardingCase.findFirst({ where: { id: req.params.caseId, organizationId: req.organizationId! }, select: { id: true, status: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Offboarding case not found." });
-  if (parsed.data.status === "COMPLETED" && existing.tasks.some(task => task.status !== "COMPLETED")) {
-    return res.status(409).json({ success: false, message: "Complete every clearance task before closing this offboarding case." });
-  }
   const lastWorkingDay = parsed.data.lastWorkingDay === undefined ? undefined : parseAttendanceDate(parsed.data.lastWorkingDay);
   if (parsed.data.lastWorkingDay && !lastWorkingDay) return res.status(400).json({ success: false, message: "Enter a valid last working day." });
-  const updated = await prisma.$transaction(async tx => {
+  const outcome = await prisma.$transaction(async tx => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "OffboardingCase" WHERE "id" = ${existing.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const current = await tx.offboardingCase.findFirst({
+      where: { id: existing.id, organizationId: req.organizationId! },
+      include: { tasks: { select: { status: true } } },
+    });
+    if (!current) return { kind: "missing" as const };
+    if (parsed.data.status === "COMPLETED" && current.tasks.some(task => task.status !== "COMPLETED")) return { kind: "tasks_pending" as const };
     const record = await tx.offboardingCase.update({
-      where: { id: existing.id },
+      where: { id: current.id },
       data: { ...parsed.data, ...(parsed.data.lastWorkingDay !== undefined ? { lastWorkingDay: lastWorkingDay! } : {}), ...(parsed.data.status !== undefined ? { completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } : {}) },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: { orderBy: { createdAt: "asc" } } },
     });
-    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_UPDATED", entityType: "OffboardingCase", entityId: record.id, metadata: { previousStatus: existing.status, status: record.status } } });
-    return record;
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_UPDATED", entityType: "OffboardingCase", entityId: record.id, metadata: { previousStatus: current.status, status: record.status } } });
+    return { kind: "updated" as const, record };
   });
-  return res.json({ success: true, offboardingCase: updated });
+  if (outcome.kind === "missing") return res.status(404).json({ success: false, message: "Offboarding case not found." });
+  if (outcome.kind === "tasks_pending") return res.status(409).json({ success: false, message: "Complete every clearance task before closing this offboarding case." });
+  return res.json({ success: true, offboardingCase: outcome.record });
 }));
 
 app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
   const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid task status." });
-  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true, offboardingCase: { select: { status: true } } } });
+  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true } });
   if (!task) return res.status(404).json({ success: false, message: "Clearance task not found." });
-  if (task.offboardingCase.status === "COMPLETED") return res.status(409).json({ success: false, message: "This offboarding case is closed." });
-  const updated = await prisma.$transaction(async tx => {
+  const outcome = await prisma.$transaction(async tx => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "OffboardingCase" WHERE "id" = ${task.caseId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const currentCase = await tx.offboardingCase.findFirst({ where: { id: task.caseId, organizationId: req.organizationId! }, select: { status: true } });
+    if (!currentCase) return { kind: "missing" as const };
+    if (currentCase.status === "COMPLETED") return { kind: "closed" as const };
+    const currentTask = await tx.offboardingTask.findFirst({ where: { id: task.id, caseId: task.caseId }, select: { status: true } });
+    if (!currentTask) return { kind: "missing" as const };
     const item = await tx.offboardingTask.update({ where: { id: task.id }, data: { status: parsed.data.status, completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } });
-    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_TASK_UPDATED", entityType: "OffboardingTask", entityId: item.id, metadata: { caseId: task.caseId, previousStatus: task.status, status: item.status } } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_TASK_UPDATED", entityType: "OffboardingTask", entityId: item.id, metadata: { caseId: task.caseId, previousStatus: currentTask.status, status: item.status } } });
     const counts = await tx.offboardingTask.groupBy({ by: ["status"], where: { caseId: task.caseId }, _count: { _all: true } });
     const total = counts.reduce((sum, row) => sum + row._count._all, 0);
-    const completed = counts.find(row => row.status === "COMPLETED")?._count._all ?? 0;
     if (total > 0) await tx.offboardingCase.updateMany({ where: { id: task.caseId, status: { not: "COMPLETED" } }, data: { status: "IN_PROGRESS" } });
-    return item;
+    return { kind: "updated" as const, item };
   });
-  return res.json({ success: true, task: updated });
+  if (outcome.kind === "missing") return res.status(404).json({ success: false, message: "Clearance task not found." });
+  if (outcome.kind === "closed") return res.status(409).json({ success: false, message: "This offboarding case is closed." });
+  return res.json({ success: true, task: outcome.item });
 }));
 
 app.get("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
