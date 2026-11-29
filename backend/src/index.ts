@@ -420,16 +420,19 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
 }));
 
 app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const ownEmployee = req.role === "EMPLOYEE"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })
+    : null;
   const date = req.query.date === undefined
     ? new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z")
     : parseAttendanceDate(req.query.date);
   if (!date) return res.status(400).json({ success: false, message: "Date must use YYYY-MM-DD format." });
   const records = await prisma.attendance.findMany({
-    where: { organizationId: req.organizationId!, date },
+    where: { organizationId: req.organizationId!, date, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
     orderBy: [{ checkInAt: "asc" }, { createdAt: "asc" }],
   });
-  const totalEmployees = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE" } });
+  const totalEmployees = req.role === "EMPLOYEE" ? (ownEmployee ? 1 : 0) : await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE" } });
   return res.json({ success: true, date: date.toISOString().slice(0, 10), totalEmployees, records });
 }));
 
@@ -467,6 +470,7 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
 }));
 
 app.get("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role === "EMPLOYEE") return res.status(403).json({ success: false, message: "Department directory access is not available to employee accounts." });
   const departments = await prisma.department.findMany({
     where: { organizationId: req.organizationId! },
     include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } },
