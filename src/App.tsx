@@ -136,7 +136,7 @@ export default function App() {
       const updated: Person = {
         id: record.id, name: record.name, email: record.email, role: record.jobTitle, department: record.department,
         status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
-        initials: record.name.split(/\\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(), color: "blue",
+        initials: record.name.split(/\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(), color: "blue",
       };
       setCustomPeople(current => current.map(person => person.id === updated.id ? updated : person));
       setEditingEmployee(null);
