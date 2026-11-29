@@ -43,6 +43,7 @@ model Organization {
   compensations Compensation[]
   leavePolicies LeavePolicy[]
   publicHolidays PublicHoliday[]
+  payrollRuns PayrollRun[]
 }
 
 model User {
