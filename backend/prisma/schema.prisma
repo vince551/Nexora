@@ -129,6 +129,7 @@ model Employee {
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
+  @@unique([organizationId, id])
   @@index([organizationId, createdAt])
 }
 
@@ -144,7 +145,7 @@ model EmployeeInvitation {
   createdById    String
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, employeeId, expiresAt])
 }
@@ -213,7 +214,7 @@ model LeaveRequest {
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee           @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, status, startDate])
   @@index([employeeId, startDate, endDate])
@@ -296,12 +297,14 @@ model PayrollRun {
   items          PayrollItem[]
 
   @@unique([organizationId, periodStart, periodEnd])
+  @@unique([organizationId, id])
   @@index([organizationId, status, periodStart])
 }
 
 model PayrollItem {
-  id           String     @id @default(cuid())
-  payrollRunId String
+  id             String     @id @default(cuid())
+  organizationId String
+  payrollRunId   String
   employeeId   String
   grossPay     Decimal    @db.Decimal(12, 2)
   deductions   Decimal    @db.Decimal(12, 2)
@@ -309,8 +312,8 @@ model PayrollItem {
   notes        String     @default("")
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
-  payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
-  employee     Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payrollRun   PayrollRun @relation(fields: [organizationId, payrollRunId], references: [organizationId, id], onDelete: Cascade)
+  employee     Employee   @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@unique([payrollRunId, employeeId])
   @@index([employeeId, payrollRunId])
@@ -425,7 +428,7 @@ model PerformanceReview {
   publishedAt       DateTime     @default(now())
   createdAt         DateTime     @default(now())
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee          Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee          Employee     @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@unique([organizationId, employeeId, reviewPeriod])
   @@index([organizationId, publishedAt])
@@ -465,7 +468,7 @@ model OffboardingCase {
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee          @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
   tasks          OffboardingTask[]
 
   @@index([organizationId, status, lastWorkingDay])
@@ -514,6 +517,7 @@ model Asset {
   assignments    AssetAssignment[]
 
   @@unique([organizationId, assetTag])
+  @@unique([organizationId, id])
   @@index([organizationId, status, category])
 }
 
@@ -530,8 +534,8 @@ model AssetAssignment {
   notes          String  @default("")
   createdAt      DateTime @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  asset          Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  asset          Asset @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Cascade)
+  employee       Employee @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, employeeId, returnedAt])
   @@index([assetId, assignedAt])
