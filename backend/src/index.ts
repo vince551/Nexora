@@ -811,6 +811,135 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
 
 
 
+
+const leavePolicySchema = z.object({
+  type: z.enum(["ANNUAL", "SICK", "PERSONAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER"]),
+  annualEntitlementDays: z.number().min(0).max(365),
+  carryForwardDays: z.number().min(0).max(365).default(0),
+  isPaid: z.boolean().default(true),
+});
+const publicHolidaySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+});
+function countLeaveWorkingDays(start: Date, end: Date, holidayKeys: Set<string>) {
+  let count = 0;
+  const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
+  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+  while (cursor <= last) {
+    const weekday = cursor.getUTCDay();
+    const key = cursor.toISOString().slice(0, 10);
+    if (weekday !== 0 && weekday !== 6 && !holidayKeys.has(key)) count += 1;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return count;
+}
+const canManageLeavePolicy = (role?: MembershipRole) => !!role && (["OWNER", "ADMIN", "HR_MANAGER"].includes(role));
+
+app.get("/api/leave-policies", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const policies = await prisma.leavePolicy.findMany({ where: { organizationId: req.organizationId! }, orderBy: { type: "asc" } });
+  return res.json({ success: true, policies });
+}));
+
+app.put("/api/leave-policies", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageLeavePolicy(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners, administrators, and HR managers can update leave policies." });
+  const parsed = leavePolicySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the leave type, entitlement, carry-forward days, and paid status." });
+  const policy = await prisma.$transaction(async (tx) => {
+    const saved = await tx.leavePolicy.upsert({
+      where: { organizationId_type: { organizationId: req.organizationId!, type: parsed.data.type } },
+      create: { organizationId: req.organizationId!, ...parsed.data },
+      update: { annualEntitlementDays: parsed.data.annualEntitlementDays, carryForwardDays: parsed.data.carryForwardDays, isPaid: parsed.data.isPaid },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "LEAVE_POLICY_UPDATED", entityType: "LeavePolicy", entityId: saved.id, metadata: parsed.data } });
+    return saved;
+  });
+  return res.json({ success: true, policy });
+}));
+
+app.get("/api/holidays", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const year = Number(req.query.year ?? new Date().getUTCFullYear());
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ success: false, message: "Enter a valid holiday year." });
+  const holidays = await prisma.publicHoliday.findMany({
+    where: { organizationId: req.organizationId!, date: { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) } },
+    orderBy: { date: "asc" },
+  });
+  return res.json({ success: true, holidays });
+}));
+
+app.post("/api/holidays", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageLeavePolicy(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners, administrators, and HR managers can manage holidays." });
+  const parsed = publicHolidaySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a holiday name and valid date." });
+  const date = parseAttendanceDate(parsed.data.date);
+  if (!date) return res.status(400).json({ success: false, message: "Enter a valid holiday date." });
+  try {
+    const holiday = await prisma.$transaction(async (tx) => {
+      const created = await tx.publicHoliday.create({ data: { organizationId: req.organizationId!, name: parsed.data.name, date } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PUBLIC_HOLIDAY_CREATED", entityType: "PublicHoliday", entityId: created.id, metadata: parsed.data } });
+      return created;
+    });
+    return res.status(201).json({ success: true, holiday });
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "A holiday is already registered for that date." });
+    throw error;
+  }
+}));
+
+app.delete("/api/holidays/:holidayId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageLeavePolicy(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners, administrators, and HR managers can remove holidays." });
+  const existing = await prisma.publicHoliday.findFirst({ where: { id: req.params.holidayId, organizationId: req.organizationId! }, select: { id: true, name: true, date: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Holiday not found in this workspace." });
+  await prisma.$transaction(async (tx) => {
+    await tx.publicHoliday.delete({ where: { id: existing.id } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PUBLIC_HOLIDAY_DELETED", entityType: "PublicHoliday", entityId: existing.id, metadata: { name: existing.name, date: existing.date.toISOString().slice(0, 10) } } });
+  });
+  return res.json({ success: true });
+}));
+
+app.get("/api/leave-balances", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const year = Number(req.query.year ?? new Date().getUTCFullYear());
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ success: false, message: "Enter a valid leave year." });
+  const ownEmployee = req.role === "EMPLOYEE"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId!, status: "ACTIVE" }, select: { id: true } })
+    : null;
+  if (req.role === "EMPLOYEE" && !ownEmployee) return res.status(404).json({ success: false, message: "Your active employee record could not be found." });
+  if (req.role !== "EMPLOYEE" && !canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view leave balances." });
+  const yearStart = new Date(Date.UTC(year, 0, 1));
+  const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
+  const [employees, policies, holidays, approved, pending] = await Promise.all([
+    prisma.employee.findMany({ where: { organizationId: req.organizationId!, status: "ACTIVE", ...(req.role === "EMPLOYEE" ? { id: ownEmployee!.id } : {}) }, select: { id: true, name: true, email: true, jobTitle: true, department: true } }),
+    prisma.leavePolicy.findMany({ where: { organizationId: req.organizationId! }, orderBy: { type: "asc" } }),
+    prisma.publicHoliday.findMany({ where: { organizationId: req.organizationId!, date: { gte: yearStart, lt: yearEnd } }, select: { date: true } }),
+    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "APPROVED", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
+    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
+  ]);
+  const holidayKeys = new Set(holidays.map(item => item.date.toISOString().slice(0, 10)));
+  const totals = (items: typeof approved) => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      const start = item.startDate < yearStart ? yearStart : item.startDate;
+      const lastDay = new Date(yearEnd.getTime() - 86400000);
+      const end = item.endDate >= yearEnd ? lastDay : item.endDate;
+      const key = item.employeeId + ":" + item.type;
+      map.set(key, (map.get(key) ?? 0) + countLeaveWorkingDays(start, end, holidayKeys));
+    }
+    return map;
+  };
+  const used = totals(approved);
+  const awaiting = totals(pending);
+  const balances = employees.map(employee => ({
+    employee,
+    leaveTypes: policies.map(policy => {
+      const key = employee.id + ":" + policy.type;
+      const entitlement = Number(policy.annualEntitlementDays) + Number(policy.carryForwardDays);
+      const usedDays = used.get(key) ?? 0;
+      return { type: policy.type, entitlement, carryForwardDays: Number(policy.carryForwardDays), usedDays, pendingDays: awaiting.get(key) ?? 0, remainingDays: entitlement - usedDays, isPaid: policy.isPaid };
+    }),
+  }));
+  return res.json({ success: true, year, workingDaysExcludeWeekendsAndHolidays: true, balances });
+}));
+
 app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view compensation records." });
