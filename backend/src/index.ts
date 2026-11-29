@@ -97,6 +97,7 @@ const registerSchema = z.object({
   password: z.string().min(10).max(128),
   organizationName: z.string().trim().min(2).max(120),
 });
+const passwordChangeSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(10).max(128) });
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
@@ -294,6 +295,30 @@ app.get("/api/auth/me", requireAuth, asyncRoute(async (req, res) => {
     user: { id: user.id, name: user.name, email: user.email },
     organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
   });
+}));
+
+
+app.patch("/api/auth/password", requireAuth, asyncRoute(async (req, res) => {
+  const parsed = passwordChangeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "The new password must be at least 10 characters." });
+  const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, passwordHash: true } });
+  if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    return res.status(400).json({ success: false, message: "Your current password is incorrect." });
+  }
+  if (parsed.data.currentPassword === parsed.data.newPassword) {
+    return res.status(400).json({ success: false, message: "Choose a new password that is different from your current password." });
+  }
+  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+    await tx.refreshSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await tx.auditLog.createMany({
+      data: (await tx.membership.findMany({ where: { userId: user.id }, select: { organizationId: true } }))
+        .map(membership => ({ organizationId: membership.organizationId, userId: user.id, action: "ACCOUNT_PASSWORD_CHANGED", entityType: "User", entityId: user.id })),
+    });
+  });
+  clearRefreshCookie(res);
+  return res.json({ success: true, message: "Password changed. Sign in again on your devices." });
 }));
 
 app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
