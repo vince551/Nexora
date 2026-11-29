@@ -1,6 +1,12 @@
 -- READ-ONLY preflight for the Nexora tenant-integrity migration.
 -- Run this only after confirming a Neon backup/restore point.
 -- Every query should return zero rows before the migration is allowed to run.
+-- First inspect migration history. All completed migrations should have a
+-- finished_at value; investigate any unfinished or rolled-back entries.
+SELECT "migration_name", "started_at", "finished_at", "rolled_back_at", "applied_steps_count"
+FROM "_prisma_migrations"
+ORDER BY "started_at";
+
 SELECT 'EmployeeInvitation' AS table_name, c."id" AS record_id, c."organizationId", e."organizationId" AS employee_organization_id
 FROM "EmployeeInvitation" c JOIN "Employee" e ON e."id" = c."employeeId" WHERE c."organizationId" <> e."organizationId";
 SELECT 'Attendance' AS table_name, c."id" AS record_id, c."organizationId", e."organizationId" AS employee_organization_id
