@@ -55,6 +55,13 @@ export default function App() {
   const [attendanceEmployeeId, setAttendanceEmployeeId] = useState("");
   const [attendanceNote, setAttendanceNote] = useState("");
   const [attendanceSaving, setAttendanceSaving] = useState(false);
+  const [settingsName, setSettingsName] = useState("");
+  const [settingsTimezone, setSettingsTimezone] = useState("UTC");
+  const [settingsCurrency, setSettingsCurrency] = useState("KES");
+  const [settingsEmailNotifications, setSettingsEmailNotifications] = useState(true);
+  const [settingsWeeklySummary, setSettingsWeeklySummary] = useState(false);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);\n  const [auditLoading, setAuditLoading] = useState(false);\n  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leaveLoading, setLeaveLoading] = useState(false);
   const [leaveSaving, setLeaveSaving] = useState(false);
@@ -230,7 +237,40 @@ export default function App() {
     if (active === "Attendance" || active === "Overview") void loadAttendance();
     if (active === "Leave management" || active === "Overview") void loadLeaveRequests();
     if (active === "Departments") void loadDepartments();\n    if (active === "Audit log") void loadAuditLogs();
+    if (active === "Settings") void loadWorkspaceSettings();
   }, [active, activeOrganization?.id, attendanceDate]);
+
+  async function loadWorkspaceSettings() {
+    if (!activeOrganization?.id) return;
+    setSettingsLoading(true);
+    try {
+      const result = await apiRequest<{ settings: { name: string; timezone: string; currency: string; emailNotifications: boolean; weeklySummary: boolean } }>("/api/settings", {}, activeOrganization.id);
+      setSettingsName(result.settings.name);
+      setSettingsTimezone(result.settings.timezone);
+      setSettingsCurrency(result.settings.currency);
+      setSettingsEmailNotifications(result.settings.emailNotifications);
+      setSettingsWeeklySummary(result.settings.weeklySummary);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load workspace settings.");
+    } finally { setSettingsLoading(false); }
+  }
+
+  async function saveWorkspaceSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setSettingsSaving(true);
+    try {
+      const result = await apiRequest<{ settings: { name: string; timezone: string; currency: string; emailNotifications: boolean; weeklySummary: boolean } }>("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ name: settingsName.trim(), timezone: settingsTimezone.trim(), currency: settingsCurrency.trim().toUpperCase(), emailNotifications: settingsEmailNotifications, weeklySummary: settingsWeeklySummary }),
+      }, activeOrganization.id);
+      setSettingsName(result.settings.name);
+      setSettingsCurrency(result.settings.currency);
+      setNotice("Workspace settings saved.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Workspace settings could not be saved.");
+    } finally { setSettingsSaving(false); }
+  }
 
   async function loadAuditLogs() {
     if (!activeOrganization?.id) { setAuditLogs([]); return; }
@@ -408,7 +448,7 @@ export default function App() {
       <div className="panel simple-panel"><div className="table-scroll">{auditLoading ? <div className="empty">Loading audit history…</div> : <table><thead><tr><th>DATE & TIME</th><th>ACTOR</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead><tbody>{auditLogs.map(log=><tr key={log.id}><td>{new Date(log.createdAt).toLocaleString()}</td><td>{log.user?.name ?? "System"}<small>{log.user?.email ?? ""}</small></td><td><span className="status active"><i/>{log.action.replaceAll("_"," ")}</span></td><td>{log.entityType}{log.entityId ? <small>{log.entityId}</small> : ""}</td><td>{log.metadata ? <details><summary>View details</summary><pre className="audit-metadata">{JSON.stringify(log.metadata,null,2)}</pre></details> : "—"}</td></tr>)}</tbody></table>}{!auditLoading&&auditLogs.length===0&&<div className="empty">No audit events have been recorded yet.</div>}</div></div>
     </section>;
     if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
-    if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Preferences are a local preview and are not persisted.</p></div><span className="demo-tag">LOCAL PREVIEW</span></div><div className="settings-layout"><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span><span>Security</span><span>Members & roles</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These controls demonstrate the settings layout; no account configuration is changed.</p><label>Workspace name<input defaultValue={activeOrganization?.name ?? ""} aria-label="Workspace name"/></label><label>Default department<select defaultValue={departments[0]?.name ?? "Unassigned"} aria-label="Default department"><option>Unassigned</option>{departments.map(department => <option key={department.name}>{department.name}</option>)}</select></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Example preference, not connected to email.</small></span><input type="checkbox" defaultChecked aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Show a weekly digest preview.</small></span><input type="checkbox" defaultChecked aria-label="Weekly summary"/></label><button className="btn primary" onClick={() => setNotice("Settings preview only — changes are not saved.")}>Save preferences</button></div></div></section>;
+    if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Configure the organization profile, regional preferences, and notification preferences.</p></div><span className="demo-tag">SAVED SETTINGS</span></div><form className="settings-layout" onSubmit={saveWorkspaceSettings}><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These settings apply to this organization workspace.</p>{settingsLoading ? <div className="empty">Loading workspace settings…</div> : <><label>Workspace name<input value={settingsName} onChange={event=>setSettingsName(event.target.value)} aria-label="Workspace name" required minLength={2} maxLength={120}/></label><label>Timezone<input value={settingsTimezone} onChange={event=>setSettingsTimezone(event.target.value)} aria-label="Timezone" placeholder="Africa/Nairobi" required maxLength={80}/></label><label>Currency code<input value={settingsCurrency} onChange={event=>setSettingsCurrency(event.target.value.toUpperCase())} aria-label="Currency code" placeholder="KES" required minLength={3} maxLength={3}/></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Organization notification preference. Delivery requires an email provider integration.</small></span><input type="checkbox" checked={settingsEmailNotifications} onChange={event=>setSettingsEmailNotifications(event.target.checked)} aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Enable the organization’s weekly summary preference.</small></span><input type="checkbox" checked={settingsWeeklySummary} onChange={event=>setSettingsWeeklySummary(event.target.checked)} aria-label="Weekly summary"/></label><button className="btn primary" type="submit" disabled={settingsSaving}>{settingsSaving?"Saving…":"Save settings"}</button></>}</div></form></section>;
     return null;
   }
 
@@ -419,7 +459,7 @@ export default function App() {
       <p className="nav-caption">WORKSPACE</p>
       <nav>{navigation.filter(({name}) => activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Payroll", "Audit log"].includes(name)).map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <p className="nav-caption preferences">PREFERENCES</p>
-      <button className={`nav-item ${active==="Settings"?"active":""}`} onClick={()=>setActive("Settings")}><Settings2 size={18}/><span>Settings</span></button>
+      {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button className={`nav-item ${active==="Settings"?"active":""}`} onClick={()=>setActive("Settings")}><Settings2 size={18}/><span>Settings</span></button>}
       <button className="nav-item" onClick={()=>setNotice("Help and support: support@nexora.app")}><CircleHelp size={18}/><span>Help & support</span></button>
       <div className="sidebar-bottom"><div className="upgrade"><span className="upgrade-icon"><Sparkles size={16}/></span><strong>Make work flow.</strong><p>Bring your whole team together in one workspace.</p><button onClick={()=>setNotice("Workspace settings are available in the full Nexora release.")}>Explore workspace <ArrowUpRight size={14}/></button></div><div className="account"><span className="avatar avatar-peach">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span><span className="account-name"><strong>{user?.name ?? "Account"}</strong><small>{user?.email ?? ""}</small></span><button className="profile-edit-btn" onClick={()=>{setProfileName(user?.name ?? "");setProfileEmail(user?.email ?? "");setShowProfile(true)}}>Edit profile</button><button className="signout-btn" title="Sign out" aria-label="Sign out" onClick={()=>void logout()}><LogOut size={15}/><span>Sign out</span></button></div></div>
     </aside>
