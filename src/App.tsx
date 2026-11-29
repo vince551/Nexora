@@ -5,6 +5,7 @@ import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string };
+type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
 const navigation = [
@@ -51,6 +52,16 @@ export default function App() {
   const [attendanceEmployeeId, setAttendanceEmployeeId] = useState("");
   const [attendanceNote, setAttendanceNote] = useState("");
   const [attendanceSaving, setAttendanceSaving] = useState(false);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [leaveLoading, setLeaveLoading] = useState(false);
+  const [leaveSaving, setLeaveSaving] = useState(false);
+  const [leaveEmployeeId, setLeaveEmployeeId] = useState("");
+  const [leaveType, setLeaveType] = useState("ANNUAL");
+  const [leaveStartDate, setLeaveStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [leaveEndDate, setLeaveEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [leaveReason, setLeaveReason] = useState("");
+  const [reviewingLeaveId, setReviewingLeaveId] = useState("");
+  const [leaveReviewNote, setLeaveReviewNote] = useState("");
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
@@ -112,6 +123,44 @@ export default function App() {
     return () => { cancelled = true; };
   }, [activeOrganization?.id]);
 
+
+  async function loadLeaveRequests() {
+    if (!activeOrganization?.id) { setLeaveRequests([]); return; }
+    setLeaveLoading(true);
+    try {
+      const result = await apiRequest<{ requests: LeaveRequest[] }>("/api/leave-requests", {}, activeOrganization.id);
+      setLeaveRequests(result.requests);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load leave requests.");
+    } finally { setLeaveLoading(false); }
+  }
+
+  async function createLeaveRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setLeaveSaving(true);
+    try {
+      await apiRequest("/api/leave-requests", { method: "POST", body: JSON.stringify({ employeeId: leaveEmployeeId, type: leaveType, startDate: leaveStartDate, endDate: leaveEndDate, reason: leaveReason.trim() }) }, activeOrganization.id);
+      setLeaveReason(""); setLeaveEmployeeId("");
+      setNotice("Leave request submitted for review.");
+      await loadLeaveRequests();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Leave request could not be submitted.");
+    } finally { setLeaveSaving(false); }
+  }
+
+  async function reviewLeaveRequest(requestId: string, status: "APPROVED" | "REJECTED") {
+    if (!activeOrganization?.id) return;
+    setLeaveSaving(true);
+    try {
+      await apiRequest(`/api/leave-requests/${requestId}/review`, { method: "PATCH", body: JSON.stringify({ status, reviewNote: leaveReviewNote.trim() }) }, activeOrganization.id);
+      setReviewingLeaveId(""); setLeaveReviewNote("");
+      setNotice(status === "APPROVED" ? "Leave request approved." : "Leave request rejected.");
+      await loadLeaveRequests();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Leave request could not be reviewed.");
+    } finally { setLeaveSaving(false); }
+  }
 
   async function loadAttendance() {
     if (!activeOrganization?.id) { setAttendanceRecords([]); return; }
@@ -278,7 +327,22 @@ export default function App() {
         {attendanceDate === new Date().toISOString().slice(0,10) && notRecorded.length > 0 && <div className="panel simple-panel"><h2>Not yet checked in</h2><p>{notRecorded.length} active employee{notRecorded.length === 1 ? "" : "s"} without an attendance record today.</p><div className="attendance-pending">{notRecorded.map(person=><span key={person.id}>{person.name}</span>)}</div></div>}
       </section>;
     }
-    if (active === "Leave management") return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Request submission and manager approval workflows are not yet connected.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Leave requests</h2><p>This module needs persistent leave requests, leave balances, approval history, and role-based actions. The previous simulated approval buttons have been removed so they cannot be mistaken for real decisions.</p></div></section>;
+    if (active === "Leave management") {
+      const canReviewLeave = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(activeOrganization?.role ?? "");
+      const pendingLeave = leaveRequests.filter(request => request.status === "PENDING");
+      const approvedLeave = leaveRequests.filter(request => request.status === "APPROVED");
+      const leaveTypeLabel = (type: string) => ({ ANNUAL: "Annual", SICK: "Sick", PERSONAL: "Personal", MATERNITY: "Maternity", PATERNITY: "Paternity", UNPAID: "Unpaid", OTHER: "Other" }[type] ?? type);
+      const dateLabel = (value: string) => new Date(value).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>Leave management</h2><p>Submit employee leave requests and manage approval decisions.</p></div><span className="demo-tag">WORKSPACE RECORDS</span></div>
+        <div className="view-summary"><div><span>Total requests</span><strong>{leaveRequests.length}</strong></div><div><span>Awaiting review</span><strong>{pendingLeave.length}</strong></div><div><span>Approved</span><strong>{approvedLeave.length}</strong></div></div>
+        {canReviewLeave && <form className="panel simple-panel leave-form" onSubmit={createLeaveRequest}><div><h2>New leave request</h2><p>Record a request for an active employee in this workspace.</p></div><label>Employee<select required value={leaveEmployeeId} onChange={event=>setLeaveEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status==="Active").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label><label>Leave type<select value={leaveType} onChange={event=>setLeaveType(event.target.value)}><option value="ANNUAL">Annual leave</option><option value="SICK">Sick leave</option><option value="PERSONAL">Personal leave</option><option value="MATERNITY">Maternity leave</option><option value="PATERNITY">Paternity leave</option><option value="UNPAID">Unpaid leave</option><option value="OTHER">Other</option></select></label><label>Start date<input type="date" required value={leaveStartDate} onChange={event=>setLeaveStartDate(event.target.value)}/></label><label>End date<input type="date" min={leaveStartDate} required value={leaveEndDate} onChange={event=>setLeaveEndDate(event.target.value)}/></label><label className="leave-reason">Reason (optional)<textarea maxLength={1000} value={leaveReason} onChange={event=>setLeaveReason(event.target.value)} placeholder="Add a short explanation"/></label><button className="btn primary" type="submit" disabled={leaveSaving||!leaveEmployeeId||leaveEndDate<leaveStartDate}>{leaveSaving?"Saving…":"Submit request"}</button></form>}
+        <div className="panel simple-panel"><div className="panel-title"><div><h2>Leave requests</h2><p>Requests are isolated to the selected organization workspace.</p></div><button className="btn secondary" onClick={()=>void loadLeaveRequests()} disabled={leaveLoading}>Refresh</button></div>
+          {leaveLoading?<div className="empty">Loading leave requests…</div>:<div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>TYPE</th><th>DATES</th><th>STATUS</th><th>REASON / REVIEW</th><th>ACTION</th></tr></thead><tbody>{leaveRequests.map(request=><tr key={request.id}><td><div className="person"><span className="avatar avatar-blue">{request.employee.name.split(/\\s+/).slice(0,2).map(part=>part[0]??"").join("").toUpperCase()}</span><span><strong>{request.employee.name}</strong><small>{request.employee.department}</small></span></div></td><td>{leaveTypeLabel(request.type)}</td><td>{dateLabel(request.startDate)} – {dateLabel(request.endDate)}</td><td><span className={"status "+request.status.toLowerCase().replace("_","-")}><i/>{request.status}</span></td><td>{request.reason||request.reviewNote||"—"}</td><td>{canReviewLeave&&request.status==="PENDING"?<div className="leave-actions"><button className="btn primary" disabled={leaveSaving} onClick={()=>void reviewLeaveRequest(request.id,"APPROVED")}>Approve</button><button className="btn secondary" disabled={leaveSaving} onClick={()=>{setReviewingLeaveId(request.id);setLeaveReviewNote("")}}>Reject</button></div>:"—"}</td></tr>)}</tbody></table>{leaveRequests.length===0&&<div className="empty">No leave requests have been recorded yet.</div>}</div>}
+        </div>
+        {reviewingLeaveId&&<div className="panel simple-panel"><h2>Reject leave request</h2><p>Add an optional reason for the employee record.</p><label className="review-note">Review note<textarea maxLength={500} value={leaveReviewNote} onChange={event=>setLeaveReviewNote(event.target.value)} placeholder="Reason for rejection"/></label><div className="leave-actions"><button className="btn secondary" onClick={()=>setReviewingLeaveId("")}>Cancel</button><button className="btn primary" disabled={leaveSaving} onClick={()=>void reviewLeaveRequest(reviewingLeaveId,"REJECTED")}>{leaveSaving?"Saving…":"Confirm rejection"}</button></div></div>}
+      </section>;
+    }
     if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Preferences are a local preview and are not persisted.</p></div><span className="demo-tag">LOCAL PREVIEW</span></div><div className="settings-layout"><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span><span>Security</span><span>Members & roles</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These controls demonstrate the settings layout; no account configuration is changed.</p><label>Workspace name<input defaultValue={activeOrganization?.name ?? ""} aria-label="Workspace name"/></label><label>Default department<select defaultValue={departments[0]?.name ?? "Unassigned"} aria-label="Default department"><option>Unassigned</option>{departments.map(department => <option key={department.name}>{department.name}</option>)}</select></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Example preference, not connected to email.</small></span><input type="checkbox" defaultChecked aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Show a weekly digest preview.</small></span><input type="checkbox" defaultChecked aria-label="Weekly summary"/></label><button className="btn primary" onClick={() => setNotice("Settings preview only — changes are not saved.")}>Save preferences</button></div></div></section>;
     return null;
