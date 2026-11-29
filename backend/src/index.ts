@@ -139,13 +139,13 @@ const performanceGoalSchema = z.object({
 });
 const offboardingCaseSchema = z.object({
   employeeId: z.string().trim().min(1),
-  lastWorkingDay: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  lastWorkingDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.string().trim().max(500).default(""),
   notes: z.string().trim().max(2000).default(""),
   tasks: z.array(z.object({ title: z.string().trim().min(3).max(160), description: z.string().trim().max(1000).default("") })).max(30).default([]),
 });
 const offboardingCaseUpdateSchema = z.object({
-  lastWorkingDay: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+  lastWorkingDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   reason: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(2000).optional(),
   status: z.enum(["OPEN", "IN_PROGRESS", "COMPLETED"]).optional(),
@@ -609,15 +609,16 @@ app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, as
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
   const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid task status." });
-  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true } });
+  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true, offboardingCase: { select: { status: true } } } });
   if (!task) return res.status(404).json({ success: false, message: "Clearance task not found." });
+  if (task.offboardingCase.status === "COMPLETED") return res.status(409).json({ success: false, message: "This offboarding case is closed." });
   const updated = await prisma.$transaction(async tx => {
     const item = await tx.offboardingTask.update({ where: { id: task.id }, data: { status: parsed.data.status, completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_TASK_UPDATED", entityType: "OffboardingTask", entityId: item.id, metadata: { caseId: task.caseId, previousStatus: task.status, status: item.status } } });
     const counts = await tx.offboardingTask.groupBy({ by: ["status"], where: { caseId: task.caseId }, _count: { _all: true } });
     const total = counts.reduce((sum, row) => sum + row._count._all, 0);
     const completed = counts.find(row => row.status === "COMPLETED")?._count._all ?? 0;
-    if (total > 0) await tx.offboardingCase.updateMany({ where: { id: task.caseId, status: { not: "COMPLETED" } }, data: { status: completed === total ? "IN_PROGRESS" : "IN_PROGRESS" } });
+    if (total > 0) await tx.offboardingCase.updateMany({ where: { id: task.caseId, status: { not: "COMPLETED" } }, data: { status: "IN_PROGRESS" } });
     return item;
   });
   return res.json({ success: true, task: updated });
