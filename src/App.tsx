@@ -303,6 +303,44 @@ export default function App() {
     } finally { setDepartmentLoading(false); }
   }
 
+  function exportCurrentReport() {
+    const escapeCell = (value: unknown) => {
+      const text = value === null || value === undefined ? "" : String(value);
+      return /[",\\n\\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    let filename = "nexora-report";
+    let rows: Array<Record<string, unknown>> = [];
+    if (active === "Attendance") {
+      filename = "attendance";
+      rows = attendanceRecords.map(record => ({ employee: record.employee.name, email: record.employee.email, department: record.employee.department, date: record.date, checkIn: record.checkInAt, checkOut: record.checkOutAt, note: record.note }));
+    } else if (active === "Leave management") {
+      filename = "leave-requests";
+      rows = leaveRequests.map(request => ({ employee: request.employee.name, email: request.employee.email, type: request.type, startDate: request.startDate, endDate: request.endDate, status: request.status, reason: request.reason, reviewNote: request.reviewNote }));
+    } else if (active === "Departments") {
+      filename = "departments";
+      rows = managedDepartments.map(department => ({ name: department.name, description: department.description, head: department.headEmployee?.name ?? "", employeeCount: department.employeeCount }));
+    } else if (active === "Audit log") {
+      filename = "audit-log";
+      rows = auditLogs.map(log => ({ date: log.createdAt, actor: log.user?.email ?? "System", action: log.action, entity: log.entityType, entityId: log.entityId ?? "", details: log.metadata ? JSON.stringify(log.metadata) : "" }));
+    } else {
+      filename = "employees";
+      rows = customPeople.map(person => ({ name: person.name, email: person.email ?? "", jobTitle: person.role, department: person.department, status: person.status, accountLinked: person.accountLinked ? "Yes" : "No", accountRole: person.accountRole ?? "" }));
+    }
+    if (!rows.length) { setNotice("There are no records in this view to export."); return; }
+    const columns = Object.keys(rows[0]);
+    const csv = [columns.map(escapeCell).join(","), ...rows.map(row => columns.map(column => escapeCell(row[column])).join(","))].join("\r\n");
+    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${filename}-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${rows.length} records to CSV.`);
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setProfileSaving(true);
@@ -491,7 +529,7 @@ export default function App() {
       <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className={`search ${searchOpen ? "search-open" : ""}`} onClick={() => setSearchOpen(true)}><Search size={16}/><input ref={searchInput} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd>{searchOpen&&<button type="button" className="search-clear" aria-label="Close search" onClick={e=>{e.preventDefault();e.stopPropagation();setSearchOpen(false);setSearch("")}}><X size={14}/></button>}</label><button className="icon-btn notification" aria-label="Notifications" onClick={()=>setNotice("You are all caught up.")}><Bell size={18}/><i/></button><span className="top-divider"/><span className="avatar avatar-lilac">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span></div></header>
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
-        <section className="page-heading"><div><div className="eyebrow"><i/> YOUR PEOPLE, AT A GLANCE</div><h1>{active==="Overview"?`Good morning, ${user?.name?.split(" ")[0] ?? "there"}`:active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons"><button className="btn secondary" onClick={()=>setNotice("Your demo report is ready to export in a future release.")}><Download size={16}/> Export report</button>{canManageAccounts && <button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
+        <section className="page-heading"><div><div className="eyebrow"><i/> YOUR PEOPLE, AT A GLANCE</div><h1>{active==="Overview"?`Good morning, ${user?.name?.split(" ")[0] ?? "there"}`:active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons"><button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>{canManageAccounts && <button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
         {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && <section className="workspace-view"><div className="view-intro"><div><h2>Your workspace</h2><p>Your personal employee dashboard.</p></div><span className="demo-tag">EMPLOYEE</span></div><div className="view-summary"><div><span>Employee</span><strong>{customPeople[0]?.name ?? user?.name ?? "—"}</strong></div><div><span>Department</span><strong>{customPeople[0]?.department ?? "—"}</strong></div><div><span>Job title</span><strong>{customPeople[0]?.role ?? "—"}</strong></div></div><div className="department-grid"><article className="panel department-card"><span className="department-symbol"><CalendarDays size={20}/></span><h3>My attendance</h3><p>Record your daily check-in and check-out.</p><button className="btn primary" onClick={()=>setActive("Attendance")}>Open attendance</button></article><article className="panel department-card"><span className="department-symbol"><CalendarDays size={20}/></span><h3>My leave</h3><p>Submit and track time-off requests.</p><button className="btn primary" onClick={()=>setActive("Leave management")}>Open leave requests</button></article><article className="panel department-card"><span className="department-symbol"><ShieldCheck size={20}/></span><h3>My account</h3><p>Update your personal account details.</p><button className="btn secondary" onClick={()=>{setProfileName(user?.name??"");setProfileEmail(user?.email??"");setShowProfile(true)}}>Edit profile</button></article></div></section>}
         {active === "Overview" && activeOrganization?.role !== "EMPLOYEE" && <><section className="metrics">
           <article className="metric"><div className="metric-top">Total employees<span className="metric-icon purple"><Users size={18}/></span></div><div className="metric-value">{customPeople.length}</div><p>Across all departments</p></article>
