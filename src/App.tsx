@@ -1295,6 +1295,52 @@ export default function App() {
   }
 
   function renderWorkspaceView() {
+
+    if (active === "Assets") {
+      const canManageAssets = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
+      const visibleAssets = assets.filter(asset =>
+        (assetStatusFilter === "ALL" || asset.status === assetStatusFilter) &&
+        [asset.name, asset.category, asset.assetTag, asset.serialNumber, asset.manufacturer, asset.model].some(value => value.toLowerCase().includes(assetSearch.toLowerCase()))
+      );
+      const availableCount = assets.filter(asset => asset.status === "AVAILABLE").length;
+      const assignedCount = assets.filter(asset => asset.status === "ASSIGNED").length;
+      const maintenanceCount = assets.filter(asset => asset.status === "UNDER_MAINTENANCE").length;
+      const retiredCount = assets.filter(asset => asset.status === "RETIRED" || asset.status === "LOST").length;
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>Asset management</h2><p>Register company equipment, assign it to employees and maintain a traceable return history.</p></div><span className="demo-tag">INVENTORY & ASSIGNMENTS</span></div>
+        <div className="view-summary"><div><span>Total assets</span><strong>{assets.length}</strong></div><div><span>Available</span><strong>{availableCount}</strong></div><div><span>Assigned</span><strong>{assignedCount}</strong></div><div><span>Maintenance / retired</span><strong>{maintenanceCount + retiredCount}</strong></div></div>
+        {canManageAssets && <form className="panel simple-panel asset-form" onSubmit={createAsset}>
+          <div><h2>Register a company asset</h2><p>Asset tags must be unique within this company workspace.</p></div>
+          <label>Asset name<input required minLength={2} maxLength={160} value={assetName} onChange={event=>setAssetName(event.target.value)} placeholder="e.g. Lenovo ThinkPad T14"/></label>
+          <label>Category<input required minLength={2} maxLength={80} value={assetCategory} onChange={event=>setAssetCategory(event.target.value)} placeholder="IT Equipment, Furniture, Vehicle…"/></label>
+          <label>Asset tag<input required minLength={2} maxLength={80} value={assetTag} onChange={event=>setAssetTag(event.target.value)} placeholder="e.g. NX-LAP-001"/></label>
+          <label>Serial number<input maxLength={120} value={assetSerial} onChange={event=>setAssetSerial(event.target.value)}/></label>
+          <label>Manufacturer<input maxLength={100} value={assetManufacturer} onChange={event=>setAssetManufacturer(event.target.value)}/></label>
+          <label>Model<input maxLength={100} value={assetModel} onChange={event=>setAssetModel(event.target.value)}/></label>
+          <label>Purchase date<input type="date" value={assetPurchaseDate} onChange={event=>setAssetPurchaseDate(event.target.value)}/></label>
+          <label>Purchase cost<input type="number" min="0" step="0.01" value={assetPurchaseCost} onChange={event=>setAssetPurchaseCost(event.target.value)} placeholder="Optional"/></label>
+          <label>Condition<select value={assetCondition} onChange={event=>setAssetCondition(event.target.value)}><option value="NEW">New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="POOR">Poor</option></select></label>
+          <label className="asset-form-wide">Notes<textarea maxLength={2000} value={assetNotes} onChange={event=>setAssetNotes(event.target.value)} placeholder="Warranty, location, accessories or other details."/></label>
+          <button className="btn primary" type="submit" disabled={assetSaving||assetName.trim().length<2||assetTag.trim().length<2}>{assetSaving?"Registering…":"Register asset"}</button>
+        </form>}
+        <div className="panel simple-panel">
+          <div className="panel-title"><div><h2>Company asset register</h2><p>Search by name, asset tag, serial number or manufacturer.</p></div><button className="btn secondary" onClick={()=>void loadAssets()} disabled={assetsLoading}>Refresh</button></div>
+          <div className="asset-filters"><input aria-label="Search assets" value={assetSearch} onChange={event=>setAssetSearch(event.target.value)} placeholder="Search assets…"/><select aria-label="Filter assets by status" value={assetStatusFilter} onChange={event=>setAssetStatusFilter(event.target.value)}><option value="ALL">All statuses</option><option value="AVAILABLE">Available</option><option value="ASSIGNED">Assigned</option><option value="UNDER_MAINTENANCE">Under maintenance</option><option value="RETIRED">Retired</option><option value="LOST">Lost</option></select><select aria-label="Return condition" value={assetReturnCondition} onChange={event=>setAssetReturnCondition(event.target.value)}><option value="GOOD">Return: Good</option><option value="FAIR">Return: Fair</option><option value="POOR">Return: Poor</option><option value="DAMAGED">Return: Damaged</option><option value="MISSING">Return: Missing</option></select></div>
+          {assetsLoading?<div className="empty">Loading company assets…</div>:visibleAssets.length===0?<div className="empty">{assets.length===0?"No assets registered yet. Add the first company asset above.":"No assets match these filters."}</div>:<div className="table-scroll"><table><thead><tr><th>ASSET</th><th>TAG / SERIAL</th><th>STATUS</th><th>CURRENT HOLDER</th><th>ASSIGNMENT</th>{canManageAssets&&<th>ACTIONS</th>}</tr></thead><tbody>{visibleAssets.map(asset=>{const current=asset.assignments.find(item=>!item.returnedAt);return <tr key={asset.id}>
+            <td><strong>{asset.name}</strong><small>{asset.category} · {[asset.manufacturer,asset.model].filter(Boolean).join(" ")||"—"}</small><small>{asset.condition} condition{asset.purchaseCost!==null?" · "+(activeOrganization?.currency??"KES")+" "+Number(asset.purchaseCost).toLocaleString():""}</small></td>
+            <td><strong>{asset.assetTag}</strong><small>{asset.serialNumber||"No serial number"}</small></td>
+            <td><span className={"onboarding-status onboarding-status-"+(asset.status==="AVAILABLE"?"completed":asset.status==="ASSIGNED"?"in-progress":"pending")}>{asset.status.replaceAll("_"," ")}</span></td>
+            <td>{current?<><strong>{current.employee.name}</strong><small>{current.employee.department}</small><small>Assigned {new Date(current.assignedAt).toLocaleDateString()}</small></>:"—"}</td>
+            <td>{current?.dueBackAt?"Due "+new Date(current.dueBackAt).toLocaleDateString():current?"No due date":asset.notes||"—"}</td>
+            {canManageAssets&&<td><div className="asset-actions">{asset.status==="AVAILABLE"&&<><select aria-label={"Assign "+asset.name+" to employee"} value={assetAssignEmployeeId} onChange={event=>setAssetAssignEmployeeId(event.target.value)}><option value="">Choose employee</option>{customPeople.filter(person=>person.id&&person.status!=="Terminated").map(person=><option key={person.id} value={person.id}>{person.name}</option>)}</select><input aria-label="Expected return date" type="date" value={assetDueBackAt} onChange={event=>setAssetDueBackAt(event.target.value)}/><button className="btn primary" disabled={!assetAssignEmployeeId} onClick={()=>void assignAsset(asset)}>Assign</button></>}
+              {asset.status==="ASSIGNED"&&<button className="btn secondary" onClick={()=>void returnAsset(asset)}>Record return</button>}
+              {asset.status!=="ASSIGNED"&&<select aria-label={"Update status for "+asset.name} value={asset.status} onChange={event=>void updateAssetStatus(asset,event.target.value as "AVAILABLE"|"UNDER_MAINTENANCE"|"RETIRED"|"LOST")}><option value="AVAILABLE">Available</option><option value="UNDER_MAINTENANCE">Under maintenance</option><option value="RETIRED">Retired</option><option value="LOST">Lost</option></select>}
+            </div></td>}
+          </tr>})}</tbody></table></div>}
+        </div>
+        <small className="demo-note"><ShieldCheck size={13}/> Asset assignments are recorded per company. Returned assets retain their assignment history; this module tracks inventory and custody, not depreciation or accounting.</small>
+      </section>;
+    }
     if (active === "Offboarding") {
       const canStartOffboarding = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
       const openCases = offboardingCases.filter(record => record.status !== "COMPLETED");
