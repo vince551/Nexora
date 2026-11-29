@@ -93,6 +93,27 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(employeeB.response.status, 201, JSON.stringify(employeeB.data));
 
+  const invite = await api(`/api/employees/${employeeA.data.employee.id}/invite`, {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+  });
+  assert.equal(invite.response.status, 201, JSON.stringify(invite.data));
+  const invitationToken = new URL(invite.data.invitation.url).searchParams.get("token");
+  assert.ok(invitationToken, "The invitation URL contains its one-time token.");
+
+  const acceptedInvitation = await api("/api/auth/accept-invitation", {
+    method: "POST",
+    body: { token: invitationToken, name: "Employee A Account", password: "Nexora-Employee-Password-123!" },
+  });
+  assert.equal(acceptedInvitation.response.status, 201, JSON.stringify(acceptedInvitation.data));
+
+  const replayedInvitation = await api("/api/auth/accept-invitation", {
+    method: "POST",
+    body: { token: invitationToken, name: "Replay Attempt", password: "Nexora-Employee-Password-123!" },
+  });
+  assert.ok([400, 409].includes(replayedInvitation.response.status), "An invitation token cannot be accepted twice.");
+
   const assetBody = {
     name: "CI Laptop",
     category: "IT Equipment",
