@@ -33,6 +33,7 @@ model Organization {
   employees   Employee[]
   departments Department[]
   auditLogs   AuditLog[]
+  attendanceRecords Attendance[]
 }
 
 model User {
@@ -73,6 +74,7 @@ model Employee {
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   departmentHeads Department[]
+  attendanceRecords Attendance[]
 
   @@unique([organizationId, email])
   @@index([organizationId, createdAt])
@@ -91,6 +93,23 @@ model Department {
 
   @@unique([organizationId, name])
   @@index([organizationId, createdAt])
+}
+
+model Attendance {
+  id             String       @id @default(cuid())
+  organizationId String
+  employeeId     String
+  date           DateTime     @db.Date
+  checkInAt      DateTime?
+  checkOutAt     DateTime?
+  note           String       @default("")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([organizationId, date])
 }
 
 model RefreshSession {
