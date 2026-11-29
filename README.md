@@ -43,11 +43,11 @@ Implemented application modules include:
 - Employee directory, department management, secure single-use invitations, employee account linking, and organization-specific role management.
 - Employee offboarding that revokes the employee's membership in the workspace and unlinks the employee record; workspace-owner accounts cannot be terminated through the directory.
 - Attendance recording and employee self-service check-in/check-out.
-- Leave requests, employee cancellation of pending requests, and manager/HR review workflows.
+- Leave requests, employee cancellation of pending requests, manager/HR review, configurable leave policies, public holiday calendars, and leave-balance summaries.
 - Workspace settings, audit logs, and CSV exports.
-- Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.
+- Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.\n- Draft payroll runs with employee line items, manually entered gross pay and deductions, calculated net amounts, and owner/administrator approval locks.
 
-Compensation records are not a payroll engine. Nexora does not yet calculate PAYE, NSSF, SHIF, housing levy, net pay, payslips, or salary payments. Do not use the compensation module to process real payroll until jurisdiction-specific statutory rules, policy configuration, approvals, and payment controls have been implemented and reviewed.
+The payroll workspace supports manual draft preparation and approval only. Net pay is calculated as entered gross pay minus manually entered deductions. Nexora does not yet calculate PAYE, NSSF, SHIF, housing levy, statutory contributions, payslips, or salary payments. Do not use draft runs as a live payroll or payment system until jurisdiction-specific statutory rules, policy configuration, approvals, payslip generation, and payment controls have been implemented and reviewed.
 
 Email delivery, email verification, password reset, and automated notification delivery still require an email provider integration.
 
