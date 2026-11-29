@@ -8,7 +8,9 @@ type Person = { id?: string; name: string; email?: string; role: string; departm
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
-type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };\ntype PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };\ntype CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
+type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
+type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
 type PublicHoliday = { id: string; name: string; date: string };
 type LeaveBalance = { employee: { id: string; name: string; email: string; jobTitle: string; department: string }; leaveTypes: Array<{ type: string; entitlement: number; carryForwardDays: number; usedDays: number; pendingDays: number; remainingDays: number; isPaid: boolean }> };
@@ -80,7 +82,19 @@ export default function App() {
   const [compensationNotes, setCompensationNotes] = useState("");
   const [compensationHistory, setCompensationHistory] = useState<CompensationRecord[]>([]);
   const [compensationHistoryEmployee, setCompensationHistoryEmployee] = useState<CompensationRecord["employee"] | null>(null);
-  const [compensationHistoryLoading, setCompensationHistoryLoading] = useState(false);\n  const [payrollRuns, setPayrollRuns] = useState<PayrollRun[]>([]);\n  const [payrollRunsLoading, setPayrollRunsLoading] = useState(false);\n  const [payrollRunSaving, setPayrollRunSaving] = useState(false);\n  const [payrollRunStart, setPayrollRunStart] = useState(new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));\n  const [payrollRunEnd, setPayrollRunEnd] = useState(new Date().toISOString().slice(0,10));\n  const [payrollRunCurrency, setPayrollRunCurrency] = useState("KES");\n  const [selectedPayrollRunId, setSelectedPayrollRunId] = useState("");\n  const [payrollEmployeeId, setPayrollEmployeeId] = useState("");\n  const [payrollGrossPay, setPayrollGrossPay] = useState("");\n  const [payrollDeductions, setPayrollDeductions] = useState("0");\n  const [payrollItemNotes, setPayrollItemNotes] = useState("");\n  const [payrollItemSaving, setPayrollItemSaving] = useState(false);
+  const [compensationHistoryLoading, setCompensationHistoryLoading] = useState(false);
+  const [payrollRuns, setPayrollRuns] = useState<PayrollRun[]>([]);
+  const [payrollRunsLoading, setPayrollRunsLoading] = useState(false);
+  const [payrollRunSaving, setPayrollRunSaving] = useState(false);
+  const [payrollRunStart, setPayrollRunStart] = useState(new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
+  const [payrollRunEnd, setPayrollRunEnd] = useState(new Date().toISOString().slice(0,10));
+  const [payrollRunCurrency, setPayrollRunCurrency] = useState("KES");
+  const [selectedPayrollRunId, setSelectedPayrollRunId] = useState("");
+  const [payrollEmployeeId, setPayrollEmployeeId] = useState("");
+  const [payrollGrossPay, setPayrollGrossPay] = useState("");
+  const [payrollDeductions, setPayrollDeductions] = useState("0");
+  const [payrollItemNotes, setPayrollItemNotes] = useState("");
+  const [payrollItemSaving, setPayrollItemSaving] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leavePolicies, setLeavePolicies] = useState<LeavePolicy[]>([]);
@@ -443,7 +457,8 @@ export default function App() {
   function exportCurrentReport() {
     const escapeCell = (value: unknown) => {
       const text = value === null || value === undefined ? "" : String(value);
-      return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      return /[",
+\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     let filename = "nexora-report";
     let rows: Array<Record<string, unknown>> = [];
@@ -468,7 +483,8 @@ export default function App() {
     }
     if (!rows.length) { setNotice("There are no records in this view to export."); return; }
     const columns = Object.keys(rows[0]);
-    const csv = [columns.map(escapeCell).join(","), ...rows.map(row => columns.map(column => escapeCell(row[column])).join(","))].join("\r\n");
+    const csv = [columns.map(escapeCell).join(","), ...rows.map(row => columns.map(column => escapeCell(row[column])).join(","))].join("\r
+");
     const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
