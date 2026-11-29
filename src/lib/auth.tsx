@@ -12,6 +12,7 @@ type AuthContextValue = {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string, organizationName: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateProfile: (name: string, email: string) => Promise<void>;
   selectOrganization: (organizationId: string) => void;
 };
 
@@ -59,13 +60,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const data = await authRequest<AuthResponse>("/api/auth/register", { name, email, password, organizationName });
     applySession(data);
   }
+  async function updateProfile(name: string, email: string) {
+    const data = await apiRequest<{ user: NexoraUser }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ name, email }) });
+    setUser(data.user);
+  }
   async function logout() {
     try { await authRequest("/api/auth/logout"); } finally {
       setAccessToken(null); setUser(null); setOrganizations([]); setActiveOrganization(null);
     }
   }
   const value = useMemo(() => ({
-    user, organizations, activeOrganization, loading, login, register, logout,
+    user, organizations, activeOrganization, loading, login, register, logout, updateProfile,
     selectOrganization: (id: string) => setActiveOrganization(organizations.find((org) => org.id === id) ?? null),
   }), [user, organizations, activeOrganization, loading]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
