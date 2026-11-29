@@ -34,6 +34,8 @@ model Organization {
   departments Department[]
   auditLogs   AuditLog[]
   attendanceRecords Attendance[]
+  leaveRequests LeaveRequest[]
+  leaveRequests LeaveRequest[]
 }
 
 model User {
@@ -110,6 +112,44 @@ model Attendance {
 
   @@unique([employeeId, date])
   @@index([organizationId, date])
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  PERSONAL
+  MATERNITY
+  PATERNITY
+  UNPAID
+  OTHER
+}
+
+model LeaveRequest {
+  id             String             @id @default(cuid())
+  organizationId String
+  employeeId     String
+  type           LeaveType
+  startDate      DateTime           @db.Date
+  endDate        DateTime           @db.Date
+  reason         String             @default("")
+  status         LeaveRequestStatus @default(PENDING)
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNote     String             @default("")
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, startDate])
+  @@index([employeeId, startDate, endDate])
 }
 
 model RefreshSession {
