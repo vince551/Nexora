@@ -187,3 +187,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .status.inactive{background:#f1f3f6;color:#687386}
 .status.terminated{background:#fff0ef;color:#c24d45}
 @media(max-width:520px){.employee-profile-details{grid-template-columns:1fr}}
+
+
+.directory-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.directory-filter{height:36px;max-width:150px;padding:0 10px;border:1px solid #e4e9f1;border-radius:8px;background:#fff;color:#526178;font-size:10px;font-weight:600}
+.directory-filter:focus{outline:2px solid #2563eb30;border-color:#2563eb}
+@media(max-width:560px){.directory-actions{width:100%}.directory-filter{flex:1;max-width:none}.directory-actions .btn{white-space:nowrap}}
