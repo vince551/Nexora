@@ -11,6 +11,7 @@ type AuthContextValue = {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string, organizationName: string) => Promise<void>;
+  acceptInvitation: (token: string, name: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (name: string, email: string) => Promise<void>;
   selectOrganization: (organizationId: string) => void;
@@ -60,6 +61,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const data = await authRequest<AuthResponse>("/api/auth/register", { name, email, password, organizationName });
     applySession(data);
   }
+  async function acceptInvitation(token: string, name: string, password: string) {
+    const data = await authRequest<AuthResponse>("/api/auth/accept-invitation", { token, name, password });
+    applySession(data);
+  }
   async function updateProfile(name: string, email: string) {
     const data = await apiRequest<{ user: NexoraUser }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ name, email }) });
     setUser(data.user);
@@ -70,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
   const value = useMemo(() => ({
-    user, organizations, activeOrganization, loading, login, register, logout, updateProfile,
+    user, organizations, activeOrganization, loading, login, register, acceptInvitation, logout, updateProfile,
     selectOrganization: (id: string) => setActiveOrganization(organizations.find((org) => org.id === id) ?? null),
   }), [user, organizations, activeOrganization, loading]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
