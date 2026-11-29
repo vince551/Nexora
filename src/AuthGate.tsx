@@ -9,7 +9,7 @@ export default function AuthGate({ children }: Props) {
 }
 
 function AuthScreen({ children }: Props) {
-  const { user, activeOrganization, loading, login, register, acceptInvitation, logout } = useAuth();
+  const { user, activeOrganization, loading, login, register, acceptInvitation, acceptExistingInvitation, logout } = useAuth();
   const invitationToken = new URLSearchParams(window.location.search).get("token") ?? "";
   const [mode, setMode] = useState<"signin" | "signup" | "invite">(invitationToken ? "invite" : "signin");
   const [name, setName] = useState("");
@@ -32,6 +32,7 @@ function AuthScreen({ children }: Props) {
   }
 
   if (loading) return <main className="auth-screen"><div className="auth-loading"><LoaderCircle className="spin" size={25}/><span>Securing your workspace…</span></div></main>;
+  if (user && invitationToken) return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">EMPLOYEE INVITATION</span><h1>Join your team.</h1><p>You are signed in as {user.email}. Accept this invitation only if this is the email address registered for the employee record.</p>{error && <div className="auth-message error" role="alert">{error}</div>}<button className="auth-submit" disabled={busy} onClick={async()=>{setError("");setBusy(true);try{await acceptExistingInvitation(invitationToken);window.history.replaceState({}, "", window.location.pathname);}catch(cause){setError(cause instanceof Error?cause.message:"Could not accept this invitation.");}finally{setBusy(false);}}}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Accepting invitation…":"Accept invitation"}</span></button><button className="auth-switch" onClick={()=>void logout()}>Sign out and use a different account</button></section></main>;
   if (user && activeOrganization) return <>{children}</>;
   if (user && !activeOrganization) return <main className="auth-screen"><section className="auth-card"><Brand/><h1>No workspace access.</h1><p>Your account is not currently a member of an organization. Ask an organization owner to invite you.</p><button className="auth-submit" onClick={() => void logout()}>Sign out</button></section></main>;
 
