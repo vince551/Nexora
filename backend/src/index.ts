@@ -274,6 +274,11 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
       const created = await tx.employee.create({
         data: { ...parsed.data, email: parsed.data.email.toLowerCase(), organizationId: req.organizationId! },
       });
+      await tx.department.upsert({
+        where: { organizationId_name: { organizationId: req.organizationId!, name: created.department } },
+        create: { organizationId: req.organizationId!, name: created.department },
+        update: {},
+      });
       await tx.auditLog.create({
         data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_CREATED", entityType: "Employee", entityId: created.id },
       });
@@ -305,6 +310,13 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
         where: { id: existing.id },
         data: { ...parsed.data, ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}) },
       });
+      if (parsed.data.department) {
+        await tx.department.upsert({
+          where: { organizationId_name: { organizationId: req.organizationId!, name: updated.department } },
+          create: { organizationId: req.organizationId!, name: updated.department },
+          update: {},
+        });
+      }
       await tx.auditLog.create({
         data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_UPDATED", entityType: "Employee", entityId: updated.id, metadata: parsed.data },
       });
