@@ -594,7 +594,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
   const result = await prisma.$transaction(async (tx) => {
     const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
     await tx.membership.create({ data: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" } });
-    await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id, name: parsed.data.name } });
+    await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
     await tx.employeeInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
     await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
     return user;
@@ -620,7 +620,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
     await tx.membership.upsert({
       where: { userId_organizationId: { userId: user.id, organizationId: invitation.organizationId } },
       create: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" },
-      update: { role: "EMPLOYEE" },
+      update: {},
     });
     await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
     await tx.employeeInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
