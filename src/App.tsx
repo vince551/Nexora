@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Download, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Download, FileText, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import nexoraIcon from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
@@ -21,6 +22,7 @@ type LeaveBalance = { employee: { id: string; name: string; email: string; jobTi
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
+  { name: "Documents", icon: FileText },
   { name: "Departments", icon: Building2 },
   { name: "Attendance", icon: CalendarDays },
   { name: "Leave management", icon: CalendarDays },
@@ -150,6 +152,13 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
+  const [employeeDocuments, setEmployeeDocuments] = useState<EmployeeDocumentRecord[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentSaving, setDocumentSaving] = useState(false);
+  const [documentEmployeeId, setDocumentEmployeeId] = useState("");
+  const [documentTitle, setDocumentTitle] = useState("");
+  const [documentCategory, setDocumentCategory] = useState("CONTRACT");
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [customPeople, setCustomPeople] = useState<Person[]>([]);
   const [employeeLoading, setEmployeeLoading] = useState(true);
   const allPeople = useMemo(() => customPeople.filter(p => (employeeStatusFilter === "ALL" || p.status.toUpperCase().replace(" ", "_") === employeeStatusFilter) && [p.name, p.email ?? "", p.role, p.department].some(v => v.toLowerCase().includes(search.toLowerCase()))), [customPeople, search, employeeStatusFilter]);
@@ -160,7 +169,7 @@ export default function App() {
   }, [customPeople]);
   const selectedPayrollRun = payrollRuns.find(run => run.id === selectedPayrollRunId) ?? null;
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Manage compensation and prepare draft payroll runs.", Settings: "Manage workspace preferences and account settings." };
+  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Manage compensation and prepare draft payroll runs.", Documents: "Store and manage private employee records.", Settings: "Manage workspace preferences and account settings." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
@@ -340,6 +349,106 @@ export default function App() {
     } finally { setLeaveSaving(false); }
   }
 
+  async function loadEmployeeDocuments() {
+    if (!activeOrganization?.id || (!canManageAccounts && activeOrganization.role !== "EMPLOYEE")) {
+      setEmployeeDocuments([]);
+      return;
+    }
+    setDocumentsLoading(true);
+    try {
+      const result = await apiRequest<{ documents: EmployeeDocumentRecord[] }>("/api/documents", {}, activeOrganization.id);
+      setEmployeeDocuments(result.documents);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load employee documents.");
+    } finally {
+      setDocumentsLoading(false);
+    }
+  }
+
+  async function uploadEmployeeDocument(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id || !documentFile) {
+      setNotice("Choose a document file before uploading.");
+      return;
+    }
+    if (documentFile.size <= 0 || documentFile.size > 4 * 1024 * 1024) {
+      setNotice("Choose a file smaller than 4 MB.");
+      return;
+    }
+    const supportedTypes = ["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"];
+    if (!supportedTypes.includes(documentFile.type)) {
+      setNotice("Supported files: PDF, JPG, PNG, DOCX and TXT.");
+      return;
+    }
+    setDocumentSaving(true);
+    try {
+      const fileBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const value = typeof reader.result === "string" ? reader.result : "";
+          const separator = value.indexOf(",");
+          if (separator < 0) reject(new Error("The selected file could not be read."));
+          else resolve(value.slice(separator + 1));
+        };
+        reader.onerror = () => reject(new Error("The selected file could not be read."));
+        reader.readAsDataURL(documentFile);
+      });
+      await apiRequest("/api/documents", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId: documentEmployeeId,
+          title: documentTitle.trim(),
+          category: documentCategory,
+          fileName: documentFile.name,
+          mimeType: documentFile.type,
+          fileBase64,
+        }),
+      }, activeOrganization.id);
+      setDocumentTitle("");
+      setDocumentFile(null);
+      const fileInput = document.getElementById("employee-document-file") as HTMLInputElement | null;
+      if (fileInput) fileInput.value = "";
+      setNotice("Employee document uploaded securely.");
+      await loadEmployeeDocuments();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Document upload failed.");
+    } finally {
+      setDocumentSaving(false);
+    }
+  }
+
+  async function downloadEmployeeDocument(document: EmployeeDocumentRecord) {
+    if (!activeOrganization?.id) return;
+    try {
+      const result = await apiRequest<{ fileName: string; mimeType: string; fileBase64: string }>(`/api/documents/${document.id}/download`, {}, activeOrganization.id);
+      const binary = atob(result.fileBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      const blob = new Blob([bytes], { type: result.mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = result.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Document download failed.");
+    }
+  }
+
+  async function deleteEmployeeDocument(document: EmployeeDocumentRecord) {
+    if (!activeOrganization?.id || !window.confirm(`Delete "${document.title}" for ${document.employee.name}? This cannot be undone.`)) return;
+    try {
+      await apiRequest(`/api/documents/${document.id}`, { method: "DELETE" }, activeOrganization.id);
+      setNotice("Employee document deleted.");
+      await loadEmployeeDocuments();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Document could not be deleted.");
+    }
+  }
+
   async function loadAttendance() {
     if (!activeOrganization?.id) { setAttendanceRecords([]); return; }
     setAttendanceLoading(true);
@@ -432,6 +541,7 @@ export default function App() {
     if (active === "Leave management" || active === "Overview") void loadLeaveRequests();
     if (active === "Leave management") void loadLeaveAdminData();
     if (active === "Departments") void loadDepartments();
+    if (active === "Documents") void loadEmployeeDocuments();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
     if (active === "Payroll") { void loadCompensation(); void loadPayrollRuns(); }
@@ -861,6 +971,38 @@ export default function App() {
   }
 
   function renderWorkspaceView() {
+    if (active === "Documents") {
+      const isEmployee = activeOrganization?.role === "EMPLOYEE";
+      const canUploadDocuments = canManageAccounts;
+      const categoryLabel = (category: string) => ({
+        CONTRACT: "Employment contract",
+        APPOINTMENT_LETTER: "Appointment letter",
+        ID_DOCUMENT: "Identity document",
+        CERTIFICATE: "Certificate",
+        POLICY_ACKNOWLEDGEMENT: "Policy acknowledgement",
+        OTHER: "Other",
+      }[category] ?? category);
+      const fileSizeLabel = (size: number) => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>{isEmployee ? "My documents" : "Employee documents"}</h2><p>{isEmployee ? "Access documents shared with you by your HR team." : "Keep employment records organized and securely linked to each employee."}</p></div><span className="demo-tag">{isEmployee ? "PRIVATE EMPLOYEE ACCESS" : "HR DOCUMENT VAULT"}</span></div>
+        <div className="view-summary"><div><span>Documents</span><strong>{employeeDocuments.length}</strong></div><div><span>Employees covered</span><strong>{new Set(employeeDocuments.map(item=>item.employeeId)).size}</strong></div><div><span>Storage limit</span><strong>4 MB / file</strong></div></div>
+        {canUploadDocuments && <div className="panel simple-panel">
+          <div className="panel-title"><div><h2>Upload a document</h2><p>Attach a private record to an employee profile. Supported: PDF, JPG, PNG, DOCX and TXT.</p></div></div>
+          <form className="document-upload-form" onSubmit={uploadEmployeeDocument}>
+            <label>Employee<select required value={documentEmployeeId} onChange={event=>setDocumentEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id).map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>
+            <label>Document title<input required minLength={2} maxLength={160} value={documentTitle} onChange={event=>setDocumentTitle(event.target.value)} placeholder="e.g. Signed employment contract"/></label>
+            <label>Category<select value={documentCategory} onChange={event=>setDocumentCategory(event.target.value)}><option value="CONTRACT">Employment contract</option><option value="APPOINTMENT_LETTER">Appointment letter</option><option value="ID_DOCUMENT">Identity document</option><option value="CERTIFICATE">Certificate</option><option value="POLICY_ACKNOWLEDGEMENT">Policy acknowledgement</option><option value="OTHER">Other</option></select></label>
+            <label>Choose file<input id="employee-document-file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.docx,.txt,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" onChange={event=>setDocumentFile(event.target.files?.[0]??null)}/></label>
+            <div className="document-upload-footer"><small>{documentFile ? `${documentFile.name} · ${fileSizeLabel(documentFile.size)}` : "Maximum file size: 4 MB. Files are private to this workspace."}</small><button className="btn primary" type="submit" disabled={documentSaving||!documentEmployeeId||!documentTitle.trim()||!documentFile}>{documentSaving?"Uploading…":"Upload document"}</button></div>
+          </form>
+        </div>}
+        <div className="panel simple-panel">
+          <div className="panel-title"><div><h2>{isEmployee ? "Documents shared with me" : "Document register"}</h2><p>{isEmployee ? "Only documents assigned to your linked employee record appear here." : "Files are only visible to HR, administrators, owners and the employee they belong to."}</p></div><button className="btn secondary" onClick={()=>void loadEmployeeDocuments()} disabled={documentsLoading}>Refresh</button></div>
+          {documentsLoading ? <div className="empty">Loading documents…</div> : <div className="table-scroll"><table><thead><tr><th>DOCUMENT</th>{!isEmployee&&<th>EMPLOYEE</th>}<th>CATEGORY</th><th>FILE</th><th>UPLOADED</th><th>ACTION</th></tr></thead><tbody>{employeeDocuments.map(item=><tr key={item.id}><td><div className="person"><span className="avatar avatar-blue"><FileText size={16}/></span><span><strong>{item.title}</strong><small>{item.fileName}</small></span></div></td>{!isEmployee&&<td>{item.employee.name}<small>{item.employee.department}</small></td>}<td>{categoryLabel(item.category)}</td><td>{fileSizeLabel(item.sizeBytes)}</td><td>{new Date(item.createdAt).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})}</td><td><div className="table-actions"><button className="btn secondary" onClick={()=>void downloadEmployeeDocument(item)}><Download size={14}/> Download</button>{canUploadDocuments&&<button className="btn secondary" onClick={()=>void deleteEmployeeDocument(item)}><X size={14}/> Delete</button>}</div></td></tr>)}</tbody></table>{employeeDocuments.length===0&&<div className="empty">{isEmployee?"No documents have been shared with you yet.":"No employee documents have been uploaded yet."}</div>}</div>}
+        </div>
+        <small className="demo-note"><ShieldCheck size={13}/> Documents are served through authenticated, organization-scoped endpoints. Uploads and downloads are recorded in the audit log.</small>
+      </section>;
+    }
     if (active === "Employees") return <section className="panel workspace-view"><div className="panel-title"><div><h2>Employee directory</h2><p>Search and manage employee records for your organization.</p></div><div className="directory-actions"><select className="directory-filter" aria-label="Filter employees by status" value={employeeStatusFilter} onChange={e=>setEmployeeStatusFilter(e.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select>{canManageAccounts && <button className="btn primary" onClick={() => setShowAdd(true)}><Plus size={15}/> Add employee</button>}</div></div><div className="view-summary"><div><span>Total shown</span><strong>{allPeople.length}</strong></div><div><span>Departments</span><strong>{new Set(allPeople.map(p => p.department)).size}</strong></div><div><span>Active employees</span><strong>{customPeople.filter(p => p.status === "Active").length}</strong></div></div><div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>STATUS</th><th>WORK EMAIL</th><th>ACCOUNT ACCESS</th><th/></tr></thead><tbody>{allPeople.map(p => <tr key={p.id ?? p.name}><td><div className="person"><span className={"avatar avatar-" + p.color}>{p.initials}</span><span><button className="person-link" onClick={() => setViewingEmployee(p)}>{p.name}</button><small>{p.role}</small></span></div></td><td>{p.department}</td><td><span className={"status " + p.status.toLowerCase().replace(" ", "-")}><i/>{p.status}</span></td><td>{p.email || "—"}</td><td>{p.accountLinked ? <div className="account-access"><span className="status active"><i/>Linked</span>{canManageAccounts && <select aria-label={`Role for ${p.name}`} value={p.accountRole ?? "EMPLOYEE"} onChange={e=>void changeEmployeeRole(p,e.target.value)}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option>{activeOrganization?.role === "OWNER" && <><option value="HR_MANAGER">HR manager</option><option value="ADMIN">Administrator</option></>}</select>}</div> : canManageAccounts ? <button className="btn secondary invite-btn" disabled={invitationBusyId === p.id} onClick={()=>void inviteEmployee(p)}>{invitationBusyId === p.id ? "Creating…" : "Invite to Nexora"}</button> : <span className="muted">Not linked</span>}</td><td>{canManageAccounts && <button className="icon-btn" aria-label={"Edit " + p.name} title="Edit employee" onClick={() => openEmployeeEditor(p)}><MoreHorizontal size={17}/></button>}</td></tr>)}</tbody></table>{allPeople.length === 0 && <div className="empty">No employees match “{search}”.</div>}</div><p className="demo-banner"><ShieldCheck size={15}/>{employeeLoading ? "Loading organization employee records…" : allPeople.length ? "Employee records are saved to this organization’s Nexora workspace." : "No employee records yet. Add your first employee to get started."}</p></section>;
     if (active === "Departments") return <section className="workspace-view">
       <div className="view-intro"><div><h2>Department management</h2><p>Create departments, assign department heads, and manage team membership.</p></div>{canManageDepartments && <button className="btn primary" onClick={() => openDepartmentEditor()}><Plus size={15}/> Create department</button>}</div>
@@ -994,7 +1136,7 @@ export default function App() {
       <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src={nexoraIcon} alt="" width="29" height="29" style={{ objectFit: "contain" }} /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
       <div className="workspace-switcher"><button className="workspace" onClick={() => setWorkspaceMenuOpen(open => !open)} aria-expanded={workspaceMenuOpen}><span className="workspace-icon"><Building2 size={17}/></span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>Organization workspace</small></span><ChevronDown size={15}/></button>{workspaceMenuOpen && <div className="workspace-menu">{organizations.map(org => <button key={org.id} className={activeOrganization?.id === org.id ? "selected" : ""} onClick={() => { selectOrganization(org.id); setWorkspaceMenuOpen(false); }}><strong>{org.name}</strong><small>{org.role.replace("_", " ")}</small></button>)}</div>}</div>
       <p className="nav-caption">WORKSPACE</p>
-      <nav>{navigation.filter(({name}) => (activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Payroll", "Audit log"].includes(name)) && (name !== "Audit log" || canManageAccounts)).map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
+      <nav>{navigation.filter(({name}) => (activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Payroll", "Audit log"].includes(name)) && (name !== "Documents" || canManageAccounts || activeOrganization?.role === "EMPLOYEE") && (name !== "Audit log" || canManageAccounts)).map(({name,icon:Icon})=><button key={name} className={`nav-item ${active===name?"active":""}`} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <p className="nav-caption preferences">PREFERENCES</p>
       {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button className={`nav-item ${active==="Settings"?"active":""}`} onClick={()=>setActive("Settings")}><Settings2 size={18}/><span>Settings</span></button>}
       <button className="nav-item" onClick={()=>setNotice("Help and support: support@nexora.app")}><CircleHelp size={18}/><span>Help & support</span></button>
