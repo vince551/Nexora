@@ -613,10 +613,17 @@ app.patch("/api/assets/:assetId", requireAuth, requireOrganization, asyncRoute(a
   if (parsed.data.purchaseDate && !purchaseDate) return res.status(400).json({ success: false, message: "Enter a valid purchase date." });
   try {
     const updated = await prisma.$transaction(async tx => {
-      const record = await tx.asset.update({ where: { id: existing.id }, data: { ...parsed.data, ...(parsed.data.purchaseDate !== undefined ? { purchaseDate: purchaseDate! } : {}) } });
+      const changed = await tx.asset.updateMany({
+        where: { id: existing.id, organizationId: req.organizationId!, ...(parsed.data.status !== undefined ? { status: { not: "ASSIGNED" } } : {}) },
+        data: { ...parsed.data, ...(parsed.data.purchaseDate !== undefined ? { purchaseDate: purchaseDate! } : {}) },
+      });
+      if (changed.count !== 1) return null;
+      const record = await tx.asset.findFirst({ where: { id: existing.id, organizationId: req.organizationId! } });
+      if (!record) return null;
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_UPDATED", entityType: "Asset", entityId: record.id, metadata: { previousStatus: existing.status, status: record.status } } });
       return record;
     });
+    if (!updated) return res.status(409).json({ success: false, message: "The asset was assigned or changed while you were editing it. Refresh the register and try again." });
     return res.json({ success: true, asset: updated });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "That asset tag is already in use in this workspace." });
