@@ -38,9 +38,18 @@ The API health check is available at `/health`.
 
 ## Current implementation status
 
-The Express API foundation includes registration, login, refresh/logout, account profile, organization memberships, employee listing and employee creation. Dashboard authentication and employee data access are being migrated from Firebase to this API.
+Implemented application modules include:
+- Multi-tenant organization registration, login, session refresh/logout, profile updates, and password changes.
+- Employee directory, department management, secure single-use invitations, employee account linking, and organization-specific role management.
+- Employee offboarding that revokes the employee's membership in the workspace and unlinks the employee record; workspace-owner accounts cannot be terminated through the directory.
+- Attendance recording and employee self-service check-in/check-out.
+- Leave requests, employee cancellation of pending requests, and manager/HR review workflows.
+- Workspace settings, audit logs, and CSV exports.
+- Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.
 
-Attendance, leave management, payroll, invitations, email verification, password reset, and complete employee lifecycle workflows still require implementation and testing. Payroll must not be used for real payments until jurisdiction-specific statutory rules and approvals have been reviewed.
+Compensation records are not a payroll engine. Nexora does not yet calculate PAYE, NSSF, SHIF, housing levy, net pay, payslips, or salary payments. Do not use the compensation module to process real payroll until jurisdiction-specific statutory rules, policy configuration, approvals, and payment controls have been implemented and reviewed.
+
+Email delivery, email verification, password reset, and automated notification delivery still require an email provider integration.
 
 ## Deployment
 
