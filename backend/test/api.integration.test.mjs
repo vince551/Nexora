@@ -224,6 +224,31 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(hrCannotPromoteToHrManager.response.status, 403, "HR managers cannot grant privileged HR roles.");
 
+  const adminAccount = await register("tenant-admin-target");
+  await prisma.membership.create({
+    data: { userId: adminAccount.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
+  });
+  const adminEmployee = await prisma.employee.create({
+    data: { organizationId: tenantA.organizationId, name: "Target Admin", email: "target-admin@nexora.test", jobTitle: "Administrator", department: "Operations", userId: adminAccount.userId },
+  });
+  const hrEmployee = await prisma.employee.create({
+    data: { organizationId: tenantA.organizationId, name: "Target HR Manager", email: "target-hr@nexora.test", jobTitle: "HR Manager", department: "People", userId: hrManager.userId },
+  });
+  const hrCannotDemoteAdmin = await api(`/api/employees/${adminEmployee.id}/access`, {
+    token: hrManager.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "EMPLOYEE" },
+  });
+  assert.equal(hrCannotDemoteAdmin.response.status, 403, "HR managers cannot change administrator memberships.");
+  const adminCannotDemoteHr = await api(`/api/employees/${hrEmployee.id}/access`, {
+    token: adminAccount.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "EMPLOYEE" },
+  });
+  assert.equal(adminCannotDemoteHr.response.status, 403, "Administrators cannot change HR manager memberships.");
+
   const assetBody = {
     name: "CI Laptop",
     category: "IT Equipment",
