@@ -590,6 +590,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the invitation details and password. Passwords must be at least 10 characters." });
   const invitation = await prisma.employeeInvitation.findUnique({ where: { tokenHash: hashToken(parsed.data.token) }, include: { employee: true, organization: true } });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
+  if (invitation.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
   const email = invitation.email.toLowerCase();
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
     return res.status(409).json({ success: false, message: "An account with this email already exists. Sign in first, then accept the invitation." });
@@ -620,6 +621,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
   if (!user || user.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(403).json({ success: false, message: "Sign in with the email address this invitation was sent to." });
+  if (invitation.employee.userId && invitation.employee.userId !== user.id) return res.status(409).json({ success: false, message: "This employee record is already linked to another account." });
   await prisma.$transaction(async (tx) => {
     await tx.membership.upsert({
       where: { userId_organizationId: { userId: user.id, organizationId: invitation.organizationId } },
