@@ -492,7 +492,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
     (mimeType === "text/plain" && !content.includes(0));
   if (!signatureValid) return res.status(400).json({ success: false, message: "The file contents do not match the selected file type." });
-  const safeFileName = fileName.replace(/[\\/\\\\]/g, "_").replace(/[\\x00-\\x1f\\x7f]/g, "_").slice(0, 180);
+  const safeFileName = fileName.replaceAll("/", "_").replaceAll("\\", "_").replace(/[\x00-\x1f\x7f]/g, "_").slice(0, 180);
   const document = await prisma.$transaction(async (tx) => {
     const created = await tx.employeeDocument.create({
       data: {
