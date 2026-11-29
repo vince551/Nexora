@@ -255,6 +255,33 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(leaveReviewAuditCount, 1, "A concurrent leave review must create exactly one decision audit entry.");
 
+  const leaveCreateRaceBody = {
+    employeeId: employeeA.data.employee.id,
+    type: "PERSONAL",
+    startDate: "2026-12-20",
+    endDate: "2026-12-22",
+    reason: "Concurrent overlapping leave request test",
+  };
+  const competingLeaveCreates = await Promise.all([
+    api("/api/leave-requests", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: leaveCreateRaceBody }),
+    api("/api/leave-requests", { token: hrManager.token, organizationId: tenantA.organizationId, method: "POST", body: leaveCreateRaceBody }),
+  ]);
+  assert.deepEqual(competingLeaveCreates.map(result => result.response.status).sort(), [201, 409],
+    "Concurrent overlapping leave submissions for one employee must serialize.");
+
+  const firstPendingOverlap = await prisma.leaveRequest.create({
+    data: { organizationId: tenantA.organizationId, employeeId: employeeA.data.employee.id, type: "ANNUAL", startDate: new Date("2026-12-25"), endDate: new Date("2026-12-28"), reason: "First overlapping approval test" },
+  });
+  const secondPendingOverlap = await prisma.leaveRequest.create({
+    data: { organizationId: tenantA.organizationId, employeeId: employeeA.data.employee.id, type: "ANNUAL", startDate: new Date("2026-12-27"), endDate: new Date("2026-12-30"), reason: "Second overlapping approval test" },
+  });
+  const competingApprovals = await Promise.all([
+    api(`/api/leave-requests/${firstPendingOverlap.id}/review`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "APPROVED", reviewNote: "Approve first" } }),
+    api(`/api/leave-requests/${secondPendingOverlap.id}/review`, { token: hrManager.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "APPROVED", reviewNote: "Approve second" } }),
+  ]);
+  assert.deepEqual(competingApprovals.map(result => result.response.status).sort(), [200, 409],
+    "Two overlapping pending leave requests must not both be approved concurrently.");
+
   const adminAccount = await register("tenant-admin-target");
   await prisma.membership.create({
     data: { userId: adminAccount.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
