@@ -256,6 +256,8 @@ const compensationSchema = z.object({
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   notes: z.string().trim().max(500).default(""),
 });
+const createOrganizationSchema = z.object({ name: z.string().trim().min(2).max(120) });
+const workspaceLogoSchema = z.object({ logoData: z.string().max(1400000).nullable() });
 const workspaceSettingsSchema = z.object({
   name: z.string().trim().min(2).max(120),
   timezone: z.string().trim().min(1).max(80),
@@ -309,13 +311,48 @@ app.post("/api/notifications/read-all", requireAuth, requireOrganization, asyncR
   return res.json({ success: true });
 }));
 
+app.post("/api/organizations", requireAuth, asyncRoute(async (req, res) => {
+  const parsed = createOrganizationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Workspace name must be between 2 and 120 characters." });
+  const name = parsed.data.name;
+  const baseSlug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "workspace";
+  const slug = baseSlug + "-" + randomBytes(3).toString("hex");
+  const organization = await prisma.$transaction(async (tx) => {
+    const created = await tx.organization.create({ data: { name, slug } });
+    await tx.membership.create({ data: { userId: req.userId!, organizationId: created.id, role: "OWNER" } });
+    await tx.auditLog.create({ data: { organizationId: created.id, userId: req.userId!, action: "WORKSPACE_CREATED", entityType: "Organization", entityId: created.id, metadata: { name } } });
+    return created;
+  });
+  return res.status(201).json({ success: true, organization: { id: organization.id, name: organization.name, slug: organization.slug, logoData: organization.logoData, role: "OWNER" } });
+}));
+
+app.patch("/api/settings/logo", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can update the company logo." });
+  const parsed = workspaceLogoSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Logo must be a PNG, JPEG or WebP image no larger than 1 MB." });
+  const data = parsed.data.logoData;
+  if (data !== null) {
+    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
+    if (!match) return res.status(400).json({ success: false, message: "Use a PNG, JPEG or WebP image." });
+    const bytes = Buffer.from(match[2], "base64");
+    const valid = match[1] === "png" ? bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : match[1] === "jpeg" ? bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff : bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+    if (!valid || bytes.length > 1024 * 1024) return res.status(400).json({ success: false, message: "The image is invalid or exceeds the 1 MB limit." });
+  }
+  const organization = await prisma.$transaction(async (tx) => {
+    const updated = await tx.organization.update({ where: { id: req.organizationId! }, data: { logoData: data }, select: { id: true, logoData: true } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: data ? "WORKSPACE_LOGO_UPDATED" : "WORKSPACE_LOGO_REMOVED", entityType: "Organization", entityId: updated.id, metadata: {} } });
+    return updated;
+  });
+  return res.json({ success: true, logoData: organization.logoData });
+}));
+
 app.get("/api/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view workspace settings." });
   }
   const organization = await prisma.organization.findUnique({
     where: { id: req.organizationId! },
-    select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true },
+    select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true, logoData: true },
   });
   if (!organization) return res.status(404).json({ success: false, message: "Workspace not found." });
   return res.json({ success: true, settings: organization });
@@ -387,7 +424,7 @@ app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
     return res.status(401).json({ success: false, message: "Invalid email or password." });
   }
   const memberships = await prisma.membership.findMany({
-    where: { userId: user.id }, include: { organization: { select: { id: true, name: true, slug: true } } },
+    where: { userId: user.id }, include: { organization: { select: { id: true, name: true, slug: true, logoData: true } } },
   });
   const refreshToken = randomBytes(48).toString("base64url");
   await prisma.refreshSession.create({
@@ -449,7 +486,7 @@ app.post("/api/auth/logout", asyncRoute(async (req, res) => {
 app.get("/api/auth/me", requireAuth, asyncRoute(async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.userId! },
-    select: { id: true, name: true, email: true, memberships: { include: { organization: { select: { id: true, name: true, slug: true } } } } },
+    select: { id: true, name: true, email: true, memberships: { include: { organization: { select: { id: true, name: true, slug: true, logoData: true } } } } },
   });
   if (!user) return res.status(404).json({ success: false, message: "Account not found." });
   return res.json({
