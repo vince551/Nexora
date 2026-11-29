@@ -29,6 +29,12 @@ enum PerformanceGoalStatus {
   CANCELLED
 }
 
+enum OnboardingTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
 model Organization {
   id          String       @id @default(cuid())
   name        String
@@ -54,6 +60,7 @@ model Organization {
   employeeDocuments EmployeeDocument[]
   performanceGoals PerformanceGoal[]
   performanceReviews PerformanceReview[]
+  onboardingTasks OnboardingTask[]
 }
 
 model User {
@@ -107,6 +114,7 @@ model Employee {
   documents EmployeeDocument[]
   performanceGoals PerformanceGoal[]
   performanceReviews PerformanceReview[]
+  onboardingTasks OnboardingTask[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
@@ -410,4 +418,24 @@ model PerformanceReview {
 
   @@unique([organizationId, employeeId, reviewPeriod])
   @@index([organizationId, publishedAt])
+}
+
+
+model OnboardingTask {
+  id             String               @id @default(cuid())
+  organizationId String
+  employeeId     String
+  title          String
+  description    String               @default("")
+  dueDate        DateTime?            @db.Date
+  status         OnboardingTaskStatus @default(PENDING)
+  completedAt    DateTime?
+  createdById    String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, dueDate])
+  @@index([employeeId, status])
 }
