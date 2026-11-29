@@ -384,14 +384,25 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
   }
   const parsed = departmentUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the department details." });
-  const existing = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! }, select: { id: true } });
+  const existing = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! }, select: { id: true, name: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Department not found in this workspace." });
   if (parsed.data.headEmployeeId) {
-    const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
+    const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true, department: true } });
     if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
+    const targetName = parsed.data.name ?? existing.name;
+    if (head.department.toLowerCase() !== targetName.toLowerCase()) {
+      return res.status(400).json({ success: false, message: "The department head must be assigned to this department first." });
+    }
   }
   try {
     const department = await prisma.$transaction(async (tx) => {
+      const nextName = parsed.data.name;
+      if (nextName && nextName.toLowerCase() !== existing.name.toLowerCase()) {
+        await tx.employee.updateMany({
+          where: { organizationId: req.organizationId!, department: existing.name },
+          data: { department: nextName },
+        });
+      }
       const updated = await tx.department.update({
         where: { id: existing.id }, data: parsed.data,
         include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } },
