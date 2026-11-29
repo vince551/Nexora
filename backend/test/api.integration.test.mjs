@@ -301,6 +301,45 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(currentCompensationCount, 1, "Each employee must have at most one current compensation record.");
 
+  const offboardingForRace = await api("/api/offboarding-cases", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: {
+      employeeId: employeeA.data.employee.id,
+      lastWorkingDay: "2026-12-31",
+      reason: "Concurrent closure integration test",
+      tasks: [{ title: "Complete handover", description: "Finish and document handover." }],
+    },
+  });
+  assert.equal(offboardingForRace.response.status, 201, "Offboarding case should be created for the concurrency test.");
+  const pendingClearanceTask = offboardingForRace.data.offboardingCase.tasks[0];
+  const competingOffboardingActions = await Promise.all([
+    api(`/api/offboarding-cases/${offboardingForRace.data.offboardingCase.id}`, {
+      token: tenantA.token,
+      organizationId: tenantA.organizationId,
+      method: "PATCH",
+      body: { status: "COMPLETED" },
+    }),
+    api(`/api/offboarding-tasks/${pendingClearanceTask.id}`, {
+      token: hrManager.token,
+      organizationId: tenantA.organizationId,
+      method: "PATCH",
+      body: { status: "COMPLETED" },
+    }),
+  ]);
+  assert.ok([200, 409].includes(competingOffboardingActions[0].response.status),
+    "Closing an offboarding case may succeed only if all tasks are complete.");
+  assert.equal(competingOffboardingActions[1].response.status, 200, "The clearance task should be updated successfully.");
+  const finalOffboarding = await prisma.offboardingCase.findUnique({
+    where: { id: offboardingForRace.data.offboardingCase.id },
+    include: { tasks: { select: { status: true } } },
+  });
+  if (finalOffboarding.status === "COMPLETED") {
+    assert.ok(finalOffboarding.tasks.every(task => task.status === "COMPLETED"),
+      "An offboarding case must never be closed while a clearance task is incomplete.");
+  }
+
   const adminAccount = await register("tenant-admin-target");
   await prisma.membership.create({
     data: { userId: adminAccount.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
