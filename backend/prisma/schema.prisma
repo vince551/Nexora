@@ -68,6 +68,8 @@ model Organization {
   performanceReviews PerformanceReview[]
   onboardingTasks OnboardingTask[]
   offboardingCases OffboardingCase[]
+  assets Asset[]
+  assetAssignments AssetAssignment[]
 }
 
 model User {
@@ -123,6 +125,7 @@ model Employee {
   performanceReviews PerformanceReview[]
   onboardingTasks OnboardingTask[]
   offboardingCase OffboardingCase?
+  assetAssignments AssetAssignment[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
@@ -480,4 +483,56 @@ model OffboardingTask {
   offboardingCase OffboardingCase      @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
   @@index([caseId, status])
+}
+
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  UNDER_MAINTENANCE
+  RETIRED
+  LOST
+}
+
+model Asset {
+  id             String      @id @default(cuid())
+  organizationId String
+  name           String
+  category       String
+  assetTag       String
+  serialNumber   String      @default("")
+  manufacturer   String      @default("")
+  model          String      @default("")
+  purchaseDate   DateTime?   @db.Date
+  purchaseCost   Float?
+  condition      String      @default("GOOD")
+  status         AssetStatus @default(AVAILABLE)
+  notes          String      @default("")
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignments    AssetAssignment[]
+
+  @@unique([organizationId, assetTag])
+  @@index([organizationId, status, category])
+}
+
+model AssetAssignment {
+  id             String   @id @default(cuid())
+  organizationId String
+  assetId        String
+  employeeId     String
+  assignedById   String
+  assignedAt     DateTime @default(now())
+  dueBackAt      DateTime? @db.Date
+  returnedAt     DateTime?
+  returnCondition String  @default("")
+  notes          String  @default("")
+  createdAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  asset          Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, employeeId, returnedAt])
+  @@index([assetId, assignedAt])
 }
