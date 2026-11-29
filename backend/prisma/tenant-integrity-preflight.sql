@@ -35,3 +35,10 @@ WHERE r."organizationId" <> e."organizationId";
 SELECT 'Department head' AS table_name, d."id" AS record_id, d."organizationId", e."organizationId" AS head_organization_id
 FROM "Department" d JOIN "Employee" e ON e."id" = d."headEmployeeId"
 WHERE d."headEmployeeId" IS NOT NULL AND d."organizationId" <> e."organizationId";
+
+-- The compensation guard migration also requires no duplicate current records.
+SELECT "organizationId", "employeeId", COUNT(*) AS current_record_count, ARRAY_AGG("id") AS record_ids
+FROM "Compensation"
+WHERE "effectiveTo" IS NULL
+GROUP BY "organizationId", "employeeId"
+HAVING COUNT(*) > 1;
