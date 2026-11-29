@@ -1619,6 +1619,9 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   });
   if (!currentMembership) return res.status(404).json({ success: false, message: "Employee workspace membership was not found." });
   if (currentMembership.role === "OWNER") return res.status(409).json({ success: false, message: "The workspace owner role cannot be changed from the employee directory." });
+  if (req.role !== "OWNER" && ["ADMIN", "HR_MANAGER"].includes(currentMembership.role)) {
+    return res.status(403).json({ success: false, message: "Only the workspace owner can change administrator or HR manager accounts." });
+  }
   await prisma.$transaction(async (tx) => {
     await tx.membership.update({
       where: { userId_organizationId: { userId: employee.userId!, organizationId: req.organizationId! } },
