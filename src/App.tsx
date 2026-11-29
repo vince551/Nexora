@@ -8,7 +8,7 @@ type Person = { id?: string; name: string; email?: string; role: string; departm
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
-type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };\ntype PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
 type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
@@ -29,7 +29,7 @@ export default function App() {
   const { user, organizations, activeOrganization, logout, selectOrganization, updateProfile, updateOrganizationName, changePassword } = useAuth();
   const canManageDepartments = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
   const canManageAccounts = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);\n  const [notificationOpen, setNotificationOpen] = useState(false);\n  const [notifications, setNotifications] = useState<NotificationItem[]>([]);\n  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);\n  const [notificationLoading, setNotificationLoading] = useState(false);
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState("ALL");
@@ -356,6 +356,42 @@ export default function App() {
   }, [active, activeOrganization?.id, attendanceDate]);
 
   useEffect(() => { if (active === "Leave management" && activeOrganization?.id) void loadLeaveAdminData(); }, [leaveYear]);
+
+  async function loadNotifications() {
+    if (!activeOrganization?.id) { setNotifications([]); setNotificationUnreadCount(0); return; }
+    setNotificationLoading(true);
+    try {
+      const result = await apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>("/api/notifications", {}, activeOrganization.id);
+      setNotifications(result.notifications);
+      setNotificationUnreadCount(result.unreadCount);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load notifications.");
+    } finally { setNotificationLoading(false); }
+  }
+
+  async function markNotificationRead(notification: NotificationItem) {
+    if (!activeOrganization?.id) return;
+    try {
+      if (!notification.readAt) await apiRequest(`/api/notifications/${notification.id}/read`, { method: "PATCH" }, activeOrganization.id);
+      setNotifications(current => current.map(item => item.id === notification.id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item));
+      if (!notification.readAt) setNotificationUnreadCount(count => Math.max(0, count - 1));
+      if (notification.href) setActive(notification.href);
+      setNotificationOpen(false);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update notification.");
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    if (!activeOrganization?.id) return;
+    try {
+      await apiRequest("/api/notifications/read-all", { method: "POST" }, activeOrganization.id);
+      setNotifications(current => current.map(item => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
+      setNotificationUnreadCount(0);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not mark notifications as read.");
+    }
+  }
 
   async function loadWorkspaceSettings() {
     if (!activeOrganization?.id) return;
