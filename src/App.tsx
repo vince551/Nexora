@@ -6,7 +6,7 @@ import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
-type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; expiresAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
@@ -158,6 +158,9 @@ export default function App() {
   const [documentEmployeeId, setDocumentEmployeeId] = useState("");
   const [documentTitle, setDocumentTitle] = useState("");
   const [documentCategory, setDocumentCategory] = useState("CONTRACT");
+  const [documentExpiresAt, setDocumentExpiresAt] = useState("");
+  const [documentExpiryEdits, setDocumentExpiryEdits] = useState<Record<string, string>>({});
+  const [documentExpirySavingId, setDocumentExpirySavingId] = useState("");
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentSearch, setDocumentSearch] = useState("");
   const [documentCategoryFilter, setDocumentCategoryFilter] = useState("ALL");
@@ -401,12 +404,14 @@ export default function App() {
           employeeId: documentEmployeeId,
           title: documentTitle.trim(),
           category: documentCategory,
+          expiresAt: documentExpiresAt || null,
           fileName: documentFile.name,
           mimeType: documentFile.type,
           fileBase64,
         }),
       }, activeOrganization.id);
       setDocumentTitle("");
+      setDocumentExpiresAt("");
       setDocumentFile(null);
       const fileInput = document.getElementById("employee-document-file") as HTMLInputElement | null;
       if (fileInput) fileInput.value = "";
@@ -417,6 +422,24 @@ export default function App() {
     } finally {
       setDocumentSaving(false);
     }
+  }
+
+  async function saveDocumentExpiry(item: EmployeeDocumentRecord) {
+    if (!activeOrganization?.id) return;
+    setDocumentExpirySavingId(item.id);
+    try {
+      const expiresAt = documentExpiryEdits[item.id] ?? (item.expiresAt ? item.expiresAt.slice(0, 10) : "");
+      const result = await apiRequest<{ document: { id: string; expiresAt: string | null } }>(
+        `/api/documents/${item.id}/expiry`,
+        { method: "PATCH", body: JSON.stringify({ expiresAt: expiresAt || null }) },
+        activeOrganization.id,
+      );
+      setEmployeeDocuments(current => current.map(document => document.id === item.id ? { ...document, expiresAt: result.document.expiresAt } : document));
+      setDocumentExpiryEdits(current => { const next = { ...current }; delete next[item.id]; return next; });
+      setNotice("Document expiry date updated.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update the document expiry date.");
+    } finally { setDocumentExpirySavingId(""); }
   }
 
   async function downloadEmployeeDocument(item: EmployeeDocumentRecord) {
@@ -985,15 +1008,24 @@ export default function App() {
         OTHER: "Other",
       }[category] ?? category);
       const fileSizeLabel = (size: number) => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+      const expiryStatus = (item: EmployeeDocumentRecord) => {
+        if (!item.expiresAt) return "NO_EXPIRY";
+        const days = Math.ceil((Date.parse(item.expiresAt.slice(0, 10) + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 86400000);
+        return days < 0 ? "EXPIRED" : days <= 30 ? "SOON" : "VALID";
+      };
+      const expiredDocuments = employeeDocuments.filter(item => expiryStatus(item) === "EXPIRED");
+      const expiringDocuments = employeeDocuments.filter(item => expiryStatus(item) === "SOON");
       const filteredDocuments = employeeDocuments.filter(item => (documentCategoryFilter === "ALL" || item.category === documentCategoryFilter) && [item.title, item.fileName, item.employee.name, item.employee.email, item.employee.department].some(value => value.toLowerCase().includes(documentSearch.trim().toLowerCase())));
       return <section className="workspace-view">
         <div className="view-intro"><div><h2>{isEmployee ? "My documents" : "Employee documents"}</h2><p>{isEmployee ? "Access documents shared with you by your HR team." : "Keep employment records organized and securely linked to each employee."}</p></div><span className="demo-tag">{isEmployee ? "PRIVATE EMPLOYEE ACCESS" : "HR DOCUMENT VAULT"}</span></div>
-        <div className="view-summary"><div><span>Documents</span><strong>{employeeDocuments.length}</strong></div><div><span>Employees covered</span><strong>{new Set(employeeDocuments.map(item=>item.employeeId)).size}</strong></div><div><span>Storage limit</span><strong>4 MB / file</strong></div></div>
+        <div className="view-summary"><div><span>Documents</span><strong>{employeeDocuments.length}</strong></div><div><span>Expired</span><strong>{expiredDocuments.length}</strong></div><div><span>Expiring in 30 days</span><strong>{expiringDocuments.length}</strong></div></div>
+        {(expiredDocuments.length > 0 || expiringDocuments.length > 0) && <div className="panel document-expiry-alert"><strong>Document renewal alerts</strong><p>{expiredDocuments.length} expired document{expiredDocuments.length===1?"":"s"} and {expiringDocuments.length} document{expiringDocuments.length===1?"":"s"} expiring within 30 days. Review these records and arrange renewals.</p><div>{[...expiredDocuments,...expiringDocuments].slice(0,6).map(item=><span key={item.id}>{item.title} — {item.employee.name} ({expiryStatus(item)==="EXPIRED"?"Expired":"Due "+new Date(item.expiresAt!).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})})</span>)}</div></div>}
         {canUploadDocuments && <div className="panel simple-panel">
           <div className="panel-title"><div><h2>Upload a document</h2><p>Attach a private record to an employee profile. Supported: PDF, JPG, PNG, DOCX and TXT.</p></div></div>
           <form className="document-upload-form" onSubmit={uploadEmployeeDocument}>
             <label>Employee<select required value={documentEmployeeId} onChange={event=>setDocumentEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id).map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>
             <label>Document title<input required minLength={2} maxLength={160} value={documentTitle} onChange={event=>setDocumentTitle(event.target.value)} placeholder="e.g. Signed employment contract"/></label>
+            <label>Expiry date (optional)<input type="date" value={documentExpiresAt} onChange={event=>setDocumentExpiresAt(event.target.value)}/></label>
             <label>Category<select value={documentCategory} onChange={event=>setDocumentCategory(event.target.value)}><option value="CONTRACT">Employment contract</option><option value="APPOINTMENT_LETTER">Appointment letter</option><option value="ID_DOCUMENT">Identity document</option><option value="CERTIFICATE">Certificate</option><option value="POLICY_ACKNOWLEDGEMENT">Policy acknowledgement</option><option value="OTHER">Other</option></select></label>
             <label>Choose file<input id="employee-document-file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.docx,.txt,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" onChange={event=>setDocumentFile(event.target.files?.[0]??null)}/></label>
             <div className="document-upload-footer"><small>{documentFile ? `${documentFile.name} · ${fileSizeLabel(documentFile.size)}` : "Maximum file size: 4 MB. Files are private to this workspace."}</small><button className="btn primary" type="submit" disabled={documentSaving||!documentEmployeeId||!documentTitle.trim()||!documentFile}>{documentSaving?"Uploading…":"Upload document"}</button></div>
@@ -1002,7 +1034,7 @@ export default function App() {
         <div className="panel simple-panel">
           <div className="panel-title"><div><h2>{isEmployee ? "Documents shared with me" : "Document register"}</h2><p>{isEmployee ? "Only documents assigned to your linked employee record appear here." : "Files are only visible to HR, administrators, owners and the employee they belong to."}</p></div><button className="btn secondary" onClick={()=>void loadEmployeeDocuments()} disabled={documentsLoading}>Refresh</button></div>
           <div className="document-filters"><label className="document-search"><Search size={15}/><input type="search" value={documentSearch} onChange={event=>setDocumentSearch(event.target.value)} placeholder={isEmployee ? "Search my documents" : "Search title, file or employee"}/></label><label className="document-category-filter"><span>Category</span><select value={documentCategoryFilter} onChange={event=>setDocumentCategoryFilter(event.target.value)}><option value="ALL">All categories</option><option value="CONTRACT">Employment contracts</option><option value="APPOINTMENT_LETTER">Appointment letters</option><option value="ID_DOCUMENT">Identity documents</option><option value="CERTIFICATE">Certificates</option><option value="POLICY_ACKNOWLEDGEMENT">Policy acknowledgements</option><option value="OTHER">Other</option></select></label><span className="document-result-count">{filteredDocuments.length} of {employeeDocuments.length} documents</span></div>
-          {documentsLoading ? <div className="empty">Loading documents…</div> : <div className="table-scroll"><table><thead><tr><th>DOCUMENT</th>{!isEmployee&&<th>EMPLOYEE</th>}<th>CATEGORY</th><th>FILE</th><th>UPLOADED</th><th>ACTION</th></tr></thead><tbody>{filteredDocuments.map(item=><tr key={item.id}><td><div className="person"><span className="avatar avatar-blue"><FileText size={16}/></span><span><strong>{item.title}</strong><small>{item.fileName}</small></span></div></td>{!isEmployee&&<td>{item.employee.name}<small>{item.employee.department}</small></td>}<td>{categoryLabel(item.category)}</td><td>{fileSizeLabel(item.sizeBytes)}</td><td>{new Date(item.createdAt).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})}</td><td><div className="table-actions"><button className="btn secondary" onClick={()=>void downloadEmployeeDocument(item)}><Download size={14}/> Download</button>{canUploadDocuments&&<button className="btn secondary" onClick={()=>void deleteEmployeeDocument(item)}><X size={14}/> Delete</button>}</div></td></tr>)}</tbody></table>{filteredDocuments.length===0&&<div className="empty">{employeeDocuments.length===0?(isEmployee?"No documents have been shared with you yet.":"No employee documents have been uploaded yet."):"No documents match your search or category filter."}</div>}</div>}
+          {documentsLoading ? <div className="empty">Loading documents…</div> : <div className="table-scroll"><table><thead><tr><th>DOCUMENT</th>{!isEmployee&&<th>EMPLOYEE</th>}<th>CATEGORY</th><th>EXPIRY / RENEWAL</th><th>FILE</th><th>UPLOADED</th><th>ACTION</th></tr></thead><tbody>{filteredDocuments.map(item=><tr key={item.id}><td><div className="person"><span className="avatar avatar-blue"><FileText size={16}/></span><span><strong>{item.title}</strong><small>{item.fileName}</small></span></div></td>{!isEmployee&&<td>{item.employee.name}<small>{item.employee.department}</small></td>}<td>{categoryLabel(item.category)}</td><td><div className="document-expiry-cell">{item.expiresAt ? <><span className={`status ${expiryStatus(item)==="EXPIRED"?"rejected":expiryStatus(item)==="SOON"?"pending":"approved"}`}><i/>{expiryStatus(item)==="EXPIRED"?"Expired":expiryStatus(item)==="SOON"?"Due soon":"Valid"}</span><small>{new Date(item.expiresAt).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})}</small></> : <span className="muted">No expiry date</span>}{canUploadDocuments&&<div className="document-expiry-edit"><input aria-label={`Expiry date for ${item.title}`} type="date" value={documentExpiryEdits[item.id] ?? (item.expiresAt ? item.expiresAt.slice(0,10) : "")} onChange={event=>setDocumentExpiryEdits(current=>({...current,[item.id]:event.target.value}))}/><button className="btn secondary" disabled={documentExpirySavingId===item.id} onClick={()=>void saveDocumentExpiry(item)}>{documentExpirySavingId===item.id?"Saving…":"Save"}</button></div>}</div></td><td>{fileSizeLabel(item.sizeBytes)}</td><td>{new Date(item.createdAt).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})}</td><td><div className="table-actions"><button className="btn secondary" onClick={()=>void downloadEmployeeDocument(item)}><Download size={14}/> Download</button>{canUploadDocuments&&<button className="btn secondary" onClick={()=>void deleteEmployeeDocument(item)}><X size={14}/> Delete</button>}</div></td></tr>)}</tbody></table>{filteredDocuments.length===0&&<div className="empty">{employeeDocuments.length===0?(isEmployee?"No documents have been shared with you yet.":"No employee documents have been uploaded yet."):"No documents match your search or category filter."}</div>}</div>}
         </div>
         <small className="demo-note"><ShieldCheck size={13}/> Documents are served through authenticated, organization-scoped endpoints. Uploads and downloads are recorded in the audit log.</small>
       </section>;
