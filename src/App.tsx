@@ -418,7 +418,7 @@ export default function App() {
     if (!editingEmployee?.id || !activeOrganization?.id) return;
     setEmployeeSaving(true);
     try {
-      const result = await apiRequest<{ employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } }>(
+      const result = await apiRequest<{ employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; userId: string | null } }>(
         `/api/employees/${editingEmployee.id}`,
         { method: "PATCH", body: JSON.stringify({ name: editName.trim(), email: editEmail.trim(), jobTitle: editRole.trim(), department: editTeam, status: editStatus }) },
         activeOrganization.id,
@@ -428,10 +428,13 @@ export default function App() {
         id: record.id, name: record.name, email: record.email, role: record.jobTitle, department: record.department,
         status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
         initials: record.name.split(/\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(), color: "blue",
+        accountLinked: !!record.userId, accountRole: record.userId ? editingEmployee.accountRole : undefined,
       };
       setCustomPeople(current => current.map(person => person.id === updated.id ? updated : person));
       setEditingEmployee(null);
-      setNotice("Employee record updated successfully.");
+      setNotice(editStatus === "TERMINATED" && editingEmployee.accountLinked
+        ? "Employee offboarded. Their Nexora workspace access has been revoked."
+        : "Employee record updated successfully.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Employee could not be updated.");
     } finally { setEmployeeSaving(false); }
