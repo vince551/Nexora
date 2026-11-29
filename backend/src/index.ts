@@ -816,11 +816,28 @@ app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async 
     return res.status(403).json({ success: false, message: "You do not have permission to view compensation records." });
   }
   const records = await prisma.compensation.findMany({
-    where: { organizationId: req.organizationId! },
+    where: { organizationId: req.organizationId!, effectiveTo: null },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
     orderBy: [{ employee: { name: "asc" } }, { effectiveFrom: "desc" }],
   });
   return res.json({ success: true, records });
+}));
+
+
+app.get("/api/compensation/:employeeId/history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view compensation history." });
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: req.params.employeeId, organizationId: req.organizationId! },
+    select: { id: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const history = await prisma.compensation.findMany({
+    where: { organizationId: req.organizationId!, employeeId: employee.id },
+    orderBy: { effectiveFrom: "desc" },
+  });
+  return res.json({ success: true, history });
 }));
 
 app.post("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
