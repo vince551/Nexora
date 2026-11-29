@@ -136,6 +136,13 @@ const invitationAcceptSchema = z.object({
 });
 const existingInvitationAcceptSchema = z.object({ token: z.string().trim().min(32).max(200) });
 const employeeRoleSchema = z.object({ role: z.enum(["ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]) });
+const workspaceSettingsSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  timezone: z.string().trim().min(1).max(80),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/, "Use a three-letter currency code."),
+  emailNotifications: z.boolean(),
+  weeklySummary: z.boolean(),
+});
 const leaveReviewSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED"]),
   reviewNote: z.string().trim().max(500).default(""),
@@ -147,6 +154,37 @@ const employeeUpdateSchema = z.object({
   department: z.string().trim().min(1).max(100).optional(),
   status: z.enum(["ACTIVE", "ON_LEAVE", "INACTIVE", "TERMINATED"]).optional(),
 }).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
+
+
+app.get("/api/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view workspace settings." });
+  }
+  const organization = await prisma.organization.findUnique({
+    where: { id: req.organizationId! },
+    select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true },
+  });
+  if (!organization) return res.status(404).json({ success: false, message: "Workspace not found." });
+  return res.json({ success: true, settings: organization });
+}));
+
+app.patch("/api/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only workspace owners and administrators can update workspace settings." });
+  }
+  const parsed = workspaceSettingsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the workspace settings. Currency must be a three-letter code." });
+  const updated = await prisma.$transaction(async (tx) => {
+    const organization = await tx.organization.update({
+      where: { id: req.organizationId! },
+      data: { ...parsed.data, currency: parsed.data.currency.toUpperCase() },
+      select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "WORKSPACE_SETTINGS_UPDATED", entityType: "Organization", entityId: organization.id, metadata: { timezone: organization.timezone, currency: organization.currency } } });
+    return organization;
+  });
+  return res.json({ success: true, settings: updated });
+}));
 
 app.get("/health", asyncRoute(async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;
