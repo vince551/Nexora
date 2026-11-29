@@ -111,6 +111,16 @@ const employeeSchema = z.object({
   jobTitle: z.string().trim().min(2).max(120),
   department: z.string().trim().min(1).max(100).default("Unassigned"),
 });
+const departmentSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(500).default(""),
+  headEmployeeId: z.string().trim().min(1).nullable().optional(),
+});
+const departmentUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  description: z.string().trim().max(500).optional(),
+  headEmployeeId: z.string().trim().min(1).nullable().optional(),
+}).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 const employeeUpdateSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   email: z.string().trim().email().max(254).optional(),
@@ -304,6 +314,83 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
       return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
+    }
+    throw error;
+  }
+}));
+
+
+app.get("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const departments = await prisma.department.findMany({
+    where: { organizationId: req.organizationId! },
+    include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } },
+    orderBy: { name: "asc" },
+  });
+  const employees = await prisma.employee.findMany({
+    where: { organizationId: req.organizationId! },
+    select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true },
+    orderBy: { name: "asc" },
+  });
+  return res.json({ success: true, departments: departments.map((department) => ({
+    ...department,
+    employees: employees.filter((employee) => employee.department.toLowerCase() === department.name.toLowerCase()),
+    employeeCount: employees.filter((employee) => employee.department.toLowerCase() === department.name.toLowerCase()).length,
+  })) });
+}));
+
+app.post("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to create departments." });
+  }
+  const parsed = departmentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the department details." });
+  if (parsed.data.headEmployeeId) {
+    const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
+    if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
+  }
+  try {
+    const department = await prisma.$transaction(async (tx) => {
+      const created = await tx.department.create({ data: {
+        organizationId: req.organizationId!, name: parsed.data.name, description: parsed.data.description,
+        headEmployeeId: parsed.data.headEmployeeId ?? null,
+      }, include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_CREATED", entityType: "Department", entityId: created.id } });
+      return created;
+    });
+    return res.status(201).json({ success: true, department });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "A department with this name already exists in this workspace." });
+    }
+    throw error;
+  }
+}));
+
+app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to update departments." });
+  }
+  const parsed = departmentUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the department details." });
+  const existing = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! }, select: { id: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Department not found in this workspace." });
+  if (parsed.data.headEmployeeId) {
+    const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
+    if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
+  }
+  try {
+    const department = await prisma.$transaction(async (tx) => {
+      const updated = await tx.department.update({
+        where: { id: existing.id }, data: parsed.data,
+        include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } },
+      });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: updated.id, metadata: parsed.data } });
+      return updated;
+    });
+    return res.json({ success: true, department });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "A department with this name already exists in this workspace." });
     }
     throw error;
   }
