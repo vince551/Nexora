@@ -346,7 +346,10 @@ const canManageAttendance = (role?: MembershipRole) =>
   !!role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role);
 
 app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  const date = parseAttendanceDate(req.query.date) ?? new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const date = req.query.date === undefined
+    ? new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z")
+    : parseAttendanceDate(req.query.date);
+  if (!date) return res.status(400).json({ success: false, message: "Date must use YYYY-MM-DD format." });
   const records = await prisma.attendance.findMany({
     where: { organizationId: req.organizationId!, date },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
