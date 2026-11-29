@@ -7,6 +7,8 @@ import { useAuth } from "./lib/auth";
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type OffboardingCase = { id: string; lastWorkingDay: string; reason: string; notes: string; status: "OPEN" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string }; tasks: Array<{ id: string; title: string; description: string; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null }> };
+type AssetAssignment = { id: string; employeeId: string; assignedAt: string; dueBackAt: string | null; returnedAt: string | null; returnCondition: string; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type AssetRecord = { id: string; name: string; category: string; assetTag: string; serialNumber: string; manufacturer: string; model: string; purchaseDate: string | null; purchaseCost: number | null; condition: string; status: "AVAILABLE" | "ASSIGNED" | "UNDER_MAINTENANCE" | "RETIRED" | "LOST"; notes: string; assignments: AssetAssignment[] };
 type OnboardingTask = { id: string; title: string; description: string; dueDate: string | null; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceReview = { id: string; reviewPeriod: string; rating: number; summary: string; strengths: string; improvements: string; nextPeriodGoals: string; publishedAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceGoal = { id: string; title: string; description: string; dueDate: string | null; progress: number; status: "ACTIVE" | "COMPLETED" | "CANCELLED"; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
@@ -29,6 +31,7 @@ const navigation = [
   { name: "Documents", icon: FileText },
   { name: "Onboarding", icon: ClipboardCheck },
   { name: "Offboarding", icon: ClipboardList },
+  { name: "Assets", icon: WalletCards },
   { name: "Performance", icon: Activity },
   { name: "Departments", icon: Building2 },
   { name: "Attendance", icon: CalendarDays },
@@ -167,6 +170,25 @@ export default function App() {
   const [offboardingDate, setOffboardingDate] = useState("");
   const [offboardingReason, setOffboardingReason] = useState("");
   const [offboardingNotes, setOffboardingNotes] = useState("");
+  const [assets, setAssets] = useState<AssetRecord[]>([]);
+  const [assetsLoading, setAssetsLoading] = useState(false);
+  const [assetSaving, setAssetSaving] = useState(false);
+  const [assetName, setAssetName] = useState("");
+  const [assetCategory, setAssetCategory] = useState("IT Equipment");
+  const [assetTag, setAssetTag] = useState("");
+  const [assetSerial, setAssetSerial] = useState("");
+  const [assetManufacturer, setAssetManufacturer] = useState("");
+  const [assetModel, setAssetModel] = useState("");
+  const [assetPurchaseDate, setAssetPurchaseDate] = useState("");
+  const [assetPurchaseCost, setAssetPurchaseCost] = useState("");
+  const [assetCondition, setAssetCondition] = useState("GOOD");
+  const [assetNotes, setAssetNotes] = useState("");
+  const [assetAssignEmployeeId, setAssetAssignEmployeeId] = useState("");
+  const [assetDueBackAt, setAssetDueBackAt] = useState("");
+  const [assetReturnCondition, setAssetReturnCondition] = useState("GOOD");
+  const [assetSearch, setAssetSearch] = useState("");
+  const [assetStatusFilter, setAssetStatusFilter] = useState("ALL");
+
   const [onboardingTasks, setOnboardingTasks] = useState<OnboardingTask[]>([]);
   const [onboardingLoading, setOnboardingLoading] = useState(false);
   const [onboardingSaving, setOnboardingSaving] = useState(false);
@@ -391,6 +413,64 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Leave request could not be reviewed.");
     } finally { setLeaveSaving(false); }
+  }
+
+
+  async function loadAssets() {
+    if (!activeOrganization?.id) { setAssets([]); return; }
+    setAssetsLoading(true);
+    try {
+      const result = await apiRequest<{ assets: AssetRecord[] }>("/api/assets", {}, activeOrganization.id);
+      setAssets(result.assets);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not load company assets."); }
+    finally { setAssetsLoading(false); }
+  }
+
+  async function createAsset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setAssetSaving(true);
+    try {
+      await apiRequest("/api/assets", { method: "POST", body: JSON.stringify({
+        name: assetName.trim(), category: assetCategory.trim(), assetTag: assetTag.trim(),
+        serialNumber: assetSerial.trim(), manufacturer: assetManufacturer.trim(), model: assetModel.trim(),
+        purchaseDate: assetPurchaseDate || null, purchaseCost: assetPurchaseCost === "" ? null : Number(assetPurchaseCost),
+        condition: assetCondition, notes: assetNotes.trim(),
+      }) }, activeOrganization.id);
+      setAssetName(""); setAssetTag(""); setAssetSerial(""); setAssetManufacturer(""); setAssetModel("");
+      setAssetPurchaseDate(""); setAssetPurchaseCost(""); setAssetCondition("GOOD"); setAssetNotes("");
+      setNotice("Company asset registered successfully.");
+      await loadAssets();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not register the asset."); }
+    finally { setAssetSaving(false); }
+  }
+
+  async function updateAssetStatus(asset: AssetRecord, status: "AVAILABLE" | "UNDER_MAINTENANCE" | "RETIRED" | "LOST") {
+    if (!activeOrganization?.id) return;
+    try {
+      await apiRequest("/api/assets/" + asset.id, { method: "PATCH", body: JSON.stringify({ status }) }, activeOrganization.id);
+      setNotice(asset.name + " status updated.");
+      await loadAssets();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not update asset status."); }
+  }
+
+  async function assignAsset(asset: AssetRecord) {
+    if (!activeOrganization?.id || !assetAssignEmployeeId) { setNotice("Select an employee before assigning this asset."); return; }
+    try {
+      await apiRequest("/api/assets/" + asset.id + "/assign", { method: "POST", body: JSON.stringify({ employeeId: assetAssignEmployeeId, dueBackAt: assetDueBackAt || null }) }, activeOrganization.id);
+      setAssetAssignEmployeeId(""); setAssetDueBackAt("");
+      setNotice(asset.name + " assigned successfully.");
+      await loadAssets();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not assign this asset."); }
+  }
+
+  async function returnAsset(asset: AssetRecord) {
+    if (!activeOrganization?.id || !window.confirm("Record the return of " + asset.name + "?")) return;
+    try {
+      await apiRequest("/api/assets/" + asset.id + "/return", { method: "POST", body: JSON.stringify({ returnCondition: assetReturnCondition }) }, activeOrganization.id);
+      setNotice(asset.name + " return recorded.");
+      await loadAssets();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not record the asset return."); }
   }
 
   async function loadOffboardingCases() {
@@ -784,6 +864,7 @@ export default function App() {
     if (active === "Documents") void loadEmployeeDocuments();
     if (active === "Onboarding") void loadOnboardingTasks();
     if (active === "Offboarding") void loadOffboardingCases();
+    if (active === "Assets") void loadAssets();
     if (active === "Performance") void loadPerformanceGoals();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
