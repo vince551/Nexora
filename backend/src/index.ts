@@ -97,6 +97,10 @@ const registerSchema = z.object({
   password: z.string().min(10).max(128),
   organizationName: z.string().trim().min(2).max(120),
 });
+const profileSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+});
 const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1).max(128),
@@ -214,6 +218,25 @@ app.get("/api/auth/me", requireAuth, asyncRoute(async (req, res) => {
     user: { id: user.id, name: user.name, email: user.email },
     organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
   });
+}));
+
+app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
+  const parsed = profileSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please enter a valid name and email address." });
+  const email = parsed.data.email.toLowerCase();
+  try {
+    const updated = await prisma.user.update({
+      where: { id: req.userId! },
+      data: { name: parsed.data.name, email },
+      select: { id: true, name: true, email: true },
+    });
+    return res.json({ success: true, user: updated });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "That email address is already used by another account." });
+    }
+    throw error;
+  }
 }));
 
 app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
