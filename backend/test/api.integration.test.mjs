@@ -146,6 +146,36 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "The database must reject a department head from another organization.",
   );
 
+  const crossTenantDatabaseWrites = [
+    ["employee invitations", () => prisma.employeeInvitation.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, email: "employee-b@nexora.test", tokenHash: "ci-cross-tenant-invitation-token", expiresAt: new Date("2026-12-31"), createdById: tenantA.userId },
+    })],
+    ["leave requests", () => prisma.leaveRequest.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, type: "ANNUAL", startDate: new Date("2026-12-01"), endDate: new Date("2026-12-02") },
+    })],
+    ["compensation records", () => prisma.compensation.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, amount: 1000, currency: "KES", frequency: "MONTHLY", effectiveFrom: new Date("2026-12-01"), createdById: tenantA.userId },
+    })],
+    ["employee documents", () => prisma.employeeDocument.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, uploadedById: tenantA.userId, title: "CI test", fileName: "test.txt", mimeType: "text/plain", sizeBytes: 1, content: Buffer.from("x") },
+    })],
+    ["performance goals", () => prisma.performanceGoal.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, title: "CI tenant boundary", createdById: tenantA.userId },
+    })],
+    ["performance reviews", () => prisma.performanceReview.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, reviewPeriod: "CI-2026", rating: 4, summary: "Cross-tenant write must fail", createdById: tenantA.userId },
+    })],
+    ["onboarding tasks", () => prisma.onboardingTask.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, title: "CI tenant boundary", createdById: tenantA.userId },
+    })],
+    ["offboarding cases", () => prisma.offboardingCase.create({
+      data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, lastWorkingDay: new Date("2026-12-31"), createdById: tenantA.userId },
+    })],
+  ];
+  for (const [label, write] of crossTenantDatabaseWrites) {
+    await assert.rejects(write(), error => Boolean(error), `The database must reject cross-tenant ${label}.`);
+  }
+
   const invite = await api(`/api/employees/${employeeA.data.employee.id}/invite`, {
     token: tenantA.token,
     organizationId: tenantA.organizationId,
@@ -279,6 +309,19 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: assetBody,
   });
   assert.equal(sameTagInOtherTenant.response.status, 201, "Asset tags are unique per organization, not globally.");
+
+  await assert.rejects(
+    prisma.assetAssignment.create({
+      data: {
+        organizationId: tenantA.organizationId,
+        assetId: sameTagInOtherTenant.data.asset.id,
+        employeeId: employeeA.data.employee.id,
+        assignedById: tenantA.userId,
+      },
+    }),
+    error => Boolean(error),
+    "The database must reject an asset from another organization.",
+  );
 
   const listA = await api("/api/assets", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(listA.response.status, 200);
