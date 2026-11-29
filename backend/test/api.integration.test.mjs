@@ -146,6 +146,33 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.ok([400, 409].includes(replayedInvitation.response.status), "An invitation token cannot be accepted twice.");
 
+  const employeeCannotPromoteSelf = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: acceptedInvitation.data.accessToken,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "ADMIN" },
+  });
+  assert.equal(employeeCannotPromoteSelf.response.status, 403, "An employee cannot grant themselves administrator access.");
+
+  const hrManager = await register("hr-manager");
+  await prisma.membership.create({
+    data: { userId: hrManager.userId, organizationId: tenantA.organizationId, role: "HR_MANAGER" },
+  });
+  const hrCannotPromoteToAdmin = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: hrManager.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "ADMIN" },
+  });
+  assert.equal(hrCannotPromoteToAdmin.response.status, 403, "HR managers cannot grant administrator privileges.");
+  const hrCannotPromoteToHrManager = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: hrManager.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "HR_MANAGER" },
+  });
+  assert.equal(hrCannotPromoteToHrManager.response.status, 403, "HR managers cannot grant privileged HR roles.");
+
   const assetBody = {
     name: "CI Laptop",
     category: "IT Equipment",
