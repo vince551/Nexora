@@ -50,7 +50,27 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-test("health check, tenant isolation, asset custody and role permissions", async () => {
+test("health check, request protections, tenant isolation, asset custody and role permissions", async () => {
+  const malformedJson = await fetch(baseUrl + "/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{",
+  });
+  assert.equal(malformedJson.status, 400, "Malformed JSON is a client error, not an internal server error.");
+
+  const oversizedBody = await fetch(baseUrl + "/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "a".repeat(6_000_000) }),
+  });
+  assert.equal(oversizedBody.status, 413, "Oversized request bodies are rejected explicitly.");
+
+  const rejectedOrigin = await fetch(baseUrl + "/api/auth/logout", {
+    method: "POST",
+    headers: { origin: "https://untrusted.example" },
+  });
+  assert.equal(rejectedOrigin.status, 403, "Untrusted browser origins are rejected.");
+
   const health = await api("/health");
   assert.equal(health.response.status, 200);
   assert.equal(health.data.database, "connected");
