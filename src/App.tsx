@@ -465,14 +465,14 @@ export default function App() {
       setNotice("Payroll statements are available only after a run is approved.");
       return;
     }
-    const printWindow = window.open("", "_blank", "noopener,noreferrer,width=900,height=700");
+    const printWindow = window.open("", "_blank", "width=900,height=700");
     if (!printWindow) {
       setNotice("Allow pop-ups for Nexora to print this payroll statement.");
       return;
     }
     const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character] ?? character));
     const money = (value: string | number) => new Intl.NumberFormat(undefined, { style: "currency", currency: run.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value));
-    const date = (value: string) => new Date(value).toLocaleDateString();
+    const date = (value: string) => { const [year, month, day] = value.slice(0, 10).split("-").map(Number); return new Date(year, month - 1, day).toLocaleDateString(); };
     const notes = item.notes ? escapeHtml(item.notes).replace(/\n/g, "<br>") : "—";
     printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Payroll statement - ${escapeHtml(item.employee.name)}</title><style>
       *{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;padding:42px;background:#fff}.sheet{max-width:760px;margin:0 auto;border:1px solid #dce3ed;padding:38px;border-radius:12px}.top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:2px solid #182b49;padding-bottom:22px}.brand{font-size:22px;font-weight:800;color:#142747}.muted{color:#64748b;font-size:12px}.label{font-size:11px;letter-spacing:1px;color:#64748b;font-weight:700;text-transform:uppercase}.period{margin:26px 0;display:grid;grid-template-columns:1fr 1fr;gap:18px}.person{margin:24px 0}.person h2{margin:5px 0;font-size:22px}.person p{margin:5px 0;color:#526078}.amounts{width:100%;border-collapse:collapse;margin-top:24px}.amounts td{padding:15px 12px;border-bottom:1px solid #e5eaf1}.amounts td:last-child{text-align:right;font-variant-numeric:tabular-nums}.net{font-size:19px;font-weight:800;background:#f2f6fb}.notes{margin-top:25px;padding:16px;background:#f7f9fc;border-radius:8px;line-height:1.5}.disclaimer{margin-top:30px;padding-top:15px;border-top:1px solid #e5eaf1;color:#64748b;font-size:11px;line-height:1.5}.actions{max-width:760px;margin:18px auto;display:flex;justify-content:flex-end;gap:10px}.actions button{padding:10px 16px;border:0;border-radius:6px;background:#142747;color:white;font-weight:700;cursor:pointer}@media print{body{padding:0}.sheet{border:0;border-radius:0;padding:20px}.actions{display:none}@page{margin:14mm}}</style></head><body><div class="sheet">
