@@ -122,6 +122,15 @@ const documentExpirySchema = z.object({
 const DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 const documentUploadLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
+const performanceReviewSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  reviewPeriod: z.string().trim().min(2).max(40),
+  rating: z.number().int().min(1).max(5),
+  summary: z.string().trim().min(10).max(2000),
+  strengths: z.string().trim().max(1500).default(""),
+  improvements: z.string().trim().max(1500).default(""),
+  nextPeriodGoals: z.string().trim().max(1500).default(""),
+});
 const performanceGoalSchema = z.object({
   employeeId: z.string().trim().min(1).optional(),
   title: z.string().trim().min(3).max(160),
@@ -464,6 +473,47 @@ app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (
     },
     organization: employee.organization,
   });
+}));
+
+app.get("/api/performance-reviews", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const reviews = await prisma.performanceReview.findMany({
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    orderBy: [{ publishedAt: "desc" }],
+  });
+  return res.json({ success: true, reviews });
+}));
+
+app.post("/api/performance-reviews", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only managers and HR can publish performance reviews." });
+  }
+  const parsed = performanceReviewSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the performance review details.", errors: parsed.error.flatten() });
+  const employee = await prisma.employee.findFirst({
+    where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: { not: "TERMINATED" } },
+    select: { id: true, userId: true, name: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  try {
+    const review = await prisma.$transaction(async tx => {
+      const created = await tx.performanceReview.create({
+        data: { ...parsed.data, organizationId: req.organizationId!, createdById: req.userId! },
+        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_REVIEW_PUBLISHED", entityType: "PerformanceReview", entityId: created.id, metadata: { employeeId: employee.id, reviewPeriod: created.reviewPeriod, rating: created.rating } } });
+      if (employee.userId) await tx.notification.create({
+        data: { organizationId: req.organizationId!, userId: employee.userId, type: "PERFORMANCE_REVIEW", title: "Performance review published", message: `Your performance review for ${created.reviewPeriod} is available in your Performance workspace.`, href: "Performance" },
+      });
+      return created;
+    });
+    return res.status(201).json({ success: true, review });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "A review for this employee and period already exists." });
+    }
+    throw error;
+  }
 }));
 
 app.get("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
