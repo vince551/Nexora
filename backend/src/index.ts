@@ -153,6 +153,32 @@ const offboardingCaseUpdateSchema = z.object({
 const offboardingTaskUpdateSchema = z.object({
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]),
 });
+
+const assetCreateSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  category: z.string().trim().min(2).max(80),
+  assetTag: z.string().trim().min(2).max(80),
+  serialNumber: z.string().trim().max(120).default(""),
+  manufacturer: z.string().trim().max(100).default(""),
+  model: z.string().trim().max(100).default(""),
+  purchaseDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  purchaseCost: z.number().finite().min(0).nullable().optional(),
+  condition: z.enum(["NEW", "GOOD", "FAIR", "POOR"]).default("GOOD"),
+  notes: z.string().trim().max(2000).default(""),
+});
+const assetUpdateSchema = assetCreateSchema.partial().extend({
+  status: z.enum(["AVAILABLE", "UNDER_MAINTENANCE", "RETIRED", "LOST"]).optional(),
+}).refine(data => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
+const assetAssignSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  dueBackAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  notes: z.string().trim().max(1000).default(""),
+});
+const assetReturnSchema = z.object({
+  returnCondition: z.enum(["NEW", "GOOD", "FAIR", "POOR", "DAMAGED", "MISSING"]).default("GOOD"),
+  notes: z.string().trim().max(1000).default(""),
+});
+
 const onboardingTaskSchema = z.object({
   employeeId: z.string().trim().min(1),
   title: z.string().trim().min(3).max(160),
@@ -542,6 +568,97 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, asyncRout
     }
     throw error;
   }
+}));
+
+
+app.get("/api/assets", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (![ "OWNER", "ADMIN", "HR_MANAGER", "MANAGER" ].includes(req.role ?? "")) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view company assets." });
+  }
+  const assets = await prisma.asset.findMany({
+    where: { organizationId: req.organizationId! },
+    include: { assignments: { orderBy: { assignedAt: "desc" }, take: 10, include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } } } },
+    orderBy: [{ status: "asc" }, { name: "asc" }],
+  });
+  return res.json({ success: true, assets });
+}));
+
+app.post("/api/assets", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can register assets." });
+  const parsed = assetCreateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the asset details and try again." });
+  const purchaseDate = parsed.data.purchaseDate ? parseAttendanceDate(parsed.data.purchaseDate) : null;
+  if (parsed.data.purchaseDate && !purchaseDate) return res.status(400).json({ success: false, message: "Enter a valid purchase date." });
+  try {
+    const asset = await prisma.$transaction(async tx => {
+      const created = await tx.asset.create({ data: { ...parsed.data, purchaseDate, organizationId: req.organizationId! } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_CREATED", entityType: "Asset", entityId: created.id, metadata: { assetTag: created.assetTag, name: created.name } } });
+      return created;
+    });
+    return res.status(201).json({ success: true, asset });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "That asset tag is already in use in this workspace." });
+    throw error;
+  }
+}));
+
+app.patch("/api/assets/:assetId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can update assets." });
+  const parsed = assetUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the asset update." });
+  const existing = await prisma.asset.findFirst({ where: { id: req.params.assetId, organizationId: req.organizationId! } });
+  if (!existing) return res.status(404).json({ success: false, message: "Asset not found." });
+  if (existing.status === "ASSIGNED" && parsed.data.status !== undefined) return res.status(409).json({ success: false, message: "Return the asset before changing its status." });
+  const purchaseDate = parsed.data.purchaseDate === undefined ? undefined : parsed.data.purchaseDate ? parseAttendanceDate(parsed.data.purchaseDate) : null;
+  if (parsed.data.purchaseDate && !purchaseDate) return res.status(400).json({ success: false, message: "Enter a valid purchase date." });
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const record = await tx.asset.update({ where: { id: existing.id }, data: { ...parsed.data, ...(parsed.data.purchaseDate !== undefined ? { purchaseDate: purchaseDate! } : {}) } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_UPDATED", entityType: "Asset", entityId: record.id, metadata: { previousStatus: existing.status, status: record.status } } });
+      return record;
+    });
+    return res.json({ success: true, asset: updated });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "That asset tag is already in use in this workspace." });
+    throw error;
+  }
+}));
+
+app.post("/api/assets/:assetId/assign", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can assign company assets." });
+  const parsed = assetAssignSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose an employee and check the assignment details." });
+  const dueBackAt = parsed.data.dueBackAt ? parseAttendanceDate(parsed.data.dueBackAt) : null;
+  if (parsed.data.dueBackAt && !dueBackAt) return res.status(400).json({ success: false, message: "Enter a valid expected return date." });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: { not: "TERMINATED" } }, select: { id: true, name: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const result = await prisma.$transaction(async tx => {
+    const claimed = await tx.asset.updateMany({ where: { id: req.params.assetId, organizationId: req.organizationId!, status: "AVAILABLE" }, data: { status: "ASSIGNED" } });
+    if (claimed.count !== 1) return null;
+    const assignment = await tx.assetAssignment.create({
+      data: { organizationId: req.organizationId!, assetId: req.params.assetId, employeeId: employee.id, assignedById: req.userId!, dueBackAt, notes: parsed.data.notes },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_ASSIGNED", entityType: "AssetAssignment", entityId: assignment.id, metadata: { assetId: req.params.assetId, employeeId: employee.id } } });
+    return assignment;
+  });
+  if (!result) return res.status(409).json({ success: false, message: "Asset is not available for assignment. Refresh the register." });
+  return res.status(201).json({ success: true, assignment: result });
+}));
+
+app.post("/api/assets/:assetId/return", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can record asset returns." });
+  const parsed = assetReturnSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the return condition." });
+  const assignment = await prisma.assetAssignment.findFirst({ where: { assetId: req.params.assetId, organizationId: req.organizationId!, returnedAt: null }, orderBy: { assignedAt: "desc" } });
+  if (!assignment) return res.status(404).json({ success: false, message: "No active assignment was found for this asset." });
+  const returned = await prisma.$transaction(async tx => {
+    const record = await tx.assetAssignment.update({ where: { id: assignment.id }, data: { returnedAt: new Date(), returnCondition: parsed.data.returnCondition, notes: parsed.data.notes ? [assignment.notes, parsed.data.notes].filter(Boolean).join("\\n") : assignment.notes } });
+    await tx.asset.updateMany({ where: { id: req.params.assetId, organizationId: req.organizationId!, status: "ASSIGNED" }, data: { status: parsed.data.returnCondition === "DAMAGED" || parsed.data.returnCondition === "MISSING" ? "UNDER_MAINTENANCE" : "AVAILABLE", condition: parsed.data.returnCondition === "MISSING" ? "POOR" : parsed.data.returnCondition } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_RETURNED", entityType: "AssetAssignment", entityId: record.id, metadata: { assetId: req.params.assetId, returnCondition: parsed.data.returnCondition } } });
+    return record;
+  });
+  return res.json({ success: true, assignment: returned });
 }));
 
 app.get("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
