@@ -41,6 +41,8 @@ model Organization {
   attendanceRecords Attendance[]
   leaveRequests LeaveRequest[]
   compensations Compensation[]
+  leavePolicies LeavePolicy[]
+  publicHolidays PublicHoliday[]
 }
 
 model User {
@@ -181,6 +183,34 @@ model LeaveRequest {
   @@index([employeeId, startDate, endDate])
 }
 
+
+
+model LeavePolicy {
+  id                    String       @id @default(cuid())
+  organizationId        String
+  type                  LeaveType
+  annualEntitlementDays Decimal      @default(0) @db.Decimal(6, 2)
+  isPaid                Boolean      @default(true)
+  carryForwardDays      Decimal      @default(0) @db.Decimal(6, 2)
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, type])
+  @@index([organizationId])
+}
+
+model PublicHoliday {
+  id             String       @id @default(cuid())
+  organizationId String
+  date           DateTime     @db.Date
+  name           String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, date])
+  @@index([organizationId, date])
+}
 
 enum PayFrequency {
   MONTHLY
