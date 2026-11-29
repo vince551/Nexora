@@ -1922,7 +1922,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
     const updated = await tx.payrollRun.update({
       where: { id: run.id },
       data: { status: "APPROVED", approvedById: req.userId!, approvedAt: new Date() },
-      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true } } } },
+      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_RUN_APPROVED", entityType: "PayrollRun", entityId: updated.id } });
     const notifications = updated.items.flatMap(item => item.employee.userId ? [{
