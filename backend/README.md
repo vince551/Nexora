@@ -1,29 +1,59 @@
 # Nexora API
 
-Express + TypeScript API backed by PostgreSQL and Prisma.
+Multi-tenant employee management API built with Express, TypeScript, PostgreSQL and Prisma.
 
 ## Local setup
 
-```sh
-npm install
-cp .env.example .env
-# Configure pooled DATABASE_URL, direct DIRECT_URL, and ACCESS_TOKEN_SECRET
-npm run db:generate
-npm run db:dev -- --name init
-npm run dev
-```
+1. Install dependencies:
+   ```sh
+   npm install
+   ```
+2. Copy `.env.example` to `.env` and configure:
+   - `DATABASE_URL`: pooled PostgreSQL connection string
+   - `DIRECT_URL`: direct PostgreSQL connection string for Prisma migrations
+   - `ACCESS_TOKEN_SECRET`: random secret of at least 32 characters
+   - `CORS_ORIGINS`: comma-separated frontend origin allowlist
+3. Generate Prisma Client and apply the committed migrations:
+   ```sh
+   npm run db:generate
+   npm run db:migrate
+   ```
+4. Start the development server:
+   ```sh
+   npm run dev
+   ```
 
-## Routes
+Use `npm run db:dev -- --name <migration-name>` only when creating a new migration during development. Do not use it as the normal setup command for an existing checkout.
 
-- `GET /health`
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/auth/refresh`
-- `POST /api/auth/logout`
-- `GET /api/auth/me`
-- `GET /api/employees` (Bearer token + X-Organization-Id)
-- `POST /api/employees` (OWNER, ADMIN, or HR_MANAGER)
+## Production
 
-The refresh token is kept in an HttpOnly cookie. The short-lived access token stays in frontend memory. Tenant routes check the authenticated user's membership server-side; never accept a tenant ID from the request body as proof of access.
+- Build: `npm run db:generate && npm run build`
+- Start: `npm start` (runs `prisma migrate deploy` before starting the API)
+- Configure HTTPS, a strict CORS allowlist, database backups, monitoring and a secret `ACCESS_TOKEN_SECRET`.
+- Configure the Render health-check path as `/health`.
+- Review and apply database migrations only after verifying the target database and backup.
 
-For production, configure a strict comma-separated CORS allowlist, HTTPS, database backups, monitoring, email verification, password recovery, invitation flows, and automated tenant-isolation tests.
+## API areas
+
+All organization-scoped endpoints require a Bearer access token and `X-Organization-Id`. The API verifies that the authenticated user has a membership in that organization; a client-supplied organization ID is never treated as proof of access.
+
+- Authentication, registration, login, refresh, logout, profile and password management
+- Employee directory, account invitations and organization-specific roles
+- Departments, attendance and attendance corrections
+- Leave requests, leave policies, public holidays and leave balances
+- Compensation history and manually prepared payroll runs/statements
+- Employee document vault and expiry tracking
+- Performance goals and reviews
+- Onboarding and offboarding checklists
+- Company asset inventory, assignments and returns
+- Notifications, workspace settings and audit logs
+
+## Security and current limitations
+
+- Passwords are hashed with bcrypt.
+- Access tokens are short-lived; refresh tokens are rotated and stored as hashes in the database. The refresh cookie is HttpOnly.
+- Organization membership and role checks are enforced by the API.
+- Document uploads are size-limited and checked against supported file signatures.
+- Email notification preferences are stored, but an email delivery provider and scheduled weekly digest worker are not configured.
+- Payroll entries are manually entered. Statutory tax calculations, bank payments and payroll disbursements are not implemented.
+- Automated integration tests for tenant isolation and role permissions should be added before a broad production rollout.
