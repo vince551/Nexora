@@ -146,7 +146,7 @@ export default function App() {
   }, [customPeople]);
   const selectedPayrollRun = payrollRuns.find(run => run.id === selectedPayrollRunId) ?? null;
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Payroll functionality is not yet connected.", Settings: "Manage workspace preferences and account settings." };
+  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Manage compensation and prepare draft payroll runs.", Settings: "Manage workspace preferences and account settings." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
