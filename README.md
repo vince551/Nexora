@@ -44,7 +44,7 @@ Implemented application modules include:
 - Employee offboarding that revokes the employee's membership in the workspace and unlinks the employee record; workspace-owner accounts cannot be terminated through the directory.
 - Attendance recording and employee self-service check-in/check-out.
 - Leave requests, employee cancellation of pending requests, manager/HR review, configurable leave policies, public holiday calendars, and leave-balance summaries.
-- Workspace settings, audit logs, and CSV exports.
+- Workspace settings, organization-scoped audit logs, in-app leave notifications, and CSV exports.
 - Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.
 - Draft payroll runs with employee line items, manually entered gross pay and deductions, calculated net amounts, and owner/administrator approval locks.
 
