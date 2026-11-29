@@ -332,6 +332,63 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 }));
 
 
+
+const attendanceActionSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  note: z.string().trim().max(500).optional().default(""),
+});
+function parseAttendanceDate(value: unknown) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
+}
+const canManageAttendance = (role?: MembershipRole) =>
+  !!role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role);
+
+app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const date = parseAttendanceDate(req.query.date) ?? new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const records = await prisma.attendance.findMany({
+    where: { organizationId: req.organizationId!, date },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
+    orderBy: [{ checkInAt: "asc" }, { createdAt: "asc" }],
+  });
+  const totalEmployees = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE" } });
+  return res.json({ success: true, date: date.toISOString().slice(0, 10), totalEmployees, records });
+}));
+
+app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
+  const parsed = attendanceActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid employee." });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const now = new Date();
+  const date = new Date(now.toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+  if (existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
+  const record = existing
+    ? await prisma.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note } })
+    : await prisma.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
+  return res.status(201).json({ success: true, record });
+}));
+
+app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
+  const parsed = attendanceActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid employee." });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId! }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const date = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+  if (!existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has not been checked in today." });
+  if (existing.checkOutAt) return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
+  const now = new Date();
+  const record = await prisma.attendance.update({ where: { id: existing.id }, data: { checkOutAt: now, ...(parsed.data.note ? { note: parsed.data.note } : {}) } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_OUT", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
+  return res.json({ success: true, record });
+}));
+
 app.get("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const departments = await prisma.department.findMany({
     where: { organizationId: req.organizationId! },
