@@ -703,6 +703,22 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   return res.json({ success: true, role: parsed.data.role });
 }));
 
+
+app.get("/api/audit-logs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view workspace audit logs." });
+  }
+  const rawLimit = Number(req.query.limit ?? 50);
+  const take = Number.isInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 50;
+  const logs = await prisma.auditLog.findMany({
+    where: { organizationId: req.organizationId! },
+    include: { user: { select: { name: true, email: true } } },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
+  return res.json({ success: true, logs });
+}));
+
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const message = err instanceof Error ? err.message : "Unexpected server error.";
   if (message.includes("CORS")) return res.status(403).json({ success: false, message: "Origin is not allowed." });
