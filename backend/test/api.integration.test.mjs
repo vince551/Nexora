@@ -224,6 +224,37 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(hrCannotPromoteToHrManager.response.status, 403, "HR managers cannot grant privileged HR roles.");
 
+  const leaveForReviewRace = await prisma.leaveRequest.create({
+    data: {
+      organizationId: tenantA.organizationId,
+      employeeId: employeeA.data.employee.id,
+      type: "PERSONAL",
+      startDate: new Date("2026-12-10"),
+      endDate: new Date("2026-12-11"),
+      reason: "Concurrent review integration test",
+    },
+  });
+  const competingReviews = await Promise.all([
+    api(`/api/leave-requests/${leaveForReviewRace.id}/review`, {
+      token: tenantA.token,
+      organizationId: tenantA.organizationId,
+      method: "PATCH",
+      body: { status: "APPROVED", reviewNote: "Approved by owner" },
+    }),
+    api(`/api/leave-requests/${leaveForReviewRace.id}/review`, {
+      token: hrManager.token,
+      organizationId: tenantA.organizationId,
+      method: "PATCH",
+      body: { status: "REJECTED", reviewNote: "Rejected by HR" },
+    }),
+  ]);
+  assert.deepEqual(competingReviews.map(result => result.response.status).sort(), [200, 409],
+    "Only one concurrent reviewer may process a pending leave request.");
+  const leaveReviewAuditCount = await prisma.auditLog.count({
+    where: { organizationId: tenantA.organizationId, entityType: "LeaveRequest", entityId: leaveForReviewRace.id, action: { in: ["LEAVE_REQUEST_APPROVED", "LEAVE_REQUEST_REJECTED"] } },
+  });
+  assert.equal(leaveReviewAuditCount, 1, "A concurrent leave review must create exactly one decision audit entry.");
+
   const adminAccount = await register("tenant-admin-target");
   await prisma.membership.create({
     data: { userId: adminAccount.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
