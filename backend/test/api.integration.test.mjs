@@ -244,6 +244,34 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "The database must reject payroll items pairing a tenant's run with another tenant's employee.",
   );
 
+  const validPayrollItem = await prisma.payrollItem.create({
+    data: {
+      payrollRunId: payrollRun.id,
+      employeeId: employeeA.data.employee.id,
+      grossPay: 1000,
+      deductions: 100,
+      netPay: 900,
+    },
+  });
+  await prisma.payrollRun.update({ where: { id: payrollRun.id }, data: { status: "APPROVED", approvedAt: new Date(), approvedById: tenantA.userId } });
+  await assert.rejects(
+    prisma.payrollItem.update({ where: { id: validPayrollItem.id }, data: { notes: "Attempted post-approval edit" } }),
+    error => Boolean(error),
+    "The database must reject edits to approved payroll items.",
+  );
+  await assert.rejects(
+    prisma.payrollItem.delete({ where: { id: validPayrollItem.id } }),
+    error => Boolean(error),
+    "The database must reject deletion of approved payroll items.",
+  );
+  await assert.rejects(
+    prisma.payrollItem.create({
+      data: { payrollRunId: payrollRun.id, employeeId: employeeA.data.employee.id, grossPay: 500, deductions: 0, netPay: 500 },
+    }),
+    error => Boolean(error),
+    "The database must reject new items after payroll approval.",
+  );
+
   const sameTagInOtherTenant = await api("/api/assets", {
     token: tenantB.token,
     organizationId: tenantB.organizationId,
