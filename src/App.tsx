@@ -516,8 +516,7 @@ export default function App() {
   function exportCurrentReport() {
     const escapeCell = (value: unknown) => {
       const text = value === null || value === undefined ? "" : String(value);
-      return /[",
-\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     let filename = "nexora-report";
     let rows: Array<Record<string, unknown>> = [];
