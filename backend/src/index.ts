@@ -1016,6 +1016,37 @@ app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, asy
   return res.status(201).json({ success: true, item });
 }));
 
+app.delete("/api/payroll-runs/:runId/items/:itemId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to remove payroll items." });
+  }
+  const run = await prisma.payrollRun.findFirst({
+    where: { id: req.params.runId, organizationId: req.organizationId! },
+    select: { id: true, status: true },
+  });
+  if (!run) return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
+  const item = await prisma.payrollItem.findFirst({
+    where: { id: req.params.itemId, payrollRunId: run.id },
+    select: { id: true, employeeId: true },
+  });
+  if (!item) return res.status(404).json({ success: false, message: "Payroll item not found in this run." });
+  await prisma.$transaction(async (tx) => {
+    await tx.payrollItem.delete({ where: { id: item.id } });
+    await tx.auditLog.create({
+      data: {
+        organizationId: req.organizationId!,
+        userId: req.userId!,
+        action: "PAYROLL_ITEM_REMOVED",
+        entityType: "PayrollItem",
+        entityId: item.id,
+        metadata: { runId: run.id, employeeId: item.employeeId },
+      },
+    });
+  });
+  return res.json({ success: true });
+}));
+
 app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can approve payroll runs." });
