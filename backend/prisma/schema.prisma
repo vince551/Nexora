@@ -35,6 +35,12 @@ enum OnboardingTaskStatus {
   COMPLETED
 }
 
+enum OffboardingStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+}
+
 model Organization {
   id          String       @id @default(cuid())
   name        String
@@ -61,6 +67,7 @@ model Organization {
   performanceGoals PerformanceGoal[]
   performanceReviews PerformanceReview[]
   onboardingTasks OnboardingTask[]
+  offboardingCases OffboardingCase[]
 }
 
 model User {
@@ -115,6 +122,7 @@ model Employee {
   performanceGoals PerformanceGoal[]
   performanceReviews PerformanceReview[]
   onboardingTasks OnboardingTask[]
+  offboardingCase OffboardingCase?
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
@@ -438,4 +446,38 @@ model OnboardingTask {
 
   @@index([organizationId, status, dueDate])
   @@index([employeeId, status])
+}
+
+
+model OffboardingCase {
+  id             String            @id @default(cuid())
+  organizationId String
+  employeeId     String            @unique
+  lastWorkingDay DateTime          @db.Date
+  reason         String            @default("")
+  notes          String            @default("")
+  status         OffboardingStatus @default(OPEN)
+  createdById    String
+  completedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  tasks          OffboardingTask[]
+
+  @@index([organizationId, status, lastWorkingDay])
+}
+
+model OffboardingTask {
+  id              String               @id @default(cuid())
+  caseId          String
+  title           String
+  description     String               @default("")
+  status          OnboardingTaskStatus @default(PENDING)
+  completedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  offboardingCase OffboardingCase      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, status])
 }
