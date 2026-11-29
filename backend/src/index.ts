@@ -137,6 +137,17 @@ const invitationAcceptSchema = z.object({
 });
 const existingInvitationAcceptSchema = z.object({ token: z.string().trim().min(32).max(200) });
 const employeeRoleSchema = z.object({ role: z.enum(["ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]) });
+const payrollRunSchema = z.object({
+  periodStart: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  periodEnd: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/),
+});
+const payrollItemSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  grossPay: z.number().nonnegative().max(999999999.99),
+  deductions: z.number().nonnegative().max(999999999.99),
+  notes: z.string().trim().max(500).default(""),
+}).refine(data => data.deductions <= data.grossPay, { message: "Deductions cannot exceed gross pay." });
 const compensationSchema = z.object({
   employeeId: z.string().trim().min(1),
   amount: z.number().positive().max(999999999.99),
@@ -938,6 +949,90 @@ app.get("/api/leave-balances", requireAuth, requireOrganization, asyncRoute(asyn
     }),
   }));
   return res.json({ success: true, year, workingDaysExcludeWeekendsAndHolidays: true, balances });
+}));
+
+
+app.get("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view payroll runs." });
+  }
+  const runs = await prisma.payrollRun.findMany({
+    where: { organizationId: req.organizationId! },
+    include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } }, orderBy: { employee: { name: "asc" } } } },
+    orderBy: { periodStart: "desc" },
+  });
+  return res.json({ success: true, runs });
+}));
+
+app.post("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to create payroll runs." });
+  }
+  const parsed = payrollRunSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the payroll period and currency." });
+  const periodStart = parseAttendanceDate(parsed.data.periodStart);
+  const periodEnd = parseAttendanceDate(parsed.data.periodEnd);
+  if (!periodStart || !periodEnd || periodEnd < periodStart) return res.status(400).json({ success: false, message: "The payroll period end must be on or after the start date." });
+  try {
+    const run = await prisma.$transaction(async (tx) => {
+      const created = await tx.payrollRun.create({
+        data: { organizationId: req.organizationId!, periodStart, periodEnd, currency: parsed.data.currency, createdById: req.userId! },
+        include: { items: true },
+      });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_RUN_CREATED", entityType: "PayrollRun", entityId: created.id } });
+      return created;
+    });
+    return res.status(201).json({ success: true, run });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "A payroll run already exists for that exact period." });
+    }
+    throw error;
+  }
+}));
+
+app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to edit payroll items." });
+  }
+  const parsed = payrollItemSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check gross pay and deductions. Deductions cannot exceed gross pay." });
+  const run = await prisma.payrollRun.findFirst({ where: { id: req.params.runId, organizationId: req.organizationId! }, select: { id: true, status: true, currency: true } });
+  if (!run) return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const netPay = Math.round((parsed.data.grossPay - parsed.data.deductions) * 100) / 100;
+  const item = await prisma.$transaction(async (tx) => {
+    const saved = await tx.payrollItem.upsert({
+      where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: employee.id } },
+      create: { payrollRunId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
+      update: { grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_ITEM_SAVED", entityType: "PayrollItem", entityId: saved.id, metadata: { runId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay } } });
+    return saved;
+  });
+  return res.status(201).json({ success: true, item });
+}));
+
+app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only workspace owners and administrators can approve payroll runs." });
+  }
+  const run = await prisma.payrollRun.findFirst({
+    where: { id: req.params.runId, organizationId: req.organizationId! },
+    include: { _count: { select: { items: true } } },
+  });
+  if (!run) return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
+  if (run._count.items === 0) return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
+  const approved = await prisma.$transaction(async (tx) => {
+    const updated = await tx.payrollRun.update({ where: { id: run.id }, data: { status: "APPROVED", approvedById: req.userId!, approvedAt: new Date() }, include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } } } } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_RUN_APPROVED", entityType: "PayrollRun", entityId: updated.id } });
+    return updated;
+  });
+  return res.json({ success: true, run: approved });
 }));
 
 app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
