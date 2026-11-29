@@ -48,6 +48,21 @@ All organization-scoped endpoints require a Bearer access token and `X-Organizat
 - Company asset inventory, assignments and returns
 - Notifications, workspace settings and audit logs
 
+## Integration tests
+
+The CI API job provisions a disposable PostgreSQL 16 service, runs `prisma migrate deploy`, builds the API, and executes `npm test`. The tests create isolated organizations and verify that membership is required for workspace access, tenant records remain isolated, cross-organization employee assignments are rejected, duplicate active asset assignments are blocked, return states are persisted, and employee roles cannot register company assets.
+
+For local execution, configure the test database in the environment, then run:
+
+```sh
+npm run db:generate
+npm run db:migrate
+npm run build
+npm test
+```
+
+Use a dedicated disposable test database. Never point integration tests at the production database.
+
 ## Security and current limitations
 
 - Passwords are hashed with bcrypt.
@@ -56,4 +71,4 @@ All organization-scoped endpoints require a Bearer access token and `X-Organizat
 - Document uploads are size-limited and checked against supported file signatures.
 - Email notification preferences are stored, but an email delivery provider and scheduled weekly digest worker are not configured.
 - Payroll entries are manually entered. Statutory tax calculations, bank payments and payroll disbursements are not implemented.
-- Automated integration tests for tenant isolation and role permissions should be added before a broad production rollout.
+- CI provisions a clean PostgreSQL 16 database, applies every committed migration, builds the API, and runs API integration tests for cross-tenant access, asset assignment boundaries, and role permissions.
