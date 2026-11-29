@@ -426,10 +426,10 @@ export default function App() {
       for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
       const blob = new Blob([bytes], { type: result.mimeType });
       const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
+      const link = window.document.createElement("a");
       link.href = url;
       link.download = result.fileName;
-      document.body.appendChild(link);
+      window.document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
