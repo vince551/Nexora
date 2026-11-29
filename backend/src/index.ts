@@ -1532,13 +1532,12 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
         data: { acceptedAt: new Date() },
       });
       if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
+      const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
       const linked = await tx.employee.updateMany({
         where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
-        data: { userId: "pending-link" },
+        data: { userId: user.id },
       });
       if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
-      const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
-      await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
       await tx.membership.create({ data: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" } });
       await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
       return user;
