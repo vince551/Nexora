@@ -51,7 +51,9 @@ BEGIN
   END IF;
 END $$;
 
--- Replace employee-only references with organization + employee references.
+-- Composite unique keys are required by PostgreSQL for the tenant-aware FKs.
+CREATE UNIQUE INDEX "Employee_organizationId_id_tenant_key" ON "Employee"("organizationId", "id");
+CREATE UNIQUE INDEX "Asset_organizationId_id_tenant_key" ON "Asset"("organizationId", "id");
 
 -- Keep the original Prisma relations and add a second, stricter tenant-aware
 -- foreign key. PostgreSQL permits both constraints on the same scalar fields.
@@ -129,3 +131,35 @@ BEFORE INSERT OR UPDATE OF "payrollRunId", "employeeId"
 ON "PayrollItem"
 FOR EACH ROW
 EXECUTE FUNCTION "nexora_check_payroll_item_tenant"();
+
+CREATE TRIGGER "PayrollItem_tenant_guard"
+BEFORE INSERT OR UPDATE OF "payrollRunId", "employeeId"
+ON "PayrollItem"
+FOR EACH ROW
+EXECUTE FUNCTION "nexora_check_payroll_item_tenant"();
+
+CREATE OR REPLACE FUNCTION "nexora_check_department_head_tenant"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  head_organization_id TEXT;
+BEGIN
+  IF NEW."headEmployeeId" IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT "organizationId" INTO head_organization_id
+  FROM "Employee" WHERE "id" = NEW."headEmployeeId";
+  IF head_organization_id IS NULL OR head_organization_id <> NEW."organizationId" THEN
+    RAISE EXCEPTION 'Department head must belong to the same organization'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "Department_head_tenant_guard"
+BEFORE INSERT OR UPDATE OF "organizationId", "headEmployeeId"
+ON "Department"
+FOR EACH ROW
+EXECUTE FUNCTION "nexora_check_department_head_tenant"();
