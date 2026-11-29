@@ -653,11 +653,23 @@ app.post("/api/assets/:assetId/return", requireAuth, requireOrganization, asyncR
   const assignment = await prisma.assetAssignment.findFirst({ where: { assetId: req.params.assetId, organizationId: req.organizationId!, returnedAt: null }, orderBy: { assignedAt: "desc" } });
   if (!assignment) return res.status(404).json({ success: false, message: "No active assignment was found for this asset." });
   const returned = await prisma.$transaction(async tx => {
-    const record = await tx.assetAssignment.update({ where: { id: assignment.id }, data: { returnedAt: new Date(), returnCondition: parsed.data.returnCondition, notes: parsed.data.notes ? [assignment.notes, parsed.data.notes].filter(Boolean).join("\\n") : assignment.notes } });
-    await tx.asset.updateMany({ where: { id: req.params.assetId, organizationId: req.organizationId!, status: "ASSIGNED" }, data: { status: parsed.data.returnCondition === "DAMAGED" || parsed.data.returnCondition === "MISSING" ? "UNDER_MAINTENANCE" : "AVAILABLE", condition: parsed.data.returnCondition === "MISSING" ? "POOR" : parsed.data.returnCondition } });
-    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_RETURNED", entityType: "AssetAssignment", entityId: record.id, metadata: { assetId: req.params.assetId, returnCondition: parsed.data.returnCondition } } });
+    const changed = await tx.assetAssignment.updateMany({
+      where: { id: assignment.id, organizationId: req.organizationId!, returnedAt: null },
+      data: { returnedAt: new Date(), returnCondition: parsed.data.returnCondition, notes: parsed.data.notes ? [assignment.notes, parsed.data.notes].filter(Boolean).join("\\n") : assignment.notes },
+    });
+    if (changed.count !== 1) return null;
+    const record = await tx.assetAssignment.findUnique({ where: { id: assignment.id } });
+    await tx.asset.updateMany({
+      where: { id: req.params.assetId, organizationId: req.organizationId!, status: "ASSIGNED" },
+      data: {
+        status: parsed.data.returnCondition === "MISSING" ? "LOST" : parsed.data.returnCondition === "DAMAGED" ? "UNDER_MAINTENANCE" : "AVAILABLE",
+        condition: parsed.data.returnCondition === "MISSING" || parsed.data.returnCondition === "DAMAGED" ? "POOR" : parsed.data.returnCondition,
+      },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_RETURNED", entityType: "AssetAssignment", entityId: assignment.id, metadata: { assetId: req.params.assetId, returnCondition: parsed.data.returnCondition } } });
     return record;
   });
+  if (!returned) return res.status(409).json({ success: false, message: "This asset return has already been recorded. Refresh the register." });
   return res.json({ success: true, assignment: returned });
 }));
 
