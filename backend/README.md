@@ -74,7 +74,8 @@ Never apply the production migration until a restorable Neon backup or restore p
 ## Security and current limitations
 
 - Passwords are hashed with bcrypt.
-- Access tokens are short-lived; refresh tokens are rotated and stored as hashes in the database. The refresh cookie is HttpOnly.
+- Access tokens are short-lived; refresh tokens are rotated and stored as hashes in the database. Each login creates a refresh-token family. Reuse of a revoked token revokes active descendants in that family. The refresh cookie is HttpOnly, Secure in production, and scoped to `/api/auth`.
+- Refresh-token replay detection is intentionally fail-closed. Concurrent refresh requests from separate browser tabs can invalidate the same family; the frontend coalesces refreshes within a tab, but cross-tab coordination remains a future UX hardening item.
 - Organization membership and role checks are enforced by the API.
 - Document uploads are size-limited and checked against supported file signatures.
 - Email notification preferences are stored, but an email delivery provider and scheduled weekly digest worker are not configured.
