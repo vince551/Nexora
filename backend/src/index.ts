@@ -394,15 +394,34 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
   const existing = await prisma.employee.findFirst({
     where: { id: req.params.employeeId, organizationId: req.organizationId! },
-    select: { id: true },
+    select: { id: true, userId: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (parsed.data.status === "TERMINATED" && existing.userId) {
+    const linkedMembership = await prisma.membership.findUnique({
+      where: { userId_organizationId: { userId: existing.userId, organizationId: req.organizationId! } },
+      select: { role: true },
+    });
+    if (linkedMembership?.role === "OWNER") {
+      return res.status(409).json({ success: false, message: "The workspace owner cannot be terminated from the employee directory. Transfer workspace ownership first." });
+    }
+  }
   try {
     const employee = await prisma.$transaction(async (tx) => {
+      const offboarding = parsed.data.status === "TERMINATED" && !!existing.userId;
       const updated = await tx.employee.update({
         where: { id: existing.id },
-        data: { ...parsed.data, ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}) },
+        data: {
+          ...parsed.data,
+          ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}),
+          ...(offboarding ? { userId: null } : {}),
+        },
       });
+      if (offboarding) {
+        await tx.membership.deleteMany({
+          where: { userId: existing.userId!, organizationId: req.organizationId! },
+        });
+      }
       if (parsed.data.department) {
         await tx.department.upsert({
           where: { organizationId_name: { organizationId: req.organizationId!, name: updated.department } },
@@ -411,7 +430,14 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
         });
       }
       await tx.auditLog.create({
-        data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_UPDATED", entityType: "Employee", entityId: updated.id, metadata: parsed.data },
+        data: {
+          organizationId: req.organizationId!,
+          userId: req.userId!,
+          action: offboarding ? "EMPLOYEE_OFFBOARDED" : "EMPLOYEE_UPDATED",
+          entityType: "Employee",
+          entityId: updated.id,
+          metadata: { ...parsed.data, ...(offboarding ? { workspaceAccessRevoked: true } : {}) },
+        },
       });
       return updated;
     });
