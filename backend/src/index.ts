@@ -450,7 +450,7 @@ app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (
 }));
 
 app.get("/api/documents", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (req.role !== "EMPLOYEE" && !canManageAccounts(req.role)) {
+  if (req.role !== "EMPLOYEE" && !canManageEmployeeDocuments(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to access employee documents." });
   }
   const documents = await prisma.employeeDocument.findMany({
@@ -492,7 +492,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
     (mimeType === "text/plain" && !content.includes(0));
   if (!signatureValid) return res.status(400).json({ success: false, message: "The file contents do not match the selected file type." });
-  const safeFileName = fileName.replace(/[\\/\\\\\\u0000-\\u001f\\u007f]/g, "_").slice(0, 180);
+  const safeFileName = fileName.replace(/[\\/\\\\]/g, "_").replace(/[\\u0000-\\u001f\\u007f]/g, "_").slice(0, 180);
   const document = await prisma.$transaction(async (tx) => {
     const created = await tx.employeeDocument.create({
       data: {
@@ -669,6 +669,9 @@ function currentDateInTimezone(timezone: string) {
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
   return parseAttendanceDate(`${values.year}-${values.month}-${values.day}`)!;
 }
+const canManageEmployeeDocuments = (role?: MembershipRole) =>
+  !!role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(role);
+
 const canManageAttendance = (role?: MembershipRole) =>
   !!role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role);
 
