@@ -64,6 +64,9 @@ export default function App() {
   const [departmentDescription, setDepartmentDescription] = useState("");
   const [departmentHeadId, setDepartmentHeadId] = useState("");
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [myAttendanceHistory, setMyAttendanceHistory] = useState<Array<{ id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string }>>([]);
+  const [attendanceHistoryMonth, setAttendanceHistoryMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [attendanceHistoryLoading, setAttendanceHistoryLoading] = useState(false);
   const [attendanceDate, setAttendanceDate] = useState("");
   const [attendanceToday, setAttendanceToday] = useState("");
   const [attendanceLoading, setAttendanceLoading] = useState(false);
@@ -342,6 +345,22 @@ export default function App() {
     } finally { setAttendanceLoading(false); }
   }
 
+  async function loadMyAttendanceHistory() {
+    if (!activeOrganization?.id || activeOrganization.role !== "EMPLOYEE") { setMyAttendanceHistory([]); return; }
+    const [year, month] = attendanceHistoryMonth.split("-").map(Number);
+    if (!year || !month || month < 1 || month > 12) return;
+    const from = `${attendanceHistoryMonth}-01`;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const to = `${attendanceHistoryMonth}-${String(lastDay).padStart(2, "0")}`;
+    setAttendanceHistoryLoading(true);
+    try {
+      const result = await apiRequest<{ records: Array<{ id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string }> }>(`/api/my-attendance-history?from=${from}&to=${to}`, {}, activeOrganization.id);
+      setMyAttendanceHistory(result.records);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load your attendance history.");
+    } finally { setAttendanceHistoryLoading(false); }
+  }
+
   async function recordAttendance(action: "check-in" | "check-out", employeeId: string) {
     if (!activeOrganization?.id) return;
     setAttendanceSaving(true);
@@ -358,6 +377,7 @@ export default function App() {
   useEffect(() => {
     if (!activeOrganization?.id) return;
     if (active === "Attendance" || active === "Overview") void loadAttendance();
+    if (activeOrganization?.role === "EMPLOYEE" && (active === "Attendance" || active === "Overview")) void loadMyAttendanceHistory();
     if (active === "Leave management" || active === "Overview") void loadLeaveRequests();
     if (active === "Leave management") void loadLeaveAdminData();
     if (active === "Departments") void loadDepartments();
@@ -368,6 +388,7 @@ export default function App() {
   }, [active, activeOrganization?.id, attendanceDate]);
 
   useEffect(() => { if (active === "Leave management" && activeOrganization?.id) void loadLeaveAdminData(); }, [leaveYear]);
+  useEffect(() => { if (activeOrganization?.role === "EMPLOYEE" && (active === "Attendance" || active === "Overview")) void loadMyAttendanceHistory(); }, [attendanceHistoryMonth]);
 
   async function loadNotifications() {
     if (!activeOrganization?.id) { setNotifications([]); setNotificationUnreadCount(0); return; }
@@ -804,7 +825,7 @@ export default function App() {
         <div className="view-intro"><div><h2>{activeOrganization?.role === "EMPLOYEE" ? "My attendance" : "Attendance management"}</h2><p>{activeOrganization?.role === "EMPLOYEE" ? "View your daily attendance and record your own work hours." : "Record employee check-ins and check-outs and review daily attendance."}</p></div>{activeOrganization?.role !== "EMPLOYEE" && <label className="attendance-date">Attendance date<input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)}/></label>}</div>
         <div className="view-summary attendance-summary">{activeOrganization?.role === "EMPLOYEE" ? <><div><span>Today</span><strong>{attendanceRecords.length ? "Recorded" : "Not started"}</strong></div><div><span>Check in</span><strong>{formatTime(attendanceRecords[0]?.checkInAt ?? null)}</strong></div><div><span>Check out</span><strong>{formatTime(attendanceRecords[0]?.checkOutAt ?? null)}</strong></div></> : <><div><span>Active employees</span><strong>{activeEmployees.length}</strong></div><div><span>Checked in</span><strong>{checkedIn.length}</strong></div><div><span>Checked out</span><strong>{checkedOut.length}</strong></div><div><span>Currently working</span><strong>{pending.length}</strong></div></>}</div>
         {(canRecord || activeOrganization?.role === "EMPLOYEE") && attendanceDate === attendanceToday && <div className="panel simple-panel attendance-entry"><div><h2>{activeOrganization?.role === "EMPLOYEE" ? "Today’s time clock" : "Record attendance"}</h2><p>{activeOrganization?.role === "EMPLOYEE" ? "Record your own check-in and check-out for today." : "Select an employee to record their attendance for today."}</p></div>{canRecord && <label>Employee<select value={attendanceEmployeeId} onChange={event => setAttendanceEmployeeId(event.target.value)}><option value="">Select an employee</option>{activeEmployees.map(person => <option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>}<label>Note (optional)<input value={attendanceNote} onChange={event => setAttendanceNote(event.target.value)} placeholder="e.g. Site visit, approved late arrival"/></label><button className="btn primary" disabled={(canRecord && !attendanceEmployeeId) || attendanceSaving || !!currentAttendance?.checkOutAt || !customPeople[0]?.id} onClick={() => void recordAttendance(currentAttendance?.checkInAt ? "check-out" : "check-in", canRecord ? attendanceEmployeeId : customPeople[0]?.id ?? "")}>{attendanceSaving ? "Saving…" : currentAttendance?.checkOutAt ? "Already checked out" : currentAttendance?.checkInAt ? "Check out" : "Check in"}</button></div>}
-        <div className="panel simple-panel"><div className="panel-title"><div><h2>Daily attendance register</h2><p>Records for {attendanceDate}. All times are displayed in your browser's local timezone.</p></div><button className="btn secondary" onClick={() => void loadAttendance()} disabled={attendanceLoading}>Refresh</button></div>
+        {activeOrganization?.role === "EMPLOYEE" && <div className="panel simple-panel"><div className="panel-title"><div><h2>My attendance history</h2><p>Your attendance records for the selected month. Only your own records are shown.</p></div><label className="attendance-date">Month<input type="month" value={attendanceHistoryMonth} onChange={event=>setAttendanceHistoryMonth(event.target.value)}/></label></div><div className="view-summary attendance-summary"><div><span>Days recorded</span><strong>{myAttendanceHistory.length}</strong></div><div><span>Completed days</span><strong>{myAttendanceHistory.filter(record=>record.checkInAt&&record.checkOutAt).length}</strong></div><div><span>Still open</span><strong>{myAttendanceHistory.filter(record=>record.checkInAt&&!record.checkOutAt).length}</strong></div></div>{attendanceHistoryLoading?<div className="empty">Loading your attendance history…</div>:<div className="table-scroll"><table><thead><tr><th>DATE</th><th>CHECK IN</th><th>CHECK OUT</th><th>STATUS</th><th>NOTE</th></tr></thead><tbody>{myAttendanceHistory.map(record=><tr key={record.id}><td>{new Date(record.date).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})}</td><td>{formatTime(record.checkInAt)}</td><td>{formatTime(record.checkOutAt)}</td><td><span className={"status "+(record.checkOutAt?"active":"on-leave")}><i/>{record.checkOutAt?"Completed":record.checkInAt?"In progress":"No check-in"}</span></td><td>{record.note||"—"}</td></tr>)}</tbody></table>{myAttendanceHistory.length===0&&<div className="empty">No attendance records were found for this month.</div>}</div>}</div>}<div className="panel simple-panel"><div className="panel-title"><div><h2>Daily attendance register</h2><p>Records for {attendanceDate}. All times are displayed in your browser's local timezone.</p></div><button className="btn secondary" onClick={() => void loadAttendance()} disabled={attendanceLoading}>Refresh</button></div>
           {attendanceLoading ? <div className="empty">Loading attendance records…</div> : <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>CHECK IN</th><th>CHECK OUT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{attendanceRecords.map(record => <tr key={record.id}><td><div className="person"><span className="avatar avatar-blue">{record.employee.name.split(/\\s+/).slice(0,2).map(part=>part[0]??"").join("").toUpperCase()}</span><span><strong>{record.employee.name}</strong><small>{record.employee.jobTitle}</small></span></div></td><td>{record.employee.department}</td><td>{formatTime(record.checkInAt)}</td><td>{formatTime(record.checkOutAt)}</td><td><span className={"status " + (record.checkOutAt ? "active" : "on-leave")}><i/>{record.checkOutAt ? "Completed" : "Working"}</span></td><td>{canRecord && attendanceDate === attendanceToday && !record.checkOutAt ? <button className="btn secondary" disabled={attendanceSaving} onClick={() => void recordAttendance("check-out", record.employee.id)}>Check out</button> : "—"}</td></tr>)}</tbody></table>{attendanceRecords.length === 0 && <div className="empty">No attendance has been recorded for this date.</div>}</div>}
         </div>
         {attendanceDate === attendanceToday && notRecorded.length > 0 && <div className="panel simple-panel"><h2>Not yet checked in</h2><p>{notRecorded.length} active employee{notRecorded.length === 1 ? "" : "s"} without an attendance record today.</p><div className="attendance-pending">{notRecorded.map(person=><span key={person.id}>{person.name}</span>)}</div></div>}
