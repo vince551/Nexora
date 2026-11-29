@@ -10,7 +10,17 @@
   "background_color": "#f5f9fd",
   "theme_color": "#2563eb",
   "icons": [
-    { "src": "/nexora-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/nexora-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    {
+      "src": "https://raw.githubusercontent.com/vince551/Nexora/main/logo.jpg",
+      "sizes": "1024x1024",
+      "type": "image/webp",
+      "purpose": "any"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/vince551/Nexora/main/logo.jpg",
+      "sizes": "1024x1024",
+      "type": "image/webp",
+      "purpose": "maskable"
+    }
   ]
 }
