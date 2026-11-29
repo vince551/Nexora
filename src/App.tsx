@@ -8,7 +8,8 @@ type Person = { id?: string; name: string; email?: string; role: string; departm
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
-type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };\ntype PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
+type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
 type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
@@ -29,7 +30,11 @@ export default function App() {
   const { user, organizations, activeOrganization, logout, selectOrganization, updateProfile, updateOrganizationName, changePassword } = useAuth();
   const canManageDepartments = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
   const canManageAccounts = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);\n  const [notificationOpen, setNotificationOpen] = useState(false);\n  const [notifications, setNotifications] = useState<NotificationItem[]>([]);\n  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);\n  const [notificationLoading, setNotificationLoading] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [notificationOpen, setNotificationOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
+  const [notificationLoading, setNotificationLoading] = useState(false);
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState("ALL");
@@ -161,6 +166,9 @@ export default function App() {
     window.addEventListener("keydown", handleKeys);
     return () => window.removeEventListener("keydown", handleKeys);
   }, []);
+  useEffect(() => {
+    void loadNotifications();
+  }, [activeOrganization?.id]);
   useEffect(() => {
     setAttendanceDate("");
     setAttendanceToday("");
