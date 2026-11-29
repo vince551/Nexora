@@ -6,17 +6,29 @@ export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
+async function performRefresh(): Promise<string | null> {
+  const response = await fetch(`${API_URL}/api/auth/refresh`, {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+  });
+  if (!response.ok) { accessToken = null; return null; }
+  const data = await response.json() as { accessToken?: string };
+  accessToken = data.accessToken ?? null;
+  return accessToken;
+}
+
 export function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
-  refreshPromise = (async () => {
-    const response = await fetch(`${API_URL}/api/auth/refresh`, {
-      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-    });
-    if (!response.ok) { accessToken = null; return null; }
-    const data = await response.json() as { accessToken?: string };
-    accessToken = data.accessToken ?? null;
-    return accessToken;
-  })().finally(() => { refreshPromise = null; });
+  const refresh = async () => {
+    // Web Locks serializes refresh-token rotation across tabs sharing this origin.
+    // The browser applies the rotated HttpOnly cookie before releasing the lock.
+    const lockManager = typeof navigator !== "undefined"
+      ? (navigator as Navigator & { locks?: { request<T>(name: string, callback: () => Promise<T>): Promise<T> } }).locks
+      : undefined;
+    return lockManager
+      ? lockManager.request("nexora-refresh-token-rotation", performRefresh)
+      : performRefresh();
+  };
+  refreshPromise = refresh().finally(() => { refreshPromise = null; });
   return refreshPromise;
 }
 
