@@ -299,10 +299,17 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please enter a valid name and email address." });
   const email = parsed.data.email.toLowerCase();
   try {
-    const updated = await prisma.user.update({
-      where: { id: req.userId! },
-      data: { name: parsed.data.name, email },
-      select: { id: true, name: true, email: true },
+    const updated = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: req.userId! },
+        data: { name: parsed.data.name, email },
+        select: { id: true, name: true, email: true },
+      });
+      await tx.employee.updateMany({
+        where: { userId: req.userId! },
+        data: { name: parsed.data.name, email },
+      });
+      return user;
     });
     return res.json({ success: true, user: updated });
   } catch (error) {
