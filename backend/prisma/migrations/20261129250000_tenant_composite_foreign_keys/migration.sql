@@ -51,84 +51,81 @@ BEGIN
   END IF;
 END $$;
 
--- PayrollItem previously had no tenant key of its own. Derive it from its
--- parent payroll run, then enforce that both the run and employee share it.
-ALTER TABLE "PayrollItem" ADD COLUMN "organizationId" TEXT;
-UPDATE "PayrollItem" i
-SET "organizationId" = r."organizationId"
-FROM "PayrollRun" r
-WHERE r."id" = i."payrollRunId";
-ALTER TABLE "PayrollItem" ALTER COLUMN "organizationId" SET NOT NULL;
-
--- Composite candidate keys used by tenant-scoped foreign keys.
-CREATE UNIQUE INDEX "Employee_organizationId_id_key" ON "Employee"("organizationId", "id");
-CREATE UNIQUE INDEX "Asset_organizationId_id_key" ON "Asset"("organizationId", "id");
-CREATE UNIQUE INDEX "PayrollRun_organizationId_id_key" ON "PayrollRun"("organizationId", "id");
-
 -- Replace employee-only references with organization + employee references.
-ALTER TABLE "EmployeeInvitation" DROP CONSTRAINT "EmployeeInvitation_employeeId_fkey";
-ALTER TABLE "Attendance" DROP CONSTRAINT "Attendance_employeeId_fkey";
-ALTER TABLE "LeaveRequest" DROP CONSTRAINT "LeaveRequest_employeeId_fkey";
-ALTER TABLE "Compensation" DROP CONSTRAINT "Compensation_employeeId_fkey";
-ALTER TABLE "EmployeeDocument" DROP CONSTRAINT "EmployeeDocument_employeeId_fkey";
-ALTER TABLE "PerformanceGoal" DROP CONSTRAINT "PerformanceGoal_employeeId_fkey";
-ALTER TABLE "PerformanceReview" DROP CONSTRAINT "PerformanceReview_employeeId_fkey";
-ALTER TABLE "OnboardingTask" DROP CONSTRAINT "OnboardingTask_employeeId_fkey";
-ALTER TABLE "OffboardingCase" DROP CONSTRAINT "OffboardingCase_employeeId_fkey";
-ALTER TABLE "AssetAssignment" DROP CONSTRAINT "AssetAssignment_employeeId_fkey";
-ALTER TABLE "AssetAssignment" DROP CONSTRAINT "AssetAssignment_assetId_fkey";
-ALTER TABLE "PayrollItem" DROP CONSTRAINT "PayrollItem_payrollRunId_fkey";
-ALTER TABLE "PayrollItem" DROP CONSTRAINT "PayrollItem_employeeId_fkey";
 
+-- Keep the original Prisma relations and add a second, stricter tenant-aware
+-- foreign key. PostgreSQL permits both constraints on the same scalar fields.
 ALTER TABLE "EmployeeInvitation"
-  ADD CONSTRAINT "EmployeeInvitation_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "EmployeeInvitation_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "Attendance"
-  ADD CONSTRAINT "Attendance_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "Attendance_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "LeaveRequest"
-  ADD CONSTRAINT "LeaveRequest_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "LeaveRequest_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "Compensation"
-  ADD CONSTRAINT "Compensation_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "Compensation_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "EmployeeDocument"
-  ADD CONSTRAINT "EmployeeDocument_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "EmployeeDocument_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "PerformanceGoal"
-  ADD CONSTRAINT "PerformanceGoal_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "PerformanceGoal_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "PerformanceReview"
-  ADD CONSTRAINT "PerformanceReview_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "PerformanceReview_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "OnboardingTask"
-  ADD CONSTRAINT "OnboardingTask_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "OnboardingTask_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "OffboardingCase"
-  ADD CONSTRAINT "OffboardingCase_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "OffboardingCase_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "AssetAssignment"
-  ADD CONSTRAINT "AssetAssignment_organizationId_employeeId_fkey"
+  ADD CONSTRAINT "AssetAssignment_organizationId_employeeId_tenant_fkey"
   FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "AssetAssignment"
-  ADD CONSTRAINT "AssetAssignment_organizationId_assetId_fkey"
+  ADD CONSTRAINT "AssetAssignment_organizationId_assetId_tenant_fkey"
   FOREIGN KEY ("organizationId", "assetId") REFERENCES "Asset"("organizationId", "id")
   ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "PayrollItem"
-  ADD CONSTRAINT "PayrollItem_organizationId_payrollRunId_fkey"
-  FOREIGN KEY ("organizationId", "payrollRunId") REFERENCES "PayrollRun"("organizationId", "id")
-  ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "PayrollItem"
-  ADD CONSTRAINT "PayrollItem_organizationId_employeeId_fkey"
-  FOREIGN KEY ("organizationId", "employeeId") REFERENCES "Employee"("organizationId", "id")
-  ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- PayrollItem has no organizationId column. A database trigger enforces that
+-- its employee and payroll run belong to the same organization on every write.
+CREATE OR REPLACE FUNCTION "nexora_check_payroll_item_tenant"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  run_organization_id TEXT;
+  employee_organization_id TEXT;
+BEGIN
+  SELECT "organizationId" INTO run_organization_id
+  FROM "PayrollRun" WHERE "id" = NEW."payrollRunId";
+  SELECT "organizationId" INTO employee_organization_id
+  FROM "Employee" WHERE "id" = NEW."employeeId";
+
+  IF run_organization_id IS NULL OR employee_organization_id IS NULL
+     OR run_organization_id <> employee_organization_id THEN
+    RAISE EXCEPTION 'Payroll item employee and payroll run must belong to the same organization'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "PayrollItem_tenant_guard"
+BEFORE INSERT OR UPDATE OF "payrollRunId", "employeeId"
+ON "PayrollItem"
+FOR EACH ROW
+EXECUTE FUNCTION "nexora_check_payroll_item_tenant"();
