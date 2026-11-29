@@ -206,3 +206,18 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .attendance-pending span{background:#f0f5fb;border:1px solid #e2eaf3;border-radius:20px;padding:7px 11px;font-size:10px;color:#53617a}
 @media(max-width:850px){.attendance-entry{grid-template-columns:1fr 1fr}.attendance-entry>div{grid-column:1/-1}}
 @media(max-width:620px){.attendance-entry{grid-template-columns:1fr}.attendance-entry>div{grid-column:auto}.attendance-date{width:100%}.attendance-date input{width:100%}}
+
+
+/* Leave request management */
+.leave-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.leave-form>div:first-child{grid-column:1/-1}
+.leave-form label,.review-note{display:grid;gap:6px;font-size:10px;font-weight:700;color:#65718a}
+.leave-form input,.leave-form select,.leave-form textarea,.review-note textarea{width:100%;min-width:0;border:1px solid #e2e8f0;border-radius:8px;padding:10px;background:#fff;color:#29334c;font:inherit}
+.leave-form input,.leave-form select{height:39px;padding:0 10px}
+.leave-form textarea,.review-note textarea{min-height:72px;resize:vertical}
+.leave-form .leave-reason{grid-column:1/-1}
+.leave-form>.btn{justify-self:start}
+.status.pending{background:#fff7e8;color:#a66a12}
+.status.approved{background:#eaf7f0;color:#118152}
+.status.rejected{background:#fff0f0;color:#bd4545}
+@media(max-width:620px){.leave-form{grid-template-columns:1fr}.leave-form>div:first-child,.leave-form .leave-reason{grid-column:auto}.leave-form>.btn{width:100%}}
