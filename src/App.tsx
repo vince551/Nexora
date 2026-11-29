@@ -329,6 +329,7 @@ export default function App() {
     }
     if (active === "Leave management") {
       const canReviewLeave = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(activeOrganization?.role ?? "");
+      if (!canReviewLeave) return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Leave request access is managed by your workspace HR team.</p></div></div><div className="panel simple-panel"><h2>Employee self-service is not enabled yet</h2><p>Employee accounts are not yet linked to employee records. Once that connection is implemented, employees will be able to submit and track their own leave requests here.</p></div></section>;
       const pendingLeave = leaveRequests.filter(request => request.status === "PENDING");
       const approvedLeave = leaveRequests.filter(request => request.status === "APPROVED");
       const leaveTypeLabel = (type: string) => ({ ANNUAL: "Annual", SICK: "Sick", PERSONAL: "Personal", MATERNITY: "Maternity", PATERNITY: "Paternity", UNPAID: "Unpaid", OTHER: "Other" }[type] ?? type);
