@@ -137,6 +137,14 @@ const invitationAcceptSchema = z.object({
 });
 const existingInvitationAcceptSchema = z.object({ token: z.string().trim().min(32).max(200) });
 const employeeRoleSchema = z.object({ role: z.enum(["ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]) });
+const compensationSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  amount: z.number().positive().max(999999999.99),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/),
+  frequency: z.enum(["MONTHLY", "BIWEEKLY", "WEEKLY", "HOURLY"]),
+  effectiveFrom: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  notes: z.string().trim().max(500).default(""),
+});
 const workspaceSettingsSchema = z.object({
   name: z.string().trim().min(2).max(120),
   timezone: z.string().trim().min(1).max(80),
@@ -801,6 +809,55 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   return res.json({ success: true, role: parsed.data.role });
 }));
 
+
+
+app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view compensation records." });
+  }
+  const records = await prisma.compensation.findMany({
+    where: { organizationId: req.organizationId!, effectiveTo: null },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
+    orderBy: [{ employee: { name: "asc" } }],
+  });
+  return res.json({ success: true, records });
+}));
+
+app.post("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to manage compensation." });
+  }
+  const parsed = compensationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the employee, amount, currency, pay frequency, and effective date." });
+  const effectiveFrom = parseAttendanceDate(parsed.data.effectiveFrom);
+  if (!effectiveFrom) return res.status(400).json({ success: false, message: "Enter a valid effective date." });
+  const employee = await prisma.employee.findFirst({
+    where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const current = await prisma.compensation.findFirst({
+    where: { organizationId: req.organizationId!, employeeId: employee.id, effectiveTo: null },
+    orderBy: { effectiveFrom: "desc" },
+    select: { id: true, effectiveFrom: true },
+  });
+  if (current && effectiveFrom <= current.effectiveFrom) {
+    return res.status(409).json({ success: false, message: "The new compensation date must be later than the current record's effective date." });
+  }
+  const record = await prisma.$transaction(async (tx) => {
+    if (current) {
+      const previousDay = new Date(effectiveFrom.getTime() - 86400000);
+      await tx.compensation.update({ where: { id: current.id }, data: { effectiveTo: previousDay } });
+    }
+    const created = await tx.compensation.create({
+      data: { organizationId: req.organizationId!, employeeId: employee.id, amount: parsed.data.amount, currency: parsed.data.currency, frequency: parsed.data.frequency, effectiveFrom, notes: parsed.data.notes, createdById: req.userId! },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "COMPENSATION_UPDATED", entityType: "Compensation", entityId: created.id, metadata: { employeeId: employee.id, amount: parsed.data.amount, currency: parsed.data.currency, frequency: parsed.data.frequency } } });
+    return created;
+  });
+  return res.status(201).json({ success: true, record });
+}));
 
 app.get("/api/audit-logs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
