@@ -15,7 +15,7 @@ const navigation = [
 ];
 
 export default function App() {
-  const { user, organizations, activeOrganization, logout, selectOrganization } = useAuth();
+  const { user, organizations, activeOrganization, logout, selectOrganization, updateProfile } = useAuth();
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
@@ -23,6 +23,10 @@ export default function App() {
   const searchInput = useRef<HTMLInputElement>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -81,6 +85,18 @@ export default function App() {
     return () => { cancelled = true; };
   }, [activeOrganization?.id]);
 
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProfileSaving(true);
+    try {
+      await updateProfile(profileName.trim(), profileEmail.trim());
+      setShowProfile(false);
+      setNotice("Your profile has been updated.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Your profile could not be updated.");
+    } finally { setProfileSaving(false); }
+  }
+
   async function addPerson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!activeOrganization?.id) { setNotice("Your account is not connected to an organization workspace."); return; }
@@ -117,7 +133,7 @@ export default function App() {
       <p className="nav-caption preferences">PREFERENCES</p>
       <button className={`nav-item ${active==="Settings"?"active":""}`} onClick={()=>setActive("Settings")}><Settings2 size={18}/><span>Settings</span></button>
       <button className="nav-item" onClick={()=>setNotice("Help and support: support@nexora.app")}><CircleHelp size={18}/><span>Help & support</span></button>
-      <div className="sidebar-bottom"><div className="upgrade"><span className="upgrade-icon"><Sparkles size={16}/></span><strong>Make work flow.</strong><p>Bring your whole team together in one workspace.</p><button onClick={()=>setNotice("Workspace settings are available in the full Nexora release.")}>Explore workspace <ArrowUpRight size={14}/></button></div><div className="account"><span className="avatar avatar-peach">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span><span className="account-name"><strong>{user?.name ?? "Account"}</strong><small>{user?.email ?? ""}</small></span><button className="signout-btn" title="Sign out" aria-label="Sign out" onClick={()=>void logout()}><LogOut size={15}/><span>Sign out</span></button></div></div>
+      <div className="sidebar-bottom"><div className="upgrade"><span className="upgrade-icon"><Sparkles size={16}/></span><strong>Make work flow.</strong><p>Bring your whole team together in one workspace.</p><button onClick={()=>setNotice("Workspace settings are available in the full Nexora release.")}>Explore workspace <ArrowUpRight size={14}/></button></div><div className="account"><span className="avatar avatar-peach">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span><span className="account-name"><strong>{user?.name ?? "Account"}</strong><small>{user?.email ?? ""}</small></span><button className="profile-edit-btn" onClick={()=>{setProfileName(user?.name ?? "");setProfileEmail(user?.email ?? "");setShowProfile(true)}}>Edit profile</button><button className="signout-btn title="Sign out" aria-label="Sign out" onClick={()=>void logout()}><LogOut size={15}/><span>Sign out</span></button></div></div>
     </aside>
     {mobileMenu&&<button className="scrim" aria-label="Close menu" onClick={()=>setMobileMenu(false)}/>}
     <main className="main-area">
@@ -141,6 +157,7 @@ export default function App() {
         <footer className="footer"><span>© 2026 Nexora Workforce</span><span><i/> Organization workspace</span><a href="mailto:support@nexora.app">Need a hand?</a></footer>
       </div>
     </main>
+    {showProfile&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProfile(false)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" aria-describedby="profile-description"><button className="modal-close icon-btn" onClick={()=>setShowProfile(false)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">YOUR ACCOUNT</span><h2 id="profile-title">Edit your profile</h2><p id="profile-description">Update the name and email address associated with your Nexora account.</p><form onSubmit={saveProfile}><label>Full name<input required minLength={2} maxLength={100} value={profileName} onChange={e=>setProfileName(e.target.value)} placeholder="Your full name"/></label><label>Email address<input required type="email" maxLength={254} value={profileEmail} onChange={e=>setProfileEmail(e.target.value)} placeholder="you@company.com"/></label><button className="btn primary submit" type="submit" disabled={profileSaving}>{profileSaving?"Saving…":"Save profile"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Changes are saved to your Nexora account.</small></section></div>}
     {showAdd&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowAdd(false)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title" aria-describedby="add-description"><button className="modal-close icon-btn" onClick={()=>setShowAdd(false)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">YOUR PEOPLE, IN ONE PLACE</span><h2 id="add-title">Add a team member</h2><p id="add-description">This employee will be saved to your organization’s secure workspace.</p><form onSubmit={addPerson}><label>Full name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Maya Chen"/></label><label>Work email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="maya@company.com"/></label><label>Job title<input required value={role} onChange={e=>setRole(e.target.value)} placeholder="e.g. Product Designer"/></label><label>Department<select value={team} onChange={e=>setTeam(e.target.value)}>{["Engineering","Operations","Sales","Design","People"].map(t=><option key={t}>{t}</option>)}</select></label><button className="btn primary submit" type="submit">Add employee <Plus size={16}/></button></form><small className="demo-note"><ShieldCheck size={13}/> Saved securely to your organization.</small></section></div>}
   </div>;
 }
