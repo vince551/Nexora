@@ -737,6 +737,50 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   return res.json({ success: true, record });
 }));
 
+app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can correct attendance records." });
+  const parsed = z.object({
+    checkInAt: z.string().datetime().nullable(),
+    checkOutAt: z.string().datetime().nullable(),
+    note: z.string().trim().max(500).default(""),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter valid check-in and check-out times and a note of at most 500 characters." });
+  const { checkInAt, checkOutAt, note } = parsed.data;
+  if (checkOutAt && !checkInAt) return res.status(400).json({ success: false, message: "A check-out time requires a check-in time." });
+  if (checkInAt && checkOutAt && new Date(checkOutAt) < new Date(checkInAt)) {
+    return res.status(400).json({ success: false, message: "Check-out time cannot be earlier than check-in time." });
+  }
+  const existing = await prisma.attendance.findFirst({
+    where: { id: req.params.attendanceId, organizationId: req.organizationId! },
+    include: { employee: { select: { id: true, name: true } } },
+  });
+  if (!existing) return res.status(404).json({ success: false, message: "Attendance record not found in this workspace." });
+  const updated = await prisma.$transaction(async (tx) => {
+    const record = await tx.attendance.update({
+      where: { id: existing.id },
+      data: { checkInAt: checkInAt ? new Date(checkInAt) : null, checkOutAt: checkOutAt ? new Date(checkOutAt) : null, note },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: req.organizationId!,
+        userId: req.userId!,
+        action: "ATTENDANCE_CORRECTED",
+        entityType: "Attendance",
+        entityId: record.id,
+        metadata: {
+          employeeId: existing.employee.id,
+          employeeName: existing.employee.name,
+          date: existing.date.toISOString().slice(0, 10),
+          before: { checkInAt: existing.checkInAt?.toISOString() ?? null, checkOutAt: existing.checkOutAt?.toISOString() ?? null, note: existing.note },
+          after: { checkInAt: record.checkInAt?.toISOString() ?? null, checkOutAt: record.checkOutAt?.toISOString() ?? null, note: record.note },
+        },
+      },
+    });
+    return record;
+  });
+  return res.json({ success: true, record: updated });
+}));
+
 app.get("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (req.role === "EMPLOYEE") return res.status(403).json({ success: false, message: "Department directory access is not available to employee accounts." });
   const departments = await prisma.department.findMany({
