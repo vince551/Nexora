@@ -7,7 +7,8 @@ import { useAuth } from "./lib/auth";
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
-type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null }; type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
+type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
+type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } }; type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
@@ -64,6 +65,18 @@ export default function App() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [compensationRecords, setCompensationRecords] = useState<CompensationRecord[]>([]);
+  const [compensationLoading, setCompensationLoading] = useState(false);
+  const [compensationSaving, setCompensationSaving] = useState(false);
+  const [compensationEmployeeId, setCompensationEmployeeId] = useState("");
+  const [compensationAmount, setCompensationAmount] = useState("");
+  const [compensationCurrency, setCompensationCurrency] = useState("KES");
+  const [compensationFrequency, setCompensationFrequency] = useState<CompensationRecord["frequency"]>("MONTHLY");
+  const [compensationEffectiveFrom, setCompensationEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [compensationNotes, setCompensationNotes] = useState("");
+  const [compensationHistory, setCompensationHistory] = useState<CompensationRecord[]>([]);
+  const [compensationHistoryEmployee, setCompensationHistoryEmployee] = useState<CompensationRecord["employee"] | null>(null);
+  const [compensationHistoryLoading, setCompensationHistoryLoading] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leaveLoading, setLeaveLoading] = useState(false);
@@ -246,6 +259,7 @@ export default function App() {
     if (active === "Departments") void loadDepartments();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
+    if (active === "Payroll") void loadCompensation();
   }, [active, activeOrganization?.id, attendanceDate]);
 
   async function loadWorkspaceSettings() {
@@ -290,6 +304,56 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load audit history.");
     } finally { setAuditLoading(false); }
+  }
+
+  async function loadCompensation() {
+    if (!activeOrganization?.id || !canManageAccounts) { setCompensationRecords([]); return; }
+    setCompensationLoading(true);
+    try {
+      const result = await apiRequest<{ records: CompensationRecord[] }>("/api/compensation", {}, activeOrganization.id);
+      setCompensationRecords(result.records);
+      setCompensationCurrency(settingsCurrency || "KES");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load compensation records.");
+    } finally { setCompensationLoading(false); }
+  }
+
+  async function saveCompensation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setCompensationSaving(true);
+    try {
+      await apiRequest("/api/compensation", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId: compensationEmployeeId,
+          amount: Number(compensationAmount),
+          currency: compensationCurrency.trim().toUpperCase(),
+          frequency: compensationFrequency,
+          effectiveFrom: compensationEffectiveFrom,
+          notes: compensationNotes.trim(),
+        }),
+      }, activeOrganization.id);
+      setCompensationAmount("");
+      setCompensationNotes("");
+      setCompensationEmployeeId("");
+      setNotice("Compensation record saved. The previous record, if any, has been retained in history.");
+      await loadCompensation();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Compensation could not be saved.");
+    } finally { setCompensationSaving(false); }
+  }
+
+  async function loadCompensationHistory(employee: CompensationRecord["employee"]) {
+    if (!activeOrganization?.id) return;
+    setCompensationHistoryEmployee(employee);
+    setCompensationHistoryLoading(true);
+    try {
+      const result = await apiRequest<{ history: CompensationRecord[] }>(`/api/compensation/${employee.id}/history`, {}, activeOrganization.id);
+      setCompensationHistory(result.history);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load compensation history.");
+    } finally { setCompensationHistoryLoading(false); }
   }
 
   async function loadDepartments() {
@@ -511,7 +575,31 @@ export default function App() {
       <div className="view-summary"><div><span>Recent events</span><strong>{auditLogs.length}</strong></div><div><span>Showing</span><strong>Latest 100</strong></div><div><span>Workspace</span><strong>{activeOrganization?.name ?? "—"}</strong></div></div>
       <div className="panel simple-panel"><div className="table-scroll">{auditLoading ? <div className="empty">Loading audit history…</div> : <table><thead><tr><th>DATE & TIME</th><th>ACTOR</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead><tbody>{auditLogs.map(log=><tr key={log.id}><td>{new Date(log.createdAt).toLocaleString()}</td><td>{log.user?.name ?? "System"}<small>{log.user?.email ?? ""}</small></td><td><span className="status active"><i/>{log.action.replaceAll("_"," ")}</span></td><td>{log.entityType}{log.entityId ? <small>{log.entityId}</small> : ""}</td><td>{log.metadata ? <details><summary>View details</summary><pre className="audit-metadata">{JSON.stringify(log.metadata,null,2)}</pre></details> : "—"}</td></tr>)}</tbody></table>}{!auditLoading&&auditLogs.length===0&&<div className="empty">No audit events have been recorded yet.</div>}</div></div>
     </section>;
-    if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
+    if (active === "Payroll") {
+      if (!canManageAccounts) return <section className="workspace-view"><div className="view-intro"><div><h2>Compensation</h2><p>Compensation information is restricted to authorized HR and workspace administrators.</p></div></div><div className="panel simple-panel"><h2>Restricted information</h2><p>Ask your workspace HR team if you need help with your compensation details.</p></div></section>;
+      const money = (record: CompensationRecord) => new Intl.NumberFormat(undefined, { style: "currency", currency: record.currency, maximumFractionDigits: 2 }).format(Number(record.amount));
+      const frequencyLabel = (frequency: CompensationRecord["frequency"]) => ({ MONTHLY: "Monthly", BIWEEKLY: "Every two weeks", WEEKLY: "Weekly", HOURLY: "Hourly" }[frequency]);
+      const dateLabel = (value: string) => new Date(value).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>Compensation management</h2><p>Record agreed employee compensation and maintain an effective-dated history.</p></div><span className="demo-tag">COMPENSATION RECORDS</span></div>
+        <div className="view-summary"><div><span>Current records</span><strong>{compensationRecords.length}</strong></div><div><span>Active employees</span><strong>{customPeople.filter(person => person.status === "Active").length}</strong></div><div><span>Currency</span><strong>{compensationCurrency}</strong></div></div>
+        <form className="panel simple-panel leave-form" onSubmit={saveCompensation}>
+          <div><h2>Set or update compensation</h2><p>A new effective date closes the previous record one day earlier. No tax or net-pay calculation is performed.</p></div>
+          <label>Employee<select required value={compensationEmployeeId} onChange={event => setCompensationEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person => person.id && person.status === "Active").map(person => <option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>
+          <label>Gross agreed amount<input required type="number" min="0.01" max="999999999.99" step="0.01" value={compensationAmount} onChange={event => setCompensationAmount(event.target.value)} placeholder="e.g. 85000"/></label>
+          <label>Currency code<input required minLength={3} maxLength={3} pattern="[A-Za-z]{3}" value={compensationCurrency} onChange={event => setCompensationCurrency(event.target.value.toUpperCase())}/></label>
+          <label>Pay frequency<select value={compensationFrequency} onChange={event => setCompensationFrequency(event.target.value as CompensationRecord["frequency"])}><option value="MONTHLY">Monthly</option><option value="BIWEEKLY">Every two weeks</option><option value="WEEKLY">Weekly</option><option value="HOURLY">Hourly</option></select></label>
+          <label>Effective from<input required type="date" value={compensationEffectiveFrom} onChange={event => setCompensationEffectiveFrom(event.target.value)}/></label>
+          <label className="leave-reason">Notes (optional)<textarea maxLength={500} value={compensationNotes} onChange={event => setCompensationNotes(event.target.value)} placeholder="Contract reference or approved change reason"/></label>
+          <button className="btn primary" type="submit" disabled={compensationSaving || !compensationEmployeeId || !compensationAmount || Number(compensationAmount) <= 0}>{compensationSaving ? "Saving…" : "Save compensation"}</button>
+        </form>
+        <div className="panel simple-panel"><div className="panel-title"><div><h2>Current compensation</h2><p>Visible only to workspace owners, administrators, and HR managers.</p></div><button className="btn secondary" onClick={() => void loadCompensation()} disabled={compensationLoading}>Refresh</button></div>
+          {compensationLoading ? <div className="empty">Loading compensation records…</div> : <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>AMOUNT</th><th>FREQUENCY</th><th>EFFECTIVE FROM</th><th>HISTORY</th></tr></thead><tbody>{compensationRecords.map(record => <tr key={record.id}><td><div className="person"><span className="avatar avatar-blue">{record.employee.name.split(/\\s+/).slice(0,2).map(part=>part[0]??"").join("").toUpperCase()}</span><span><strong>{record.employee.name}</strong><small>{record.employee.jobTitle} · {record.employee.department}</small></span></div></td><td><strong>{money(record)}</strong></td><td>{frequencyLabel(record.frequency)}</td><td>{dateLabel(record.effectiveFrom)}</td><td><button className="btn secondary" onClick={() => void loadCompensationHistory(record.employee)}>View history</button></td></tr>)}</tbody></table>{compensationRecords.length===0&&<div className="empty">No current compensation records. Add an approved compensation record above.</div>}</div>}
+        </div>
+        {compensationHistoryEmployee && <div className="panel simple-panel"><div className="panel-title"><div><h2>{compensationHistoryEmployee.name} — compensation history</h2><p>Effective-dated record history. Previous records are retained when compensation changes.</p></div><button className="btn secondary" onClick={() => { setCompensationHistoryEmployee(null); setCompensationHistory([]); }}>Close</button></div>{compensationHistoryLoading ? <div className="empty">Loading history…</div> : <div className="table-scroll"><table><thead><tr><th>AMOUNT</th><th>FREQUENCY</th><th>FROM</th><th>TO</th><th>NOTES</th></tr></thead><tbody>{compensationHistory.map(record=><tr key={record.id}><td>{money(record)}</td><td>{frequencyLabel(record.frequency)}</td><td>{dateLabel(record.effectiveFrom)}</td><td>{record.effectiveTo ? dateLabel(record.effectiveTo) : "Current"}</td><td>{record.notes || "—"}</td></tr>)}</tbody></table>{compensationHistory.length===0&&<div className="empty">No compensation history found.</div>}</div>}</div>}
+        <div className="panel simple-panel"><h2>Payroll processing is not enabled</h2><p>These are agreed compensation records only. Nexora does not yet calculate PAYE, NSSF, SHIF, housing levy, other deductions, net pay, payslips, or payments. Those require verified Kenyan statutory rules, configurable payroll policies, approvals, and a secure payment workflow.</p></div>
+      </section>;
+    }
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Configure the organization profile, regional preferences, and notification preferences.</p></div><span className="demo-tag">SAVED SETTINGS</span></div><form className="settings-layout" onSubmit={saveWorkspaceSettings}><div className="panel settings-nav"><strong>Workspace</strong><span className="settings-current">General</span><span>Notifications</span></div><div className="panel simple-panel settings-form"><h2>General preferences</h2><p>These settings apply to this organization workspace.</p>{settingsLoading ? <div className="empty">Loading workspace settings…</div> : <><label>Workspace name<input value={settingsName} onChange={event=>setSettingsName(event.target.value)} aria-label="Workspace name" required minLength={2} maxLength={120}/></label><label>Timezone<input value={settingsTimezone} onChange={event=>setSettingsTimezone(event.target.value)} aria-label="Timezone" placeholder="Africa/Nairobi" required maxLength={80}/></label><label>Currency code<input value={settingsCurrency} onChange={event=>setSettingsCurrency(event.target.value.toUpperCase())} aria-label="Currency code" placeholder="KES" required minLength={3} maxLength={3}/></label><label className="setting-toggle"><span><strong>Email notifications</strong><small>Organization notification preference. Delivery requires an email provider integration.</small></span><input type="checkbox" checked={settingsEmailNotifications} onChange={event=>setSettingsEmailNotifications(event.target.checked)} aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Enable the organization’s weekly summary preference.</small></span><input type="checkbox" checked={settingsWeeklySummary} onChange={event=>setSettingsWeeklySummary(event.target.checked)} aria-label="Weekly summary"/></label><button className="btn primary" type="submit" disabled={settingsSaving}>{settingsSaving?"Saving…":"Save settings"}</button></>}</div></form></section>;
     return null;
   }
