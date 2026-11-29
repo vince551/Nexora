@@ -5,12 +5,13 @@ import { app, prisma } from "../dist/index.js";
 let server;
 let baseUrl;
 
-async function api(path, { token, organizationId, method = "GET", body } = {}) {
+async function api(path, { token, organizationId, cookie, method = "GET", body } = {}) {
   const response = await fetch(baseUrl + path, {
     method,
     headers: {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(organizationId ? { "x-organization-id": organizationId } : {}),
+      ...(cookie ? { cookie } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -77,6 +78,37 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const tenantA = await register("tenant-a");
   const tenantB = await register("tenant-b");
+
+  const badLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "wrong-password" } });
+  assert.equal(badLogin.response.status, 401);
+  const login = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
+  assert.equal(login.response.status, 200, JSON.stringify(login.data));
+  const oldCookie = login.response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(oldCookie);
+  const refresh = await api("/api/auth/refresh", { method: "POST", cookie: oldCookie });
+  assert.equal(refresh.response.status, 200);
+  const newCookie = refresh.response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(newCookie && newCookie !== oldCookie);
+  const replay = await api("/api/auth/refresh", { method: "POST", cookie: oldCookie });
+  assert.equal(replay.response.status, 401);
+  const logout = await api("/api/auth/logout", { method: "POST", cookie: newCookie });
+  assert.equal(logout.response.status, 200);
+  const loggedOutRefresh = await api("/api/auth/refresh", { method: "POST", cookie: newCookie });
+  assert.equal(loggedOutRefresh.response.status, 401);
+  const passwordLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
+  const passwordCookie = passwordLogin.response.headers.get("set-cookie")?.split(";")[0];
+  const changed = await api("/api/auth/password", {
+    token: passwordLogin.data.accessToken,
+    method: "PATCH",
+    body: { currentPassword: "Nexora-CI-Password-123!", newPassword: "Nexora-CI-Password-456!" },
+  });
+  assert.equal(changed.response.status, 200, JSON.stringify(changed.data));
+  const revoked = await api("/api/auth/refresh", { method: "POST", cookie: passwordCookie });
+  assert.equal(revoked.response.status, 401);
+  const oldPassword = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
+  assert.equal(oldPassword.response.status, 401);
+  const newPassword = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-456!" } });
+  assert.equal(newPassword.response.status, 200);
   const employeeA = await api("/api/employees", {
     token: tenantA.token,
     organizationId: tenantA.organizationId,
