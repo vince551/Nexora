@@ -1260,14 +1260,18 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${existing.employeeId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
     if (parsed.data.status === "APPROVED") {
+      const requestDates = await tx.leaveRequest.findUniqueOrThrow({
+        where: { id: existing.id },
+        select: { startDate: true, endDate: true },
+      });
       const overlap = await tx.leaveRequest.findFirst({
         where: {
           organizationId: req.organizationId!,
           employeeId: existing.employeeId,
           id: { not: existing.id },
           status: "APPROVED",
-          startDate: { lte: (await tx.leaveRequest.findUniqueOrThrow({ where: { id: existing.id }, select: { endDate: true } })).endDate },
-          endDate: { gte: (await tx.leaveRequest.findUniqueOrThrow({ where: { id: existing.id }, select: { startDate: true } })).startDate },
+          startDate: { lte: requestDates.endDate },
+          endDate: { gte: requestDates.startDate },
         },
         select: { id: true },
       });
