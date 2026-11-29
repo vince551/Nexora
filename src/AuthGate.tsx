@@ -9,8 +9,9 @@ export default function AuthGate({ children }: Props) {
 }
 
 function AuthScreen({ children }: Props) {
-  const { user, activeOrganization, loading, login, register, logout } = useAuth();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const { user, activeOrganization, loading, login, register, acceptInvitation, logout } = useAuth();
+  const invitationToken = new URLSearchParams(window.location.search).get("token") ?? "";
+  const [mode, setMode] = useState<"signin" | "signup" | "invite">(invitationToken ? "invite" : "signin");
   const [name, setName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
   const [email, setEmail] = useState("");
@@ -22,7 +23,8 @@ function AuthScreen({ children }: Props) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setBusy(true);
     try {
-      if (mode === "signup") await register(name.trim(), email.trim(), password, organizationName.trim());
+      if (mode === "invite") await acceptInvitation(invitationToken, name.trim(), password);
+      else if (mode === "signup") await register(name.trim(), email.trim(), password, organizationName.trim());
       else await login(email.trim(), password);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Please try again.");
@@ -35,20 +37,21 @@ function AuthScreen({ children }: Props) {
 
   return <main className="auth-screen"><section className="auth-card">
     <Brand/><span className="auth-kicker">NEXORA WORKFORCE</span>
-    <h1>{mode === "signup" ? "Create your workspace." : "Welcome back."}</h1>
-    <p>{mode === "signup" ? "Create your account and your organization's private HR workspace." : "Sign in to continue to your people and operations."}</p>
+    <h1>{mode === "invite" ? "Join your team." : mode === "signup" ? "Create your workspace." : "Welcome back."}</h1>
+    <p>{mode === "invite" ? "Create your employee account to join your organization’s Nexora workspace." : mode === "signup" ? "Create your account and your organization's private HR workspace." : "Sign in to continue to your people and operations."}</p>
     <div className="auth-benefits"><span><ShieldCheck size={15}/> Private organization data</span><span><Users size={15}/> People-first workforce tools</span></div>
     {error && <div className="auth-message error" role="alert">{error}</div>}
     <form onSubmit={submit}>
-      {mode === "signup" && <>
+      {mode !== "signin" && <>
         <label>Full name<input value={name} onChange={e=>setName(e.target.value)} autoComplete="name" placeholder="Your full name" required minLength={2}/></label>
-        <label>Organization name<input value={organizationName} onChange={e=>setOrganizationName(e.target.value)} placeholder="e.g. Acme Technologies" required minLength={2} maxLength={120}/></label>
+        {mode === "signup" && <label>Organization name<input value={organizationName} onChange={e=>setOrganizationName(e.target.value)} placeholder="e.g. Acme Technologies" required minLength={2} maxLength={120}/></label>}
       </>}
-      <label>Email address<input value={email} onChange={e=>setEmail(e.target.value)} type="email" autoComplete="email" placeholder="you@company.com" required/></label>
-      <label>Password<span className="password-wrap"><input value={password} onChange={e=>setPassword(e.target.value)} type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} placeholder={mode==="signup"?"At least 10 characters":"Your password"} required minLength={mode==="signup"?10:1}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
-      <button className="auth-submit" type="submit" disabled={busy}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Please wait…":mode==="signup"?"Create account & workspace":"Sign in securely"}</span></button>
+      {mode !== "invite" && <label>Email address<input value={email} onChange={e=>setEmail(e.target.value)} type="email" autoComplete="email" placeholder="you@company.com" required/></label>}
+      <label>Password<span className="password-wrap"><input value={password} onChange={e=>setPassword(e.target.value)} type={showPassword?"text":"password"} autoComplete={mode!=="signin"?"new-password":"current-password"} placeholder={mode!=="signin"?"At least 10 characters":"Your password"} required minLength={mode!=="signin"?10:1}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
+      <button className="auth-submit" type="submit" disabled={busy}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Please wait…":mode==="invite"?"Create employee account":mode==="signup"?"Create account & workspace":"Sign in securely"}</span></button>
     </form>
-    <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>
+    {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
+    {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
   </section></main>;
 }
