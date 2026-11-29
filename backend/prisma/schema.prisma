@@ -309,7 +309,7 @@ model PayrollItem {
   notes        String     @default("")
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
-  payrollRun   PayrollRun @relation(fields: [organizationId, payrollRunId], references: [organizationId, id], onDelete: Cascade)
+  payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
   employee     Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([payrollRunId, employeeId])
