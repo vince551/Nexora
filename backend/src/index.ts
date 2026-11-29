@@ -174,6 +174,8 @@ app.patch("/api/settings", requireAuth, requireOrganization, asyncRoute(async (r
   }
   const parsed = workspaceSettingsSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the workspace settings. Currency must be a three-letter code." });
+  try { new Intl.DateTimeFormat("en-US", { timeZone: parsed.data.timezone }); }
+  catch { return res.status(400).json({ success: false, message: "Enter a valid IANA timezone, for example Africa/Nairobi." }); }
   const updated = await prisma.$transaction(async (tx) => {
     const organization = await tx.organization.update({
       where: { id: req.organizationId! },
