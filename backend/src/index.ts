@@ -1230,27 +1230,42 @@ app.patch("/api/leave-requests/:requestId/cancel", requireAuth, requireOrganizat
   const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, employeeId: employee.id }, select: { id: true, status: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be cancelled." });
-  const updated = await prisma.$transaction(async (tx) => {
-    const request = await tx.leaveRequest.update({ where: { id: existing.id }, data: { status: "CANCELLED" }, include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } } });
+  const outcome = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.leaveRequest.updateMany({
+      where: { id: existing.id, organizationId: req.organizationId!, employeeId: employee.id, status: "PENDING" },
+      data: { status: "CANCELLED" },
+    });
+    if (claimed.count !== 1) return null;
+    const request = await tx.leaveRequest.findFirst({
+      where: { id: existing.id, organizationId: req.organizationId!, employeeId: employee.id },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    });
+    if (!request) throw new Error("LEAVE_REQUEST_DISAPPEARED_AFTER_CLAIM");
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "LEAVE_REQUEST_CANCELLED", entityType: "LeaveRequest", entityId: request.id } });
     return request;
   });
-  return res.json({ success: true, request: updated });
+  if (!outcome) return res.status(409).json({ success: false, message: "This leave request was already processed and can no longer be cancelled." });
+  return res.json({ success: true, request: outcome });
 }));
 
 app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to review leave requests." });
   const parsed = leaveReviewSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
-  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employee: { select: { userId: true, name: true } } } });
+  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employee: { select: { userId: true } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
-  const request = await prisma.$transaction(async (tx) => {
-    const updated = await tx.leaveRequest.update({
-      where: { id: existing.id },
+  const outcome = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.leaveRequest.updateMany({
+      where: { id: existing.id, organizationId: req.organizationId!, status: "PENDING" },
       data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() },
+    });
+    if (claimed.count !== 1) return null;
+    const updated = await tx.leaveRequest.findFirst({
+      where: { id: existing.id, organizationId: req.organizationId! },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
+    if (!updated) throw new Error("LEAVE_REQUEST_DISAPPEARED_AFTER_REVIEW");
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "LEAVE_REQUEST_APPROVED" : "LEAVE_REQUEST_REJECTED", entityType: "LeaveRequest", entityId: updated.id, metadata: { reviewNote: parsed.data.reviewNote } } });
     if (existing.employee.userId) {
       await tx.notification.create({ data: {
@@ -1262,7 +1277,8 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
     }
     return updated;
   });
-  return res.json({ success: true, request });
+  if (!outcome) return res.status(409).json({ success: false, message: "This leave request has already been reviewed." });
+  return res.json({ success: true, request: outcome });
 }));
 
 app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
