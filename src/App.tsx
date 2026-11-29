@@ -6,6 +6,7 @@ import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type PerformanceGoal = { id: string; title: string; description: string; dueDate: string | null; progress: number; status: "ACTIVE" | "COMPLETED" | "CANCELLED"; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; expiresAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
@@ -23,6 +24,7 @@ const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
   { name: "Documents", icon: FileText },
+  { name: "Performance", icon: Activity },
   { name: "Departments", icon: Building2 },
   { name: "Attendance", icon: CalendarDays },
   { name: "Leave management", icon: CalendarDays },
@@ -152,6 +154,14 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
+  const [performanceGoals, setPerformanceGoals] = useState<PerformanceGoal[]>([]);
+  const [performanceLoading, setPerformanceLoading] = useState(false);
+  const [performanceSaving, setPerformanceSaving] = useState(false);
+  const [performanceEmployeeId, setPerformanceEmployeeId] = useState("");
+  const [performanceTitle, setPerformanceTitle] = useState("");
+  const [performanceDescription, setPerformanceDescription] = useState("");
+  const [performanceDueDate, setPerformanceDueDate] = useState("");
+  const [performanceProgressSavingId, setPerformanceProgressSavingId] = useState("");
   const [employeeDocuments, setEmployeeDocuments] = useState<EmployeeDocumentRecord[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [documentSaving, setDocumentSaving] = useState(false);
@@ -352,6 +362,57 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Leave request could not be reviewed.");
     } finally { setLeaveSaving(false); }
+  }
+
+  async function loadPerformanceGoals() {
+    if (!activeOrganization?.id) { setPerformanceGoals([]); return; }
+    setPerformanceLoading(true);
+    try {
+      const result = await apiRequest<{ goals: PerformanceGoal[] }>("/api/performance-goals", {}, activeOrganization.id);
+      setPerformanceGoals(result.goals);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load performance goals.");
+    } finally { setPerformanceLoading(false); }
+  }
+
+  async function createPerformanceGoal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setPerformanceSaving(true);
+    try {
+      await apiRequest("/api/performance-goals", {
+        method: "POST",
+        body: JSON.stringify({
+          ...(activeOrganization.role === "EMPLOYEE" ? {} : { employeeId: performanceEmployeeId }),
+          title: performanceTitle.trim(),
+          description: performanceDescription.trim(),
+          dueDate: performanceDueDate || null,
+        }),
+      }, activeOrganization.id);
+      setPerformanceTitle("");
+      setPerformanceDescription("");
+      setPerformanceDueDate("");
+      setPerformanceEmployeeId("");
+      setNotice("Performance goal saved.");
+      await loadPerformanceGoals();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save the performance goal.");
+    } finally { setPerformanceSaving(false); }
+  }
+
+  async function updatePerformanceProgress(goal: PerformanceGoal, progress: number) {
+    if (!activeOrganization?.id) return;
+    setPerformanceProgressSavingId(goal.id);
+    try {
+      await apiRequest(`/api/performance-goals/${goal.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ progress, ...(progress === 100 ? { status: "COMPLETED" } : {}) }),
+      }, activeOrganization.id);
+      setPerformanceGoals(current => current.map(item => item.id === goal.id ? { ...item, progress, status: progress === 100 ? "COMPLETED" : item.status === "COMPLETED" ? "ACTIVE" : item.status } : item));
+      setNotice("Goal progress updated.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update goal progress.");
+    } finally { setPerformanceProgressSavingId(""); }
   }
 
   async function loadEmployeeDocuments() {
@@ -567,6 +628,7 @@ export default function App() {
     if (active === "Leave management") void loadLeaveAdminData();
     if (active === "Departments") void loadDepartments();
     if (active === "Documents") void loadEmployeeDocuments();
+    if (active === "Performance") void loadPerformanceGoals();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
     if (active === "Payroll") { void loadCompensation(); void loadPayrollRuns(); }
@@ -996,6 +1058,34 @@ export default function App() {
   }
 
   function renderWorkspaceView() {
+    if (active === "Performance") {
+      const isEmployee = activeOrganization?.role === "EMPLOYEE";
+      const activeGoals = performanceGoals.filter(goal => goal.status === "ACTIVE");
+      const completedGoals = performanceGoals.filter(goal => goal.status === "COMPLETED");
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>{isEmployee ? "My performance goals" : "Performance management"}</h2><p>{isEmployee ? "Track the goals agreed with your manager and keep your progress up to date." : "Set clear objectives, track progress and support employee development."}</p></div><span className="demo-tag">GOALS & DEVELOPMENT</span></div>
+        <div className="view-summary"><div><span>Total goals</span><strong>{performanceGoals.length}</strong></div><div><span>In progress</span><strong>{activeGoals.length}</strong></div><div><span>Completed</span><strong>{completedGoals.length}</strong></div></div>
+        <form className="panel simple-panel performance-goal-form" onSubmit={createPerformanceGoal}>
+          <div><h2>{isEmployee ? "Add a personal goal" : "Create an employee goal"}</h2><p>{isEmployee ? "Add a goal you are working toward. Your workspace manager can see it." : "Assign a measurable objective to an employee in this workspace."}</p></div>
+          {!isEmployee && <label>Employee<select required value={performanceEmployeeId} onChange={event=>setPerformanceEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status!=="Terminated").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>}
+          <label>Goal title<input required minLength={3} maxLength={160} value={performanceTitle} onChange={event=>setPerformanceTitle(event.target.value)} placeholder="e.g. Complete customer service training"/></label>
+          <label>Description<textarea maxLength={1500} value={performanceDescription} onChange={event=>setPerformanceDescription(event.target.value)} placeholder="Describe the expected outcome or success measure."/></label>
+          <label>Target date<input type="date" value={performanceDueDate} onChange={event=>setPerformanceDueDate(event.target.value)}/></label>
+          <button className="btn primary" type="submit" disabled={performanceSaving||!performanceTitle.trim()||(!isEmployee&&!performanceEmployeeId)}>{performanceSaving?"Saving…":"Create goal"}</button>
+        </form>
+        <div className="panel simple-panel">
+          <div className="panel-title"><div><h2>{isEmployee ? "My goals" : "Team goals"}</h2><p>{isEmployee ? "Only goals linked to your employee record are displayed." : "Goals are visible only inside this organization workspace."}</p></div><button className="btn secondary" onClick={()=>void loadPerformanceGoals()} disabled={performanceLoading}>Refresh</button></div>
+          {performanceLoading?<div className="empty">Loading performance goals…</div>:performanceGoals.length===0?<div className="empty">No performance goals yet. Create the first goal above.</div>:<div className="performance-goal-list">{performanceGoals.map(goal=><article className="performance-goal-card" key={goal.id}>
+            <div className="performance-goal-heading"><div><h3>{goal.title}</h3><p>{isEmployee?"Your goal":goal.employee.name+" · "+goal.employee.department}</p></div><span className={"status "+(goal.status==="COMPLETED"?"active":goal.status==="CANCELLED"?"inactive":"on-leave")}><i/>{goal.status==="COMPLETED"?"Completed":goal.status==="CANCELLED"?"Cancelled":"In progress"}</span></div>
+            {goal.description&&<p className="performance-goal-description">{goal.description}</p>}
+            <div className="performance-goal-meta"><span>{goal.dueDate?"Target "+new Date(goal.dueDate).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}):"No target date"}</span><strong>{goal.progress}%</strong></div>
+            <div className="performance-progress"><span style={{width:goal.progress+"%"}}/></div>
+            {goal.status!=="CANCELLED"&&<label className="performance-progress-control">Progress<input type="range" min="0" max="100" step="5" value={goal.progress} disabled={performanceProgressSavingId===goal.id} onChange={event=>void updatePerformanceProgress(goal,Number(event.target.value))}/></label>}
+          </article>)}</div>}
+        </div>
+        <p className="demo-note"><ShieldCheck size={13}/> Goal creation, assignment and progress updates are organization-scoped and recorded in the audit log. Employees can update progress only on their own goals.</p>
+      </section>;
+    }
     if (active === "Documents") {
       const isEmployee = activeOrganization?.role === "EMPLOYEE";
       const canUploadDocuments = canManageAccounts;
