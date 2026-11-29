@@ -90,6 +90,7 @@ model Employee {
   attendanceRecords Attendance[]
   leaveRequests LeaveRequest[]
   compensations Compensation[]
+  payrollItems PayrollItem[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
@@ -236,6 +237,48 @@ model Compensation {
 
   @@index([organizationId, employeeId, effectiveFrom])
   @@index([organizationId, effectiveTo])
+}
+
+
+enum PayrollRunStatus {
+  DRAFT
+  APPROVED
+}
+
+model PayrollRun {
+  id             String          @id @default(cuid())
+  organizationId String
+  periodStart    DateTime        @db.Date
+  periodEnd      DateTime        @db.Date
+  currency       String          @default("KES")
+  status         PayrollRunStatus @default(DRAFT)
+  createdById    String
+  approvedById   String?
+  approvedAt     DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  items          PayrollItem[]
+
+  @@unique([organizationId, periodStart, periodEnd])
+  @@index([organizationId, status, periodStart])
+}
+
+model PayrollItem {
+  id           String     @id @default(cuid())
+  payrollRunId String
+  employeeId   String
+  grossPay     Decimal    @db.Decimal(12, 2)
+  deductions   Decimal    @db.Decimal(12, 2)
+  netPay       Decimal    @db.Decimal(12, 2)
+  notes        String     @default("")
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee     Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollRunId, employeeId])
+  @@index([employeeId, payrollRunId])
 }
 
 model RefreshSession {
