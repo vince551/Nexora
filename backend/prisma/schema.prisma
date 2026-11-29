@@ -31,6 +31,7 @@ model Organization {
   updatedAt   DateTime     @updatedAt
   memberships Membership[]
   employees   Employee[]
+  employeeInvitations EmployeeInvitation[]
   departments Department[]
   auditLogs   AuditLog[]
   attendanceRecords Attendance[]
@@ -46,6 +47,7 @@ model User {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   memberships    Membership[]
+  employeeLinks  Employee[]
   refreshSessions RefreshSession[]
   auditLogs      AuditLog[]
 }
@@ -74,12 +76,33 @@ model Employee {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId         String?
+  invitations    EmployeeInvitation[]
   departmentHeads Department[]
   attendanceRecords Attendance[]
   leaveRequests LeaveRequest[]
 
   @@unique([organizationId, email])
+  @@unique([organizationId, userId])
   @@index([organizationId, createdAt])
+}
+
+
+model EmployeeInvitation {
+  id             String       @id @default(cuid())
+  organizationId String
+  employeeId     String
+  email          String
+  tokenHash      String       @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdById    String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, employeeId, expiresAt])
 }
 
 model Department {
