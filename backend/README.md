@@ -67,7 +67,7 @@ Use a dedicated disposable test database. Never point integration tests at the p
 
 The migration `20261129250000_tenant_composite_foreign_keys` adds PostgreSQL-enforced organization/employee and organization/asset constraints. It also validates department heads and payroll item ownership with database triggers. Payroll item writes are serialized against approval, and approved payroll items cannot be inserted, updated or directly deleted.
 
-These additional database constraints are intentionally managed in the committed SQL migration. Do not remove them when creating future schema migrations. Before applying this migration to an existing database, run the read-only queries in `prisma/tenant-integrity-preflight.sql`; every query must return zero rows. The migration itself repeats the checks and aborts if it finds a cross-organization relationship.
+These additional database constraints are intentionally managed in the committed SQL migration. Do not remove them when creating future schema migrations. Before applying this migration to an existing database, run the read-only queries in `prisma/tenant-integrity-preflight.sql`. Review the Prisma migration history first; every tenant-mismatch query must return zero rows. The migration itself repeats the checks and aborts if it finds a cross-organization relationship.
 
 Never apply the production migration until a restorable Neon backup or restore point has been confirmed and the production migration history has been reviewed.
 
