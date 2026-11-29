@@ -480,6 +480,11 @@ function parseAttendanceDate(value: unknown) {
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
 }
+function currentDateInTimezone(timezone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return parseAttendanceDate(`${values.year}-${values.month}-${values.day}`)!;
+}
 const canManageAttendance = (role?: MembershipRole) =>
   !!role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role);
 
@@ -565,9 +570,9 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
   const ownEmployee = req.role === "EMPLOYEE"
     ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })
     : null;
-  const date = req.query.date === undefined
-    ? new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z")
-    : parseAttendanceDate(req.query.date);
+  const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
+  const today = currentDateInTimezone(organization?.timezone ?? "UTC");
+  const date = req.query.date === undefined ? today : parseAttendanceDate(req.query.date);
   if (!date) return res.status(400).json({ success: false, message: "Date must use YYYY-MM-DD format." });
   const records = await prisma.attendance.findMany({
     where: { organizationId: req.organizationId!, date, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
@@ -575,7 +580,7 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
     orderBy: [{ checkInAt: "asc" }, { createdAt: "asc" }],
   });
   const totalEmployees = req.role === "EMPLOYEE" ? (ownEmployee ? 1 : 0) : await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE" } });
-  return res.json({ success: true, date: date.toISOString().slice(0, 10), totalEmployees, records });
+  return res.json({ success: true, date: date.toISOString().slice(0, 10), today: today.toISOString().slice(0, 10), totalEmployees, records });
 }));
 
 app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -590,7 +595,8 @@ app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRout
   const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
   const now = new Date();
-  const date = new Date(now.toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
+  const date = currentDateInTimezone(organization?.timezone ?? "UTC");
   const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
   if (existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
   const record = existing
@@ -611,7 +617,8 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your employee record could not be found." });
   const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
-  const date = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
+  const date = currentDateInTimezone(organization?.timezone ?? "UTC");
   const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
   if (!existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has not been checked in today." });
   if (existing.checkOutAt) return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
