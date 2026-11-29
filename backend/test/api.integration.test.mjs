@@ -233,7 +233,6 @@ test("health check, request protections, tenant isolation, asset custody and rol
   await assert.rejects(
     prisma.payrollItem.create({
       data: {
-        organizationId: tenantA.organizationId,
         payrollRunId: payrollRun.id,
         employeeId: employeeBEmployeeId,
         grossPay: 1000,
