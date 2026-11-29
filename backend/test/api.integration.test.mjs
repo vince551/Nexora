@@ -134,6 +134,18 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "The database must reject attendance linked to an employee in another organization.",
   );
 
+  await assert.rejects(
+    prisma.department.create({
+      data: {
+        organizationId: tenantA.organizationId,
+        name: "CI Cross-Tenant Department Head",
+        headEmployeeId: employeeB.data.employee.id,
+      },
+    }),
+    error => ["P2004", "P2003"].includes(error.code),
+    "The database must reject a department head from another organization.",
+  );
+
   const invite = await api(`/api/employees/${employeeA.data.employee.id}/invite`, {
     token: tenantA.token,
     organizationId: tenantA.organizationId,
