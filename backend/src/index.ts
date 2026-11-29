@@ -399,6 +399,44 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
   }
 }));
 
+app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE") {
+    return res.status(403).json({ success: false, message: "This endpoint is for employee self-service accounts." });
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { organizationId: req.organizationId!, userId: req.userId! },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      jobTitle: true,
+      department: true,
+      status: true,
+      createdAt: true,
+      user: { select: { id: true, email: true } },
+      organization: { select: { id: true, name: true, timezone: true, currency: true } },
+    },
+  });
+  if (!employee) {
+    return res.status(404).json({ success: false, message: "Your employee record is not linked to this account. Ask your HR administrator to send you an invitation." });
+  }
+  return res.json({
+    success: true,
+    employee: {
+      id: employee.id,
+      name: employee.name,
+      email: employee.email,
+      jobTitle: employee.jobTitle,
+      department: employee.department,
+      status: employee.status,
+      recordCreatedAt: employee.createdAt,
+      accountLinked: Boolean(employee.user),
+      accountEmail: employee.user?.email ?? null,
+    },
+    organization: employee.organization,
+  });
+}));
+
 app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const employees = await prisma.employee.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}) },
