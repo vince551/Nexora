@@ -406,7 +406,7 @@ export default function App() {
     try {
       await apiRequest(`/api/performance-goals/${goal.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ progress, ...(progress === 100 ? { status: "COMPLETED" } : {}) }),
+        body: JSON.stringify({ progress }),
       }, activeOrganization.id);
       setPerformanceGoals(current => current.map(item => item.id === goal.id ? { ...item, progress, status: progress === 100 ? "COMPLETED" : item.status === "COMPLETED" ? "ACTIVE" : item.status } : item));
       setNotice("Goal progress updated.");
