@@ -320,12 +320,14 @@ model RefreshSession {
   id         String    @id @default(cuid())
   userId     String
   tokenHash  String    @unique
+  familyId   String    @default(uuid())
   expiresAt  DateTime
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+  @@index([familyId, revokedAt])
 }
 
 
