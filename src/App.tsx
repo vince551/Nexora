@@ -138,6 +138,7 @@ export default function App() {
     const counts = customPeople.reduce<Record<string, number>>((acc, person) => { const key = person.department || "Unassigned"; acc[key] = (acc[key] || 0) + 1; return acc; }, {});
     return Object.entries(counts).map(([name, count], index) => ({ name, count, percent: customPeople.length ? Math.round(count / customPeople.length * 100) : 0, color: palette[index % palette.length] }));
   }, [customPeople]);
+  const selectedPayrollRun = payrollRuns.find(run => run.id === selectedPayrollRunId) ?? null;
   const closeNotice = () => setNotice("");
   const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Payroll functionality is not yet connected.", Settings: "Manage workspace preferences and account settings." };
   useEffect(() => {
@@ -391,6 +392,64 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load audit history.");
     } finally { setAuditLoading(false); }
+  }
+
+  async function loadPayrollRuns() {
+    if (!activeOrganization?.id || !canManageAccounts) { setPayrollRuns([]); return; }
+    setPayrollRunsLoading(true);
+    try {
+      const result = await apiRequest<{ runs: PayrollRun[] }>("/api/payroll-runs", {}, activeOrganization.id);
+      setPayrollRuns(result.runs);
+      setSelectedPayrollRunId(current => result.runs.some(run => run.id === current) ? current : result.runs[0]?.id ?? "");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load payroll runs.");
+    } finally { setPayrollRunsLoading(false); }
+  }
+
+  async function createPayrollRun(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setPayrollRunSaving(true);
+    try {
+      const result = await apiRequest<{ run: PayrollRun }>("/api/payroll-runs", {
+        method: "POST",
+        body: JSON.stringify({ periodStart: payrollRunStart, periodEnd: payrollRunEnd, currency: payrollRunCurrency.toUpperCase() }),
+      }, activeOrganization.id);
+      setSelectedPayrollRunId(result.run.id);
+      setNotice("Draft payroll run created. Add employee pay items for review.");
+      await loadPayrollRuns();
+      setSelectedPayrollRunId(result.run.id);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Payroll run could not be created.");
+    } finally { setPayrollRunSaving(false); }
+  }
+
+  async function savePayrollItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id || !selectedPayrollRunId) return;
+    setPayrollItemSaving(true);
+    try {
+      await apiRequest(`/api/payroll-runs/${selectedPayrollRunId}/items`, {
+        method: "POST",
+        body: JSON.stringify({ employeeId: payrollEmployeeId, grossPay: Number(payrollGrossPay), deductions: Number(payrollDeductions), notes: payrollItemNotes.trim() }),
+      }, activeOrganization.id);
+      setPayrollEmployeeId(""); setPayrollGrossPay(""); setPayrollDeductions("0"); setPayrollItemNotes("");
+      setNotice("Payroll item saved. Net pay is calculated as gross pay less entered deductions.");
+      await loadPayrollRuns();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Payroll item could not be saved.");
+    } finally { setPayrollItemSaving(false); }
+  }
+
+  async function approvePayrollRun(runId: string) {
+    if (!activeOrganization?.id) return;
+    try {
+      await apiRequest(`/api/payroll-runs/${runId}/approve`, { method: "PATCH" }, activeOrganization.id);
+      setNotice("Payroll run approved and locked. This does not initiate a payment.");
+      await loadPayrollRuns();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Payroll run could not be approved.");
+    }
   }
 
   async function loadCompensation() {
