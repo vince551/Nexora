@@ -1197,12 +1197,13 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
   if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your active employee record could not be found in this workspace." });
   const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
-  const overlap = await prisma.leaveRequest.findFirst({
-    where: { organizationId: req.organizationId!, employeeId: employee.id, status: { in: ["PENDING", "APPROVED"] }, startDate: { lte: endDate }, endDate: { gte: startDate } },
-    select: { id: true },
-  });
-  if (overlap) return res.status(409).json({ success: false, message: "This employee already has a pending or approved request that overlaps those dates." });
-  const request = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const overlap = await tx.leaveRequest.findFirst({
+      where: { organizationId: req.organizationId!, employeeId: employee.id, status: { in: ["PENDING", "APPROVED"] }, startDate: { lte: endDate }, endDate: { gte: startDate } },
+      select: { id: true },
+    });
+    if (overlap) return { kind: "overlap" as const };
     const created = await tx.leaveRequest.create({
       data: { organizationId: req.organizationId!, employeeId: employee.id, type: parsed.data.type, startDate, endDate, reason: parsed.data.reason },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
@@ -1218,9 +1219,10 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
       href: "Leave management",
     }));
     if (notificationData.length) await tx.notification.createMany({ data: notificationData });
-    return created;
+    return { kind: "created" as const, request: created };
   });
-  return res.status(201).json({ success: true, request });
+  if (outcome.kind === "overlap") return res.status(409).json({ success: false, message: "This employee already has a pending or approved request that overlaps those dates." });
+  return res.status(201).json({ success: true, request: outcome.request });
 }));
 
 app.patch("/api/leave-requests/:requestId/cancel", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -1252,10 +1254,25 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to review leave requests." });
   const parsed = leaveReviewSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
-  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employee: { select: { userId: true } } } });
+  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, employee: { select: { userId: true } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
   const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${existing.employeeId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    if (parsed.data.status === "APPROVED") {
+      const overlap = await tx.leaveRequest.findFirst({
+        where: {
+          organizationId: req.organizationId!,
+          employeeId: existing.employeeId,
+          id: { not: existing.id },
+          status: "APPROVED",
+          startDate: { lte: (await tx.leaveRequest.findUniqueOrThrow({ where: { id: existing.id }, select: { endDate: true } })).endDate },
+          endDate: { gte: (await tx.leaveRequest.findUniqueOrThrow({ where: { id: existing.id }, select: { startDate: true } })).startDate },
+        },
+        select: { id: true },
+      });
+      if (overlap) return { kind: "overlap" as const };
+    }
     const claimed = await tx.leaveRequest.updateMany({
       where: { id: existing.id, organizationId: req.organizationId!, status: "PENDING" },
       data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() },
@@ -1275,10 +1292,11 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
         href: "Leave management",
       } });
     }
-    return updated;
+    return { kind: "reviewed" as const, request: updated };
   });
   if (!outcome) return res.status(409).json({ success: false, message: "This leave request has already been reviewed." });
-  return res.json({ success: true, request: outcome });
+  if (outcome.kind === "overlap") return res.status(409).json({ success: false, message: "This approval would overlap another approved leave request for the same employee." });
+  return res.json({ success: true, request: outcome.request });
 }));
 
 app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
