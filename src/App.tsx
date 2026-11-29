@@ -417,10 +417,10 @@ export default function App() {
     }
   }
 
-  async function downloadEmployeeDocument(document: EmployeeDocumentRecord) {
+  async function downloadEmployeeDocument(item: EmployeeDocumentRecord) {
     if (!activeOrganization?.id) return;
     try {
-      const result = await apiRequest<{ fileName: string; mimeType: string; fileBase64: string }>(`/api/documents/${document.id}/download`, {}, activeOrganization.id);
+      const result = await apiRequest<{ fileName: string; mimeType: string; fileBase64: string }>(`/api/documents/${item.id}/download`, {}, activeOrganization.id);
       const binary = atob(result.fileBase64);
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
