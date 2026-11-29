@@ -44,6 +44,7 @@ before(async () => {
 });
 
 after(async () => {
+  await prisma.organization.deleteMany({ where: { name: { startsWith: "CI Workspace " } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "ci-" } } });
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   await prisma.$disconnect();
