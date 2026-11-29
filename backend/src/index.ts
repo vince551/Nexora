@@ -33,7 +33,7 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "6mb" }));
 app.use(cookieParser());
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -106,6 +106,18 @@ const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1).max(128),
 });
+const employeeDocumentSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  title: z.string().trim().min(2).max(160),
+  category: z.enum(["CONTRACT", "APPOINTMENT_LETTER", "ID_DOCUMENT", "CERTIFICATE", "POLICY_ACKNOWLEDGEMENT", "OTHER"]),
+  fileName: z.string().trim().min(1).max(180),
+  mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]),
+  fileBase64: z.string().min(1).max(5_600_000),
+});
+
+const DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
+const documentUploadLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+
 const employeeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
@@ -435,6 +447,107 @@ app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (
     },
     organization: employee.organization,
   });
+}));
+
+app.get("/api/documents", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE" && !canManageAccounts(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to access employee documents." });
+  }
+  const documents = await prisma.employeeDocument.findMany({
+    where: {
+      organizationId: req.organizationId!,
+      ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}),
+    },
+    select: {
+      id: true, employeeId: true, title: true, fileName: true, mimeType: true,
+      sizeBytes: true, category: true, createdAt: true,
+      employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  return res.json({ success: true, documents });
+}));
+
+app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimiter, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only HR, administrators and owners can upload employee documents." });
+  }
+  const parsed = employeeDocumentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the document details and choose a supported file." });
+  const { employeeId, title, category, fileName, mimeType, fileBase64 } = parsed.data;
+  const employee = await prisma.employee.findFirst({
+    where: { id: employeeId, organizationId: req.organizationId! },
+    select: { id: true, name: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const normalizedBase64 = fileBase64.replace(/^data:[^,]+,/, "");
+  const content = Buffer.from(normalizedBase64, "base64");
+  if (!content.length || content.length > DOCUMENT_MAX_BYTES || content.toString("base64").replace(/=+$/, "") !== normalizedBase64.replace(/=+$/, "")) {
+    return res.status(400).json({ success: false, message: "The file is empty, invalid, or larger than 4 MB." });
+  }
+  const signatureValid =
+    (mimeType === "application/pdf" && content.subarray(0, 5).toString("ascii") === "%PDF-") ||
+    (mimeType === "image/jpeg" && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff) ||
+    (mimeType === "image/png" && content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) ||
+    (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
+    (mimeType === "text/plain" && !content.includes(0));
+  if (!signatureValid) return res.status(400).json({ success: false, message: "The file contents do not match the selected file type." });
+  const safeFileName = fileName.replace(/[\\/\\\\\\u0000-\\u001f\\u007f]/g, "_").slice(0, 180);
+  const document = await prisma.$transaction(async (tx) => {
+    const created = await tx.employeeDocument.create({
+      data: {
+        organizationId: req.organizationId!, employeeId, uploadedById: req.userId!,
+        title, category, fileName: safeFileName, mimeType, sizeBytes: content.length, content,
+      },
+      select: { id: true, employeeId: true, title: true, fileName: true, mimeType: true, sizeBytes: true, category: true, createdAt: true },
+    });
+    await tx.auditLog.create({
+      data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_DOCUMENT_UPLOADED", entityType: "EmployeeDocument", entityId: created.id, metadata: { employeeId, employeeName: employee.name, title, category, fileName: safeFileName, sizeBytes: content.length } },
+    });
+    return created;
+  });
+  return res.status(201).json({ success: true, document });
+}));
+
+app.get("/api/documents/:documentId/download", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE" && !canManageAccounts(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to access employee documents." });
+  }
+  const document = await prisma.employeeDocument.findFirst({
+    where: {
+      id: req.params.documentId,
+      organizationId: req.organizationId!,
+      ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}),
+    },
+  });
+  if (!document) return res.status(404).json({ success: false, message: "Document not found or you do not have access to it." });
+  await prisma.auditLog.create({
+    data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_DOCUMENT_DOWNLOADED", entityType: "EmployeeDocument", entityId: document.id, metadata: { employeeId: document.employeeId, title: document.title } },
+  });
+  return res.json({
+    success: true,
+    fileName: document.fileName,
+    mimeType: document.mimeType,
+    fileBase64: Buffer.from(document.content).toString("base64"),
+  });
+}));
+
+app.delete("/api/documents/:documentId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only HR, administrators and owners can delete employee documents." });
+  }
+  const document = await prisma.employeeDocument.findFirst({
+    where: { id: req.params.documentId, organizationId: req.organizationId! },
+    select: { id: true, employeeId: true, title: true, fileName: true },
+  });
+  if (!document) return res.status(404).json({ success: false, message: "Document not found in this workspace." });
+  await prisma.$transaction(async (tx) => {
+    await tx.employeeDocument.delete({ where: { id: document.id } });
+    await tx.auditLog.create({
+      data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_DOCUMENT_DELETED", entityType: "EmployeeDocument", entityId: document.id, metadata: { employeeId: document.employeeId, title: document.title, fileName: document.fileName } },
+    });
+  });
+  return res.json({ success: true });
 }));
 
 app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
