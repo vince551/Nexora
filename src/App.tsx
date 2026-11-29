@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Download, FileText, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, Download, FileText, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import nexoraIcon from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type OnboardingTask = { id: string; title: string; description: string; dueDate: string | null; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceReview = { id: string; reviewPeriod: string; rating: number; summary: string; strengths: string; improvements: string; nextPeriodGoals: string; publishedAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceGoal = { id: string; title: string; description: string; dueDate: string | null; progress: number; status: "ACTIVE" | "COMPLETED" | "CANCELLED"; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; expiresAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
@@ -25,6 +26,7 @@ const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
   { name: "Documents", icon: FileText },
+  { name: "Onboarding", icon: ClipboardCheck },
   { name: "Performance", icon: Activity },
   { name: "Departments", icon: Building2 },
   { name: "Attendance", icon: CalendarDays },
@@ -156,6 +158,13 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
+  const [onboardingTasks, setOnboardingTasks] = useState<OnboardingTask[]>([]);
+  const [onboardingLoading, setOnboardingLoading] = useState(false);
+  const [onboardingSaving, setOnboardingSaving] = useState(false);
+  const [onboardingEmployeeId, setOnboardingEmployeeId] = useState("");
+  const [onboardingTitle, setOnboardingTitle] = useState("");
+  const [onboardingDescription, setOnboardingDescription] = useState("");
+  const [onboardingDueDate, setOnboardingDueDate] = useState("");
   const [performanceGoals, setPerformanceGoals] = useState<PerformanceGoal[]>([]);
   const [performanceReviews, setPerformanceReviews] = useState<PerformanceReview[]>([]);
   const [reviewEmployeeId, setReviewEmployeeId] = useState("");
@@ -195,7 +204,7 @@ export default function App() {
   }, [customPeople]);
   const selectedPayrollRun = payrollRuns.find(run => run.id === selectedPayrollRunId) ?? null;
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Manage compensation and prepare draft payroll runs.", Documents: "Store and manage private employee records.", Settings: "Manage workspace preferences and account settings." };
+  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Payroll: "Manage compensation and prepare draft payroll runs.", Documents: "Store and manage private employee records.", Onboarding: "Coordinate new-starter tasks and track onboarding progress.", Settings: "Manage workspace preferences and account settings." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
@@ -373,6 +382,56 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Leave request could not be reviewed.");
     } finally { setLeaveSaving(false); }
+  }
+
+  async function loadOnboardingTasks() {
+    if (!activeOrganization?.id) { setOnboardingTasks([]); return; }
+    setOnboardingLoading(true);
+    try {
+      const result = await apiRequest<{ tasks: OnboardingTask[] }>("/api/onboarding-tasks", {}, activeOrganization.id);
+      setOnboardingTasks(result.tasks);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load onboarding tasks.");
+    } finally { setOnboardingLoading(false); }
+  }
+
+  async function createOnboardingTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setOnboardingSaving(true);
+    try {
+      await apiRequest("/api/onboarding-tasks", {
+        method: "POST",
+        body: JSON.stringify({ employeeId: onboardingEmployeeId, title: onboardingTitle.trim(), description: onboardingDescription.trim(), dueDate: onboardingDueDate || null }),
+      }, activeOrganization.id);
+      setOnboardingTitle(""); setOnboardingDescription(""); setOnboardingDueDate(""); setOnboardingEmployeeId("");
+      setNotice("Onboarding task assigned. The employee has been notified if their account is linked.");
+      await loadOnboardingTasks();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not assign the onboarding task.");
+    } finally { setOnboardingSaving(false); }
+  }
+
+  async function updateOnboardingTask(task: OnboardingTask, status: OnboardingTask["status"]) {
+    if (!activeOrganization?.id) return;
+    try {
+      await apiRequest(`/api/onboarding-tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ status }) }, activeOrganization.id);
+      setOnboardingTasks(current => current.map(item => item.id === task.id ? { ...item, status, completedAt: status === "COMPLETED" ? new Date().toISOString() : null } : item));
+      setNotice("Onboarding task updated.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update onboarding task.");
+    }
+  }
+
+  async function deleteOnboardingTask(task: OnboardingTask) {
+    if (!activeOrganization?.id || !window.confirm(`Remove “${task.title}” from this onboarding checklist?`)) return;
+    try {
+      await apiRequest(`/api/onboarding-tasks/${task.id}`, { method: "DELETE" }, activeOrganization.id);
+      setOnboardingTasks(current => current.filter(item => item.id !== task.id));
+      setNotice("Onboarding task removed.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not remove onboarding task.");
+    }
   }
 
   async function loadPerformanceGoals() {
@@ -668,6 +727,7 @@ export default function App() {
     if (active === "Leave management") void loadLeaveAdminData();
     if (active === "Departments") void loadDepartments();
     if (active === "Documents") void loadEmployeeDocuments();
+    if (active === "Onboarding") void loadOnboardingTasks();
     if (active === "Performance") void loadPerformanceGoals();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
@@ -1098,6 +1158,28 @@ export default function App() {
   }
 
   function renderWorkspaceView() {
+    if (active === "Onboarding") {
+      const isEmployee = activeOrganization?.role === "EMPLOYEE";
+      const pending = onboardingTasks.filter(task => task.status === "PENDING");
+      const inProgress = onboardingTasks.filter(task => task.status === "IN_PROGRESS");
+      const completed = onboardingTasks.filter(task => task.status === "COMPLETED");
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>{isEmployee ? "My onboarding checklist" : "Employee onboarding"}</h2><p>{isEmployee ? "Complete your assigned starter tasks and keep track of your progress." : "Give every new employee a clear, consistent start with assigned tasks and due dates."}</p></div><span className="demo-tag">NEW STARTER EXPERIENCE</span></div>
+        <div className="view-summary"><div><span>Total tasks</span><strong>{onboardingTasks.length}</strong></div><div><span>Pending</span><strong>{pending.length}</strong></div><div><span>In progress</span><strong>{inProgress.length}</strong></div><div><span>Completed</span><strong>{completed.length}</strong></div></div>
+        {!isEmployee && <form className="panel simple-panel onboarding-task-form" onSubmit={createOnboardingTask}>
+          <div><h2>Assign an onboarding task</h2><p>Create a checklist item for an employee. Linked employees receive an in-app notification.</p></div>
+          <label>Employee<select required value={onboardingEmployeeId} onChange={event=>setOnboardingEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status!=="Terminated").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>
+          <label>Task title<input required minLength={3} maxLength={160} value={onboardingTitle} onChange={event=>setOnboardingTitle(event.target.value)} placeholder="e.g. Complete workplace safety induction"/></label>
+          <label>Description<textarea maxLength={1500} value={onboardingDescription} onChange={event=>setOnboardingDescription(event.target.value)} placeholder="Add instructions, resources or completion criteria."/></label>
+          <label>Due date<input type="date" value={onboardingDueDate} onChange={event=>setOnboardingDueDate(event.target.value)}/></label>
+          <button className="btn primary" type="submit" disabled={onboardingSaving||!onboardingEmployeeId||onboardingTitle.trim().length<3}>{onboardingSaving?"Assigning…":"Assign task"}</button>
+        </form>}
+        <div className="panel simple-panel">
+          <div className="panel-title"><div><h2>{isEmployee ? "Your onboarding tasks" : "Onboarding task register"}</h2><p>{isEmployee ? "Update each task as you work through your induction." : "Track progress across employees and keep onboarding responsibilities visible."}</p></div><button className="btn secondary" onClick={()=>void loadOnboardingTasks()} disabled={onboardingLoading}>Refresh</button></div>
+          {onboardingLoading ? <div className="empty">Loading onboarding tasks…</div> : onboardingTasks.length===0 ? <div className="empty">No onboarding tasks yet. Assign the first checklist item above.</div> : <div className="table-scroll"><table><thead><tr>{!isEmployee&&<th>EMPLOYEE</th>}<th>TASK</th><th>DUE DATE</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{onboardingTasks.map(task=><tr key={task.id}>{!isEmployee&&<td><strong>{task.employee.name}</strong><small>{task.employee.department}</small></td>}<td><strong>{task.title}</strong><small>{task.description||"No additional instructions"}</small></td><td>{task.dueDate?new Date(task.dueDate).toLocaleDateString([],{day:"numeric",month:"short",year:"numeric"}):"—"}</td><td><span className={`status-pill ${task.status.toLowerCase().replace("_","-")}`}>{task.status.replace("_"," ")}</span></td><td><div className="onboarding-actions"><select aria-label={`Status for ${task.title}`} value={task.status} onChange={event=>void updateOnboardingTask(task,event.target.value as OnboardingTask["status"])}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select>{!isEmployee&&<button className="text-action danger" onClick={()=>void deleteOnboardingTask(task)}>Remove</button>}</div></td></tr>)}</tbody></table></div>}
+        </div>
+      </section>;
+    }
     if (active === "Performance") {
       const isEmployee = activeOrganization?.role === "EMPLOYEE";
       const activeGoals = performanceGoals.filter(goal => goal.status === "ACTIVE");
