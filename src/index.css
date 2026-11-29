@@ -221,3 +221,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .status.approved{background:#eaf7f0;color:#118152}
 .status.rejected{background:#fff0f0;color:#bd4545}
 @media(max-width:620px){.leave-form{grid-template-columns:1fr}.leave-form>div:first-child,.leave-form .leave-reason{grid-column:auto}.leave-form>.btn{width:100%}}
+
+
+.account-access{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.account-access select{max-width:150px;min-width:110px;padding:7px 9px;border:1px solid var(--line,#e5e7eb);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:12px}
+.invite-btn{padding:8px 11px!important;font-size:12px!important;white-space:nowrap}
+.muted{font-size:12px;color:var(--muted,#7b8494)}
