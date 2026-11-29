@@ -161,7 +161,7 @@ const assetCreateSchema = z.object({
   serialNumber: z.string().trim().max(120).default(""),
   manufacturer: z.string().trim().max(100).default(""),
   model: z.string().trim().max(100).default(""),
-  purchaseDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   purchaseCost: z.number().finite().min(0).nullable().optional(),
   condition: z.enum(["NEW", "GOOD", "FAIR", "POOR"]).default("GOOD"),
   notes: z.string().trim().max(2000).default(""),
@@ -171,7 +171,7 @@ const assetUpdateSchema = assetCreateSchema.partial().extend({
 }).refine(data => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 const assetAssignSchema = z.object({
   employeeId: z.string().trim().min(1),
-  dueBackAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  dueBackAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   notes: z.string().trim().max(1000).default(""),
 });
 const assetReturnSchema = z.object({
