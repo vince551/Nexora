@@ -492,7 +492,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
     (mimeType === "text/plain" && !content.includes(0));
   if (!signatureValid) return res.status(400).json({ success: false, message: "The file contents do not match the selected file type." });
-  const safeFileName = fileName.replace(/[\\/\\\\]/g, "_").replace(/[\\u0000-\\u001f\\u007f]/g, "_").slice(0, 180);
+  const safeFileName = fileName.replace(/[\\/\\\\]/g, "_").replace(/[\\x00-\\x1f\\x7f]/g, "_").slice(0, 180);
   const document = await prisma.$transaction(async (tx) => {
     const created = await tx.employeeDocument.create({
       data: {
@@ -510,7 +510,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
 }));
 
 app.get("/api/documents/:documentId/download", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (req.role !== "EMPLOYEE" && !canManageAccounts(req.role)) {
+  if (req.role !== "EMPLOYEE" && !canManageEmployeeDocuments(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to access employee documents." });
   }
   const document = await prisma.employeeDocument.findFirst({
