@@ -177,7 +177,7 @@ export default function App() {
     if (!activeOrganization?.id) return;
     setLeaveSaving(true);
     try {
-      await apiRequest("/api/leave-requests", { method: "POST", body: JSON.stringify({ employeeId: leaveEmployeeId, type: leaveType, startDate: leaveStartDate, endDate: leaveEndDate, reason: leaveReason.trim() }) }, activeOrganization.id);
+      await apiRequest("/api/leave-requests", { method: "POST", body: JSON.stringify({ ...(activeOrganization.role !== "EMPLOYEE" ? { employeeId: leaveEmployeeId } : {}), type: leaveType, startDate: leaveStartDate, endDate: leaveEndDate, reason: leaveReason.trim() }) }, activeOrganization.id);
       setLeaveReason(""); setLeaveEmployeeId("");
       setNotice("Leave request submitted for review.");
       await loadLeaveRequests();
