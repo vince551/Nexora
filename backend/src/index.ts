@@ -2025,15 +2025,14 @@ app.post("/api/compensation", requireAuth, requireOrganization, asyncRoute(async
     select: { id: true },
   });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
-  const current = await prisma.compensation.findFirst({
-    where: { organizationId: req.organizationId!, employeeId: employee.id, effectiveTo: null },
-    orderBy: { effectiveFrom: "desc" },
-    select: { id: true, effectiveFrom: true },
-  });
-  if (current && effectiveFrom <= current.effectiveFrom) {
-    return res.status(409).json({ success: false, message: "The new compensation date must be later than the current record's effective date." });
-  }
-  const record = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const current = await tx.compensation.findFirst({
+      where: { organizationId: req.organizationId!, employeeId: employee.id, effectiveTo: null },
+      orderBy: { effectiveFrom: "desc" },
+      select: { id: true, effectiveFrom: true },
+    });
+    if (current && effectiveFrom <= current.effectiveFrom) return { kind: "date_conflict" as const };
     if (current) {
       const previousDay = new Date(effectiveFrom.getTime() - 86400000);
       await tx.compensation.update({ where: { id: current.id }, data: { effectiveTo: previousDay } });
@@ -2043,9 +2042,10 @@ app.post("/api/compensation", requireAuth, requireOrganization, asyncRoute(async
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "COMPENSATION_UPDATED", entityType: "Compensation", entityId: created.id, metadata: { employeeId: employee.id, amount: parsed.data.amount, currency: parsed.data.currency, frequency: parsed.data.frequency } } });
-    return created;
+    return { kind: "created" as const, record: created };
   });
-  return res.status(201).json({ success: true, record });
+  if (outcome.kind === "date_conflict") return res.status(409).json({ success: false, message: "The new compensation date must be later than the current record's effective date." });
+  return res.status(201).json({ success: true, record: outcome.record });
 }));
 
 
