@@ -29,6 +29,10 @@ model Organization {
   slug        String       @unique
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
+  timezone    String       @default("UTC")
+  currency    String       @default("KES")
+  emailNotifications Boolean @default(true)
+  weeklySummary Boolean @default(false)
   memberships Membership[]
   employees   Employee[]
   employeeInvitations EmployeeInvitation[]
