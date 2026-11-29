@@ -306,3 +306,10 @@ td details summary{cursor:pointer;color:var(--accent,#2563eb);font-size:12px}
 .asset-actions .btn{justify-content:center;white-space:nowrap}
 @media(max-width:760px){.asset-form{grid-template-columns:repeat(2,minmax(0,1fr))}.asset-filters{align-items:stretch}.asset-filters input,.asset-filters select{flex:1;min-width:0}.asset-actions{min-width:125px}}
 @media(max-width:520px){.asset-form{grid-template-columns:1fr}.asset-form>div:first-child,.asset-form-wide{grid-column:auto}.asset-form>button{width:100%;justify-content:center}.asset-filters{flex-direction:column}.asset-filters input,.asset-filters select{width:100%}}
+
+
+.asset-history{margin-top:7px;font-size:10px;color:var(--muted,#788197)}
+.asset-history summary{cursor:pointer;color:var(--accent,#2563eb);font-weight:700}
+.asset-history p{display:grid;gap:3px;margin:7px 0;padding:7px;border-radius:7px;background:var(--surface-muted,#f6f8fb)}
+.asset-history p strong{font-size:10px;color:var(--text,#26304a)}
+.asset-history p small{font-size:9px;line-height:1.4}
