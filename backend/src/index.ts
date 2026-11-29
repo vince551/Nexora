@@ -855,9 +855,11 @@ app.post("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(
   }
   const employee = await prisma.employee.findFirst({ where: { id: employeeId!, organizationId: req.organizationId! }, select: { id: true, status: true } });
   if (!employee || employee.status === "TERMINATED") return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const dueDate = parsed.data.dueDate ? parseAttendanceDate(parsed.data.dueDate) : null;
+  if (parsed.data.dueDate && !dueDate) return res.status(400).json({ success: false, message: "Enter a valid goal due date." });
   const goal = await prisma.$transaction(async tx => {
     const created = await tx.performanceGoal.create({
-      data: { organizationId: req.organizationId!, employeeId: employee.id, title: parsed.data.title, description: parsed.data.description, dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate + "T00:00:00.000Z") : null, createdById: req.userId! },
+      data: { organizationId: req.organizationId!, employeeId: employee.id, title: parsed.data.title, description: parsed.data.description, dueDate, createdById: req.userId! },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_CREATED", entityType: "PerformanceGoal", entityId: created.id, metadata: { employeeId: employee.id, title: created.title } } });
@@ -874,6 +876,8 @@ app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, as
     select: { id: true, employeeId: true, title: true, progress: true, status: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Goal not found in this workspace." });
+  const dueDate = parsed.data.dueDate ? parseAttendanceDate(parsed.data.dueDate) : null;
+  if (parsed.data.dueDate && !dueDate) return res.status(400).json({ success: false, message: "Enter a valid goal due date." });
   if (req.role === "EMPLOYEE" && (parsed.data.status !== undefined || parsed.data.title !== undefined || parsed.data.description !== undefined || parsed.data.dueDate !== undefined)) {
     if (Object.keys(parsed.data).some(key => key !== "progress")) return res.status(403).json({ success: false, message: "Employees can update progress on their own goals only." });
   } else if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"].includes(req.role ?? "")) {
@@ -882,7 +886,7 @@ app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, as
   const goal = await prisma.$transaction(async tx => {
     const updated = await tx.performanceGoal.update({
       where: { id: existing.id },
-      data: { ...parsed.data, ...(parsed.data.progress !== undefined ? { status: parsed.data.progress === 100 ? "COMPLETED" : existing.status === "COMPLETED" ? "ACTIVE" : existing.status } : {}), ...(parsed.data.dueDate !== undefined ? { dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate + "T00:00:00.000Z") : null } : {}) },
+      data: { ...parsed.data, ...(parsed.data.progress !== undefined ? { status: parsed.data.progress === 100 ? "COMPLETED" : existing.status === "COMPLETED" ? "ACTIVE" : existing.status } : {}), ...(parsed.data.dueDate !== undefined ? { dueDate } : {}) },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_UPDATED", entityType: "PerformanceGoal", entityId: existing.id, metadata: { previousProgress: existing.progress, progress: updated.progress, previousStatus: existing.status, status: updated.status } } });
@@ -962,7 +966,8 @@ app.patch("/api/documents/:documentId/expiry", requireAuth, requireOrganization,
     select: { id: true, employeeId: true, title: true, expiresAt: true },
   });
   if (!document) return res.status(404).json({ success: false, message: "Document not found in this workspace." });
-  const nextExpiry = parsed.data.expiresAt ? new Date(`${parsed.data.expiresAt}T00:00:00.000Z`) : null;
+  const nextExpiry = parsed.data.expiresAt ? parseAttendanceDate(parsed.data.expiresAt) : null;
+  if (parsed.data.expiresAt && !nextExpiry) return res.status(400).json({ success: false, message: "Enter a valid document expiry date." });
   const updated = await prisma.$transaction(async (tx) => {
     const saved = await tx.employeeDocument.update({
       where: { id: document.id },
