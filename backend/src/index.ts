@@ -1524,14 +1524,34 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
     return res.status(409).json({ success: false, message: "An account with this email already exists. Sign in first, then accept the invitation." });
   }
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  const result = await prisma.$transaction(async (tx) => {
-    const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
-    await tx.membership.create({ data: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" } });
-    await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
-    await tx.employeeInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
-    await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
-    return user;
-  });
+  let result;
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.employeeInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+        data: { acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
+      const linked = await tx.employee.updateMany({
+        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
+        data: { userId: "pending-link" },
+      });
+      if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
+      const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
+      await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
+      await tx.membership.create({ data: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" } });
+      await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
+      return user;
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INVITATION_CLAIM_FAILED") {
+      return res.status(409).json({ success: false, message: "This invitation has already been used or the employee account was linked." });
+    }
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "An account with this email already exists. Sign in first, then accept the invitation." });
+    }
+    throw error;
+  }
   const refreshToken = randomBytes(48).toString("base64url");
   await prisma.refreshSession.create({ data: { userId: result.id, tokenHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } });
   setRefreshCookie(res, refreshToken);
@@ -1551,16 +1571,31 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
   if (!user || user.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(403).json({ success: false, message: "Sign in with the email address this invitation was sent to." });
   if (invitation.employee.userId && invitation.employee.userId !== user.id) return res.status(409).json({ success: false, message: "This employee record is already linked to another account." });
-  await prisma.$transaction(async (tx) => {
-    await tx.membership.upsert({
-      where: { userId_organizationId: { userId: user.id, organizationId: invitation.organizationId } },
-      create: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" },
-      update: {},
+  try {
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.employeeInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+        data: { acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
+      const linked = await tx.employee.updateMany({
+        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
+        data: { userId: user.id },
+      });
+      if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
+      await tx.membership.upsert({
+        where: { userId_organizationId: { userId: user.id, organizationId: invitation.organizationId } },
+        create: { userId: user.id, organizationId: invitation.organizationId, role: "EMPLOYEE" },
+        update: {},
+      });
+      await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
     });
-    await tx.employee.update({ where: { id: invitation.employeeId }, data: { userId: user.id } });
-    await tx.employeeInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
-    await tx.auditLog.create({ data: { organizationId: invitation.organizationId, userId: user.id, action: "EMPLOYEE_ACCOUNT_LINKED", entityType: "Employee", entityId: invitation.employeeId } });
-  });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INVITATION_CLAIM_FAILED") {
+      return res.status(409).json({ success: false, message: "This invitation has already been used or the employee account was linked." });
+    }
+    throw error;
+  }
   return res.json({ success: true, message: "Your employee account is now linked to this workspace." });
 }));
 
