@@ -359,6 +359,7 @@ const canManageAttendance = (role?: MembershipRole) =>
 
 
 app.get("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "Leave requests are available to workspace managers and HR." });
   const requests = await prisma.leaveRequest.findMany({
     where: { organizationId: req.organizationId! },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
