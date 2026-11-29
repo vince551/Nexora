@@ -5,6 +5,7 @@ import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string };
+type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
@@ -33,6 +34,14 @@ export default function App() {
   const [editTeam, setEditTeam] = useState("Unassigned");
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [employeeSaving, setEmployeeSaving] = useState(false);
+  const [managedDepartments, setManagedDepartments] = useState<Department[]>([]);
+  const [departmentLoading, setDepartmentLoading] = useState(false);
+  const [departmentSaving, setDepartmentSaving] = useState(false);
+  const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
+  const [selectedDepartment, setSelectedDepartment] = useState<Department | null>(null);
+  const [departmentName, setDepartmentName] = useState("");
+  const [departmentDescription, setDepartmentDescription] = useState("");
+  const [departmentHeadId, setDepartmentHeadId] = useState("");
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
@@ -94,6 +103,18 @@ export default function App() {
     return () => { cancelled = true; };
   }, [activeOrganization?.id]);
 
+
+  async function loadDepartments() {
+    if (!activeOrganization?.id) { setManagedDepartments([]); return; }
+    setDepartmentLoading(true);
+    try {
+      const result = await apiRequest<{ departments: Department[] }>("/api/departments", {}, activeOrganization.id);
+      setManagedDepartments(result.departments);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load departments.");
+    } finally { setDepartmentLoading(false); }
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setProfileSaving(true);
@@ -121,6 +142,34 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Employee could not be saved.");
     }
+  }
+
+  async function saveDepartment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setDepartmentSaving(true);
+    try {
+      const payload = { name: departmentName.trim(), description: departmentDescription.trim(), headEmployeeId: departmentHeadId || null };
+      if (editingDepartment) {
+        await apiRequest<{ department: Department }>(`/api/departments/${editingDepartment.id}`, { method: "PATCH", body: JSON.stringify(payload) }, activeOrganization.id);
+        setNotice("Department details updated.");
+      } else {
+        await apiRequest<{ department: Department }>("/api/departments", { method: "POST", body: JSON.stringify(payload) }, activeOrganization.id);
+        setNotice("Department created successfully.");
+      }
+      setEditingDepartment(null);
+      setDepartmentName(""); setDepartmentDescription(""); setDepartmentHeadId("");
+      await loadDepartments();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Department could not be saved.");
+    } finally { setDepartmentSaving(false); }
+  }
+
+  function openDepartmentEditor(department?: Department) {
+    setEditingDepartment(department ?? null);
+    setDepartmentName(department?.name ?? "");
+    setDepartmentDescription(department?.description ?? "");
+    setDepartmentHeadId(department?.headEmployeeId ?? "");
   }
 
   async function saveEmployee(event: FormEvent<HTMLFormElement>) {
@@ -158,7 +207,22 @@ export default function App() {
 
   function renderWorkspaceView() {
     if (active === "Employees") return <section className="panel workspace-view"><div className="panel-title"><div><h2>Employee directory</h2><p>Search and manage employee records for your organization.</p></div><div className="directory-actions"><select className="directory-filter" aria-label="Filter employees by status" value={employeeStatusFilter} onChange={e=>setEmployeeStatusFilter(e.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select><button className="btn primary" onClick={() => setShowAdd(true)}><Plus size={15}/> Add employee</button></div></div><div className="view-summary"><div><span>Total shown</span><strong>{allPeople.length}</strong></div><div><span>Departments</span><strong>{new Set(allPeople.map(p => p.department)).size}</strong></div><div><span>Active employees</span><strong>{customPeople.filter(p => p.status === "Active").length}</strong></div></div><div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>STATUS</th><th>WORK EMAIL</th><th/></tr></thead><tbody>{allPeople.map(p => <tr key={p.id ?? p.name}><td><div className="person"><span className={"avatar avatar-" + p.color}>{p.initials}</span><span><button className="person-link" onClick={() => setViewingEmployee(p)}>{p.name}</button><small>{p.role}</small></span></div></td><td>{p.department}</td><td><span className={"status " + p.status.toLowerCase().replace(" ", "-")}><i/>{p.status}</span></td><td>{p.email || "—"}</td><td><button className="icon-btn" aria-label={"Edit " + p.name} title="Edit employee" onClick={() => openEmployeeEditor(p)}><MoreHorizontal size={17}/></button></td></tr>)}</tbody></table>{allPeople.length === 0 && <div className="empty">No employees match “{search}”.</div>}</div><p className="demo-banner"><ShieldCheck size={15}/>{employeeLoading ? "Loading organization employee records…" : allPeople.length ? "Employee records are saved to this organization’s Nexora workspace." : "No employee records yet. Add your first employee to get started."}</p></section>;
-    if (active === "Departments") return <section className="workspace-view"><div className="view-intro"><div><h2>Teams and departments</h2><p>Live distribution based on saved employee records.</p></div><span className="demo-tag">LIVE WORKSPACE</span></div><div className="department-grid">{departments.map(d => <article className="panel department-card" key={d.name}><span className="department-symbol" style={{background: d.color + "20", color: d.color}}><Building2 size={20}/></span><h3>{d.name}</h3><div className="department-count">{d.count}<span> people</span></div><div className="progress-track"><i style={{width: d.percent + "%", background: d.color}}/></div><div className="department-meta"><span>{d.percent}% of workforce</span><button onClick={() => { setSearch(d.name === "People & Culture" ? "People" : d.name); setActive("Employees"); }}>View people <ArrowUpRight size={13}/></button></div></article>)}</div><div className="panel simple-panel"><h2>Department directory</h2><p>Counts reflect employee records saved in this workspace.</p>{departments.map(d => <div className="list-row" key={d.name}><span className="list-label"><i style={{background: d.color}}/>{d.name}</span><strong>{Math.round(customPeople.length * d.percent / 100)} people</strong><span className="list-muted">{d.percent}%</span></div>)}</div></section>;
+    if (active === "Departments") return <section className="workspace-view">
+      <div className="view-intro"><div><h2>Department management</h2><p>Create departments, assign department heads, and manage team membership.</p></div><button className="btn primary" onClick={() => openDepartmentEditor()}><Plus size={15}/> Create department</button></div>
+      <div className="view-summary"><div><span>Total departments</span><strong>{managedDepartments.length}</strong></div><div><span>Employees assigned</span><strong>{customPeople.filter(person => person.department && person.department !== "Unassigned").length}</strong></div><div><span>Without a department head</span><strong>{managedDepartments.filter(department => !department.headEmployee).length}</strong></div></div>
+      {departmentLoading ? <div className="panel simple-panel">Loading department records…</div> : managedDepartments.length === 0 ? <div className="panel simple-panel"><h2>No departments yet</h2><p>Create your first department. Existing employee department names are retained when the database migration runs.</p><button className="btn primary" onClick={() => openDepartmentEditor()}><Plus size={15}/> Create department</button></div> : <div className="department-grid">{managedDepartments.map((department, index) => {
+        const palette = ["#2563eb", "#16a36a", "#60a5fa", "#34a853", "#173b70", "#73c9a0"];
+        const color = palette[index % palette.length];
+        return <article className="panel department-card" key={department.id}>
+          <span className="department-symbol" style={{background: color + "20", color}}><Building2 size={20}/></span>
+          <h3>{department.name}</h3><div className="department-count">{department.employeeCount}<span> people</span></div>
+          <p>{department.description || "No department description yet."}</p>
+          <div className="department-meta"><span>{department.headEmployee ? "Head: " + department.headEmployee.name : "No department head assigned"}</span><button onClick={() => setSelectedDepartment(department)}>View members <ArrowUpRight size={13}/></button></div>
+          <div className="department-meta"><button onClick={() => openDepartmentEditor(department)}>Edit department <Settings2 size={13}/></button></div>
+        </article>;
+      })}</div>}
+      {selectedDepartment && <div className="panel simple-panel"><div className="panel-title"><div><h2>{selectedDepartment.name} members</h2><p>{selectedDepartment.description || "Department member directory."}</p></div><button className="btn secondary" onClick={() => setSelectedDepartment(null)}>Close</button></div><div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>JOB TITLE</th><th>STATUS</th><th>EMAIL</th></tr></thead><tbody>{selectedDepartment.employees.map(employee => <tr key={employee.id}><td>{employee.name}</td><td>{employee.jobTitle}</td><td>{employee.status.replace("_", " ")}</td><td>{employee.email}</td></tr>)}</tbody></table>{selectedDepartment.employees.length === 0 && <div className="empty">No employees are assigned to this department yet.</div>}</div></div>}
+    </section>;
     if (active === "Attendance") return <section className="workspace-view"><div className="view-intro"><div><h2>Attendance</h2><p>Attendance tracking is not yet connected to a real clock-in/out workflow.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Attendance records</h2><p>Once implemented, this area will show organization-scoped check-ins, check-outs, daily totals, and attendance reports. No sample attendance is presented as real data.</p></div></section>;
     if (active === "Leave management") return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Request submission and manager approval workflows are not yet connected.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Leave requests</h2><p>This module needs persistent leave requests, leave balances, approval history, and role-based actions. The previous simulated approval buttons have been removed so they cannot be mistaken for real decisions.</p></div></section>;
     if (active === "Payroll") return <section className="workspace-view"><div className="view-intro"><div><h2>Payroll</h2><p>Payroll calculations and payments are not implemented yet.</p></div><span className="demo-tag">NOT CONNECTED</span></div><div className="panel simple-panel"><h2>Payroll readiness</h2><p>Before this module can process real pay, Nexora needs employee compensation records, jurisdiction-specific tax and statutory deductions, approval controls, payslip generation, audit trails, and a secure payment provider integration. No invented payroll totals or simulated pay runs are shown here.</p></div></section>;
@@ -199,6 +263,7 @@ export default function App() {
         <footer className="footer"><span>© 2026 Nexora Workforce</span><span><i/> Organization workspace</span><a href="mailto:support@nexora.app">Need a hand?</a></footer>
       </div>
     </main>
+    {editingDepartment !== null || departmentName || departmentDescription || departmentHeadId ? <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!departmentSaving){setEditingDepartment(null);setDepartmentName("");setDepartmentDescription("");setDepartmentHeadId("")}}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="department-form-title"><button className="modal-close icon-btn" onClick={()=>{setEditingDepartment(null);setDepartmentName("");setDepartmentDescription("");setDepartmentHeadId("")}} aria-label="Close" disabled={departmentSaving}><X size={18}/></button><span className="modal-kicker">WORKSPACE STRUCTURE</span><h2 id="department-form-title">{editingDepartment ? "Edit department" : "Create department"}</h2><p>Department records belong to the current organization workspace.</p><form onSubmit={saveDepartment}><label>Department name<input required minLength={2} maxLength={100} value={departmentName} onChange={e=>setDepartmentName(e.target.value)} placeholder="e.g. Engineering"/></label><label>Description<textarea maxLength={500} value={departmentDescription} onChange={e=>setDepartmentDescription(e.target.value)} placeholder="What does this department do?"/></label><label>Department head<select value={departmentHeadId} onChange={e=>setDepartmentHeadId(e.target.value)}><option value="">No department head</option>{customPeople.map(person=>person.id ? <option key={person.id} value={person.id}>{person.name} — {person.role}</option> : null)}</select></label><button className="btn primary submit" type="submit" disabled={departmentSaving}>{departmentSaving ? "Saving…" : editingDepartment ? "Save changes" : "Create department"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Department changes are recorded in the audit log.</small></section></div> : null}
     {viewingEmployee&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setViewingEmployee(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="employee-profile-title"><button className="modal-close icon-btn" onClick={()=>setViewingEmployee(null)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">EMPLOYEE PROFILE</span><h2 id="employee-profile-title">{viewingEmployee.name}</h2><p>Employee information saved in this organization workspace.</p><div className="employee-profile-details"><div><small>Job title</small><strong>{viewingEmployee.role}</strong></div><div><small>Work email</small><strong>{viewingEmployee.email || "Not provided"}</strong></div><div><small>Department</small><strong>{viewingEmployee.department}</strong></div><div><small>Employment status</small><strong>{viewingEmployee.status}</strong></div></div><button className="btn primary submit" onClick={()=>{const person=viewingEmployee;setViewingEmployee(null);openEmployeeEditor(person)}}>Edit employee details</button></section></div>}
     {editingEmployee&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!employeeSaving)setEditingEmployee(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-employee-title"><button className="modal-close icon-btn" onClick={()=>setEditingEmployee(null)} aria-label="Close" disabled={employeeSaving}><X size={18}/></button><span className="modal-kicker">EMPLOYEE DIRECTORY</span><h2 id="edit-employee-title">Edit employee</h2><p>Update this employee's details and employment status in the current workspace.</p><form onSubmit={saveEmployee}><label>Full name<input required minLength={2} maxLength={120} value={editName} onChange={e=>setEditName(e.target.value)}/></label><label>Work email<input required type="email" maxLength={254} value={editEmail} onChange={e=>setEditEmail(e.target.value)}/></label><label>Job title<input required minLength={2} maxLength={120} value={editRole} onChange={e=>setEditRole(e.target.value)}/></label><label>Department<input required maxLength={100} value={editTeam} onChange={e=>setEditTeam(e.target.value)}/></label><label>Employment status<select value={editStatus} onChange={e=>setEditStatus(e.target.value)}><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select></label><button className="btn primary submit" type="submit" disabled={employeeSaving}>{employeeSaving?"Saving…":"Save changes"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Changes are recorded in the organization audit log.</small></section></div>}
     {showProfile&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProfile(false)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" aria-describedby="profile-description"><button className="modal-close icon-btn" onClick={()=>setShowProfile(false)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">YOUR ACCOUNT</span><h2 id="profile-title">Edit your profile</h2><p id="profile-description">Update the name and email address associated with your Nexora account.</p><form onSubmit={saveProfile}><label>Full name<input required minLength={2} maxLength={100} value={profileName} onChange={e=>setProfileName(e.target.value)} placeholder="Your full name"/></label><label>Email address<input required type="email" maxLength={254} value={profileEmail} onChange={e=>setProfileEmail(e.target.value)} placeholder="you@company.com"/></label><button className="btn primary submit" type="submit" disabled={profileSaving}>{profileSaving?"Saving…":"Save profile"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Changes are saved to your Nexora account.</small></section></div>}
