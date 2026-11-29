@@ -111,6 +111,13 @@ const employeeSchema = z.object({
   jobTitle: z.string().trim().min(2).max(120),
   department: z.string().trim().min(1).max(100).default("Unassigned"),
 });
+const employeeUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email().max(254).optional(),
+  jobTitle: z.string().trim().min(2).max(120).optional(),
+  department: z.string().trim().min(1).max(100).optional(),
+  status: z.enum(["ACTIVE", "ON_LEAVE", "INACTIVE", "TERMINATED"]).optional(),
+}).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
 app.get("/health", asyncRoute(async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;
@@ -263,6 +270,37 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
       return created;
     });
     return res.status(201).json({ success: true, employee });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
+    }
+    throw error;
+  }
+}));
+
+app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to update employees." });
+  }
+  const parsed = employeeUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
+  const existing = await prisma.employee.findFirst({
+    where: { id: req.params.employeeId, organizationId: req.organizationId! },
+    select: { id: true },
+  });
+  if (!existing) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  try {
+    const employee = await prisma.$transaction(async (tx) => {
+      const updated = await tx.employee.update({
+        where: { id: existing.id },
+        data: { ...parsed.data, ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}) },
+      });
+      await tx.auditLog.create({
+        data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_UPDATED", entityType: "Employee", entityId: updated.id, metadata: parsed.data },
+      });
+      return updated;
+    });
+    return res.json({ success: true, employee });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
       return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
