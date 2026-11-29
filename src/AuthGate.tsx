@@ -23,7 +23,7 @@ function AuthScreen({ children }: Props) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setBusy(true);
     try {
-      if (mode === "invite") await acceptInvitation(invitationToken, name.trim(), password);
+      if (mode === "invite") { await acceptInvitation(invitationToken, name.trim(), password); window.history.replaceState({}, "", window.location.pathname); }
       else if (mode === "signup") await register(name.trim(), email.trim(), password, organizationName.trim());
       else await login(email.trim(), password);
     } catch (cause) {
