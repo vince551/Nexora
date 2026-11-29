@@ -6,6 +6,7 @@ import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type PerformanceReview = { id: string; reviewPeriod: string; rating: number; summary: string; strengths: string; improvements: string; nextPeriodGoals: string; publishedAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceGoal = { id: string; title: string; description: string; dueDate: string | null; progress: number; status: "ACTIVE" | "COMPLETED" | "CANCELLED"; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; expiresAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
@@ -155,6 +156,15 @@ export default function App() {
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
   const [performanceGoals, setPerformanceGoals] = useState<PerformanceGoal[]>([]);
+  const [performanceReviews, setPerformanceReviews] = useState<PerformanceReview[]>([]);
+  const [reviewEmployeeId, setReviewEmployeeId] = useState("");
+  const [reviewPeriod, setReviewPeriod] = useState(new Date().getFullYear().toString());
+  const [reviewRating, setReviewRating] = useState("3");
+  const [reviewSummary, setReviewSummary] = useState("");
+  const [reviewStrengths, setReviewStrengths] = useState("");
+  const [reviewImprovements, setReviewImprovements] = useState("");
+  const [reviewNextGoals, setReviewNextGoals] = useState("");
+  const [reviewSaving, setReviewSaving] = useState(false);
   const [performanceLoading, setPerformanceLoading] = useState(false);
   const [performanceSaving, setPerformanceSaving] = useState(false);
   const [performanceEmployeeId, setPerformanceEmployeeId] = useState("");
@@ -368,8 +378,12 @@ export default function App() {
     if (!activeOrganization?.id) { setPerformanceGoals([]); return; }
     setPerformanceLoading(true);
     try {
-      const result = await apiRequest<{ goals: PerformanceGoal[] }>("/api/performance-goals", {}, activeOrganization.id);
-      setPerformanceGoals(result.goals);
+      const [goalResult, reviewResult] = await Promise.all([
+        apiRequest<{ goals: PerformanceGoal[] }>("/api/performance-goals", {}, activeOrganization.id),
+        apiRequest<{ reviews: PerformanceReview[] }>("/api/performance-reviews", {}, activeOrganization.id),
+      ]);
+      setPerformanceGoals(goalResult.goals);
+      setPerformanceReviews(reviewResult.reviews);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load performance goals.");
     } finally { setPerformanceLoading(false); }
@@ -398,6 +412,31 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not save the performance goal.");
     } finally { setPerformanceSaving(false); }
+  }
+
+  async function publishPerformanceReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setReviewSaving(true);
+    try {
+      await apiRequest("/api/performance-reviews", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId: reviewEmployeeId,
+          reviewPeriod: reviewPeriod.trim(),
+          rating: Number(reviewRating),
+          summary: reviewSummary.trim(),
+          strengths: reviewStrengths.trim(),
+          improvements: reviewImprovements.trim(),
+          nextPeriodGoals: reviewNextGoals.trim(),
+        }),
+      }, activeOrganization.id);
+      setReviewSummary(""); setReviewStrengths(""); setReviewImprovements(""); setReviewNextGoals("");
+      setNotice("Performance review published. The employee has been notified if their account is linked.");
+      await loadPerformanceGoals();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not publish the performance review.");
+    } finally { setReviewSaving(false); }
   }
 
   async function updatePerformanceProgress(goal: PerformanceGoal, progress: number) {
@@ -1073,6 +1112,21 @@ export default function App() {
           <label>Target date<input type="date" value={performanceDueDate} onChange={event=>setPerformanceDueDate(event.target.value)}/></label>
           <button className="btn primary" type="submit" disabled={performanceSaving||!performanceTitle.trim()||(!isEmployee&&!performanceEmployeeId)}>{performanceSaving?"Saving…":"Create goal"}</button>
         </form>
+        {!isEmployee && <form className="panel simple-panel performance-review-form" onSubmit={publishPerformanceReview}>
+          <div><h2>Publish a performance review</h2><p>Record a structured review and share it with an employee.</p></div>
+          <label>Employee<select required value={reviewEmployeeId} onChange={event=>setReviewEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status!=="Terminated").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>
+          <label>Review period<input required maxLength={40} value={reviewPeriod} onChange={event=>setReviewPeriod(event.target.value)} placeholder="e.g. 2026 Q4"/></label>
+          <label>Overall rating<select value={reviewRating} onChange={event=>setReviewRating(event.target.value)}><option value="1">1 — Needs significant improvement</option><option value="2">2 — Needs improvement</option><option value="3">3 — Meets expectations</option><option value="4">4 — Exceeds expectations</option><option value="5">5 — Outstanding</option></select></label>
+          <label className="performance-review-wide">Review summary<textarea required minLength={10} maxLength={2000} value={reviewSummary} onChange={event=>setReviewSummary(event.target.value)} placeholder="Summarize performance during this review period."/></label>
+          <label>Strengths<textarea maxLength={1500} value={reviewStrengths} onChange={event=>setReviewStrengths(event.target.value)} placeholder="Key strengths and achievements."/></label>
+          <label>Development areas<textarea maxLength={1500} value={reviewImprovements} onChange={event=>setReviewImprovements(event.target.value)} placeholder="Areas for improvement and support."/></label>
+          <label className="performance-review-wide">Goals for next period<textarea maxLength={1500} value={reviewNextGoals} onChange={event=>setReviewNextGoals(event.target.value)} placeholder="Suggested objectives for the next review period."/></label>
+          <button className="btn primary" type="submit" disabled={reviewSaving||!reviewEmployeeId||reviewSummary.trim().length<10}>{reviewSaving?"Publishing…":"Publish review"}</button>
+        </form>}
+        <div className="panel simple-panel">
+          <div className="panel-title"><div><h2>{isEmployee ? "My performance reviews" : "Published performance reviews"}</h2><p>{isEmployee ? "Reviews shared with your employee account." : "Published reviews are visible to the reviewed employee."}</p></div></div>
+          {performanceReviews.length===0?<div className="empty">No performance reviews have been published yet.</div>:<div className="performance-review-list">{performanceReviews.map(review=><article className="performance-review-card" key={review.id}><div className="performance-goal-heading"><div><h3>{review.reviewPeriod}</h3><p>{isEmployee?"Your review":review.employee.name+" · "+review.employee.department}</p></div><span className="performance-rating">{review.rating}/5</span></div><p>{review.summary}</p>{review.strengths&&<div><strong>Strengths</strong><p>{review.strengths}</p></div>}{review.improvements&&<div><strong>Development areas</strong><p>{review.improvements}</p></div>}{review.nextPeriodGoals&&<div><strong>Next-period goals</strong><p>{review.nextPeriodGoals}</p></div>}<small>Published {new Date(review.publishedAt).toLocaleDateString()}</small></article>)}</div>}
+        </div>
         <div className="panel simple-panel">
           <div className="panel-title"><div><h2>{isEmployee ? "My goals" : "Team goals"}</h2><p>{isEmployee ? "Only goals linked to your employee record are displayed." : "Goals are visible only inside this organization workspace."}</p></div><button className="btn secondary" onClick={()=>void loadPerformanceGoals()} disabled={performanceLoading}>Refresh</button></div>
           {performanceLoading?<div className="empty">Loading performance goals…</div>:performanceGoals.length===0?<div className="empty">No performance goals yet. Create the first goal above.</div>:<div className="performance-goal-list">{performanceGoals.map(goal=><article className="performance-goal-card" key={goal.id}>
