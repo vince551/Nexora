@@ -6,6 +6,7 @@ import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
+type OffboardingCase = { id: string; lastWorkingDay: string; reason: string; notes: string; status: "OPEN" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string }; tasks: Array<{ id: string; title: string; description: string; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null }> };
 type OnboardingTask = { id: string; title: string; description: string; dueDate: string | null; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceReview = { id: string; reviewPeriod: string; rating: number; summary: string; strengths: string; improvements: string; nextPeriodGoals: string; publishedAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PerformanceGoal = { id: string; title: string; description: string; dueDate: string | null; progress: number; status: "ACTIVE" | "COMPLETED" | "CANCELLED"; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
@@ -27,6 +28,7 @@ const navigation = [
   { name: "Employees", icon: Users },
   { name: "Documents", icon: FileText },
   { name: "Onboarding", icon: ClipboardCheck },
+  { name: "Offboarding", icon: ClipboardList },
   { name: "Performance", icon: Activity },
   { name: "Departments", icon: Building2 },
   { name: "Attendance", icon: CalendarDays },
@@ -158,6 +160,13 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
+  const [offboardingCases, setOffboardingCases] = useState<OffboardingCase[]>([]);
+  const [offboardingLoading, setOffboardingLoading] = useState(false);
+  const [offboardingSaving, setOffboardingSaving] = useState(false);
+  const [offboardingEmployeeId, setOffboardingEmployeeId] = useState("");
+  const [offboardingDate, setOffboardingDate] = useState("");
+  const [offboardingReason, setOffboardingReason] = useState("");
+  const [offboardingNotes, setOffboardingNotes] = useState("");
   const [onboardingTasks, setOnboardingTasks] = useState<OnboardingTask[]>([]);
   const [onboardingLoading, setOnboardingLoading] = useState(false);
   const [onboardingSaving, setOnboardingSaving] = useState(false);
@@ -382,6 +391,52 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Leave request could not be reviewed.");
     } finally { setLeaveSaving(false); }
+  }
+
+  async function loadOffboardingCases() {
+    if (!activeOrganization?.id) { setOffboardingCases([]); return; }
+    setOffboardingLoading(true);
+    try {
+      const result = await apiRequest<{ cases: OffboardingCase[] }>("/api/offboarding-cases", {}, activeOrganization.id);
+      setOffboardingCases(result.cases);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not load offboarding cases."); }
+    finally { setOffboardingLoading(false); }
+  }
+
+  async function createOffboardingCase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setOffboardingSaving(true);
+    const tasks = [
+      { title: "Complete knowledge and work handover", description: "Document responsibilities, open work and hand over ownership." },
+      { title: "Return company property", description: "Collect keys, ID cards, devices, tools and other assigned assets." },
+      { title: "Revoke system and facility access", description: "Coordinate account, application, email and premises access removal." },
+      { title: "Reconcile final pay and benefits", description: "Review outstanding salary, leave, benefits and approved deductions." },
+      { title: "Conduct exit interview", description: "Record feedback and complete the employee exit discussion where applicable." },
+    ];
+    try {
+      await apiRequest("/api/offboarding-cases", { method: "POST", body: JSON.stringify({ employeeId: offboardingEmployeeId, lastWorkingDay: offboardingDate, reason: offboardingReason.trim(), notes: offboardingNotes.trim(), tasks }) }, activeOrganization.id);
+      setOffboardingEmployeeId(""); setOffboardingDate(""); setOffboardingReason(""); setOffboardingNotes("");
+      setNotice("Offboarding case created with five clearance tasks. The employee record remains active until their final working day.");
+      await loadOffboardingCases();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not create the offboarding case."); }
+    finally { setOffboardingSaving(false); }
+  }
+
+  async function updateOffboardingTask(taskId: string, status: "PENDING" | "IN_PROGRESS" | "COMPLETED") {
+    if (!activeOrganization?.id) return;
+    try {
+      await apiRequest(`/api/offboarding-tasks/${taskId}`, { method: "PATCH", body: JSON.stringify({ status }) }, activeOrganization.id);
+      await loadOffboardingCases(); setNotice("Clearance task updated.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not update the clearance task."); }
+  }
+
+  async function closeOffboardingCase(record: OffboardingCase) {
+    if (!activeOrganization?.id || !window.confirm(`Close the offboarding case for ${record.employee.name}? Every clearance task must be complete.`)) return;
+    try {
+      await apiRequest(`/api/offboarding-cases/${record.id}`, { method: "PATCH", body: JSON.stringify({ status: "COMPLETED" }) }, activeOrganization.id);
+      await loadOffboardingCases(); setNotice("Offboarding case closed. Update the employee status to Terminated on their final working day to revoke workspace access.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not close the offboarding case."); }
   }
 
   async function loadOnboardingTasks() {
@@ -728,6 +783,7 @@ export default function App() {
     if (active === "Departments") void loadDepartments();
     if (active === "Documents") void loadEmployeeDocuments();
     if (active === "Onboarding") void loadOnboardingTasks();
+    if (active === "Offboarding") void loadOffboardingCases();
     if (active === "Performance") void loadPerformanceGoals();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
@@ -1158,6 +1214,33 @@ export default function App() {
   }
 
   function renderWorkspaceView() {
+    if (active === "Offboarding") {
+      const canStartOffboarding = ["OWNER", "ADMIN", "HR_MANAGER"].includes(activeOrganization?.role ?? "");
+      const openCases = offboardingCases.filter(record => record.status !== "COMPLETED");
+      const completedCases = offboardingCases.filter(record => record.status === "COMPLETED");
+      const outstanding = offboardingCases.reduce((count, record) => count + record.tasks.filter(task => task.status !== "COMPLETED").length, 0);
+      return <section className="workspace-view">
+        <div className="view-intro"><div><h2>Employee offboarding</h2><p>Coordinate employee exits, company-property returns, access removal and final clearance.</p></div><span className="demo-tag">EXIT & CLEARANCE MANAGEMENT</span></div>
+        <div className="view-summary"><div><span>Total cases</span><strong>{offboardingCases.length}</strong></div><div><span>Open cases</span><strong>{openCases.length}</strong></div><div><span>Outstanding tasks</span><strong>{outstanding}</strong></div><div><span>Completed cases</span><strong>{completedCases.length}</strong></div></div>
+        {canStartOffboarding && <form className="panel simple-panel offboarding-form" onSubmit={createOffboardingCase}>
+          <div><h2>Start an offboarding case</h2><p>Set the final working day and create a standard five-step clearance checklist.</p></div>
+          <label>Employee<select required value={offboardingEmployeeId} onChange={event=>setOffboardingEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status!=="Terminated"&&!offboardingCases.some(record=>record.employee.id===person.id&&record.status!=="COMPLETED")).map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label>
+          <label>Last working day<input type="date" required value={offboardingDate} onChange={event=>setOffboardingDate(event.target.value)}/></label>
+          <label>Exit reason<input maxLength={500} value={offboardingReason} onChange={event=>setOffboardingReason(event.target.value)} placeholder="e.g. Resignation, contract end, retirement"/></label>
+          <label>HR notes<textarea maxLength={2000} value={offboardingNotes} onChange={event=>setOffboardingNotes(event.target.value)} placeholder="Internal handover notes and exit arrangements."/></label>
+          <button className="btn primary" type="submit" disabled={offboardingSaving||!offboardingEmployeeId||!offboardingDate}>{offboardingSaving?"Creating case…":"Create offboarding case"}</button>
+        </form>}
+        <div className="panel simple-panel"><div className="panel-title"><div><h2>Exit clearance register</h2><p>Complete each clearance item before closing a case.</p></div><button className="btn secondary" onClick={()=>void loadOffboardingCases()} disabled={offboardingLoading}>Refresh</button></div>
+          {offboardingLoading?<div className="empty">Loading offboarding cases…</div>:offboardingCases.length===0?<div className="empty">No offboarding cases have been started.</div>:<div className="offboarding-case-list">{offboardingCases.map(record=><article className="offboarding-case" key={record.id}>
+            <div className="offboarding-case-heading"><div><h3>{record.employee.name}</h3><p>{record.employee.jobTitle} · {record.employee.department}</p><small>Last working day: {new Date(record.lastWorkingDay).toLocaleDateString([],{day:"numeric",month:"short",year:"numeric"})} · {record.reason||"No reason recorded"}</small></div><span className={`offboarding-case-status offboarding-case-${record.status.toLowerCase().replace("_","-")}`}>{record.status.replace("_"," ")}</span></div>
+            {record.notes&&<p className="offboarding-notes">{record.notes}</p>}
+            <div className="offboarding-task-list">{record.tasks.map(task=><div className="offboarding-task" key={task.id}><div><strong>{task.title}</strong><small>{task.description}</small></div><select aria-label={`Clearance status: ${task.title}`} value={task.status} disabled={record.status==="COMPLETED"} onChange={event=>void updateOffboardingTask(task.id,event.target.value as "PENDING"|"IN_PROGRESS"|"COMPLETED")}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select></div>)}</div>
+            {record.status!=="COMPLETED"&&canStartOffboarding&&<div className="offboarding-case-footer"><span>{record.tasks.filter(task=>task.status==="COMPLETED").length} of {record.tasks.length} clearance tasks complete</span><button className="btn primary" disabled={record.tasks.length===0||record.tasks.some(task=>task.status!=="COMPLETED")} onClick={()=>void closeOffboardingCase(record)}>Close offboarding case</button></div>}
+          </article>)}</div>}
+        </div>
+        <small className="demo-note"><ShieldCheck size={13}/> Closing a case does not itself terminate the employee account. Update the employee status to Terminated on the final working day; this revokes their workspace membership.</small>
+      </section>;
+    }
     if (active === "Onboarding") {
       const isEmployee = activeOrganization?.role === "EMPLOYEE";
       const pending = onboardingTasks.filter(task => task.status === "PENDING");
