@@ -113,15 +113,28 @@ const employeeDocumentSchema = z.object({
   fileName: z.string().trim().min(1).max(180),
   mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]),
   fileBase64: z.string().min(1).max(5_600_000),
-  expiresAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 const documentExpirySchema = z.object({
-  expiresAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable(),
+  expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
 });
 
 const DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 const documentUploadLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
+const performanceGoalSchema = z.object({
+  employeeId: z.string().trim().min(1).optional(),
+  title: z.string().trim().min(3).max(160),
+  description: z.string().trim().max(1500).default(""),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+});
+const performanceGoalUpdateSchema = z.object({
+  progress: z.number().int().min(0).max(100).optional(),
+  status: z.enum(["ACTIVE", "COMPLETED", "CANCELLED"]).optional(),
+  title: z.string().trim().min(3).max(160).optional(),
+  description: z.string().trim().max(1500).optional(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+}).refine(data => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 const employeeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
@@ -451,6 +464,65 @@ app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (
     },
     organization: employee.organization,
   });
+}));
+
+app.get("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const goals = await prisma.performanceGoal.findMany({
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
+  });
+  return res.json({ success: true, goals });
+}));
+
+app.post("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const parsed = performanceGoalSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the goal details.", errors: parsed.error.flatten() });
+  const canAssign = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "");
+  let employeeId = parsed.data.employeeId;
+  if (req.role === "EMPLOYEE") {
+    const ownEmployee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+    if (!ownEmployee) return res.status(404).json({ success: false, message: "Your employee record is not linked to this account." });
+    employeeId = ownEmployee.id;
+  } else if (!canAssign || !employeeId) {
+    return res.status(403).json({ success: false, message: "You do not have permission to assign goals." });
+  }
+  const employee = await prisma.employee.findFirst({ where: { id: employeeId!, organizationId: req.organizationId! }, select: { id: true, status: true } });
+  if (!employee || employee.status === "TERMINATED") return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const goal = await prisma.$transaction(async tx => {
+    const created = await tx.performanceGoal.create({
+      data: { organizationId: req.organizationId!, employeeId: employee.id, title: parsed.data.title, description: parsed.data.description, dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate + "T00:00:00.000Z") : null, createdById: req.userId! },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_CREATED", entityType: "PerformanceGoal", entityId: created.id, metadata: { employeeId: employee.id, title: created.title } } });
+    return created;
+  });
+  return res.status(201).json({ success: true, goal });
+}));
+
+app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const parsed = performanceGoalUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the goal update.", errors: parsed.error.flatten() });
+  const existing = await prisma.performanceGoal.findFirst({
+    where: { id: req.params.goalId, organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
+    select: { id: true, employeeId: true, title: true, progress: true, status: true },
+  });
+  if (!existing) return res.status(404).json({ success: false, message: "Goal not found in this workspace." });
+  if (req.role === "EMPLOYEE" && (parsed.data.status !== undefined || parsed.data.title !== undefined || parsed.data.description !== undefined || parsed.data.dueDate !== undefined)) {
+    if (Object.keys(parsed.data).some(key => key !== "progress")) return res.status(403).json({ success: false, message: "Employees can update progress on their own goals only." });
+  } else if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"].includes(req.role ?? "")) {
+    return res.status(403).json({ success: false, message: "You do not have permission to update this goal." });
+  }
+  const goal = await prisma.$transaction(async tx => {
+    const updated = await tx.performanceGoal.update({
+      where: { id: existing.id },
+      data: { ...parsed.data, ...(parsed.data.dueDate !== undefined ? { dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate + "T00:00:00.000Z") : null } : {}) },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_UPDATED", entityType: "PerformanceGoal", entityId: existing.id, metadata: { previousProgress: existing.progress, progress: updated.progress, previousStatus: existing.status, status: updated.status } } });
+    return updated;
+  });
+  return res.json({ success: true, goal });
 }));
 
 app.get("/api/documents", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
