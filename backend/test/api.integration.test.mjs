@@ -91,6 +91,9 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(newCookie && newCookie !== oldCookie);
   const replay = await api("/api/auth/refresh", { method: "POST", cookie: oldCookie });
   assert.equal(replay.response.status, 401);
+  const replayedFamilyRefresh = await api("/api/auth/refresh", { method: "POST", cookie: newCookie });
+  assert.equal(replayedFamilyRefresh.response.status, 401,
+    "Replaying a revoked refresh token must revoke the active descendant in the same token family.");
   const logout = await api("/api/auth/logout", { method: "POST", cookie: newCookie });
   assert.equal(logout.response.status, 200);
   const loggedOutRefresh = await api("/api/auth/refresh", { method: "POST", cookie: newCookie });
