@@ -11,6 +11,7 @@ type AuditLogItem = { id: string; action: string; entityType: string; entityId: 
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
 type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
+type MyPayrollStatement = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: PayrollItem["employee"]; run: { id: string; periodStart: string; periodEnd: string; currency: string; status: "APPROVED"; approvedAt: string | null } };
 type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
 type PublicHoliday = { id: string; name: string; date: string };
@@ -90,6 +91,8 @@ export default function App() {
   const [compensationHistoryEmployee, setCompensationHistoryEmployee] = useState<CompensationRecord["employee"] | null>(null);
   const [compensationHistoryLoading, setCompensationHistoryLoading] = useState(false);
   const [payrollRuns, setPayrollRuns] = useState<PayrollRun[]>([]);
+  const [myPayrollStatements, setMyPayrollStatements] = useState<MyPayrollStatement[]>([]);
+  const [myPayrollLoading, setMyPayrollLoading] = useState(false);
   const [payrollRunsLoading, setPayrollRunsLoading] = useState(false);
   const [payrollRunSaving, setPayrollRunSaving] = useState(false);
   const [payrollRunStart, setPayrollRunStart] = useState(new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
@@ -361,6 +364,7 @@ export default function App() {
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
     if (active === "Payroll") { void loadCompensation(); void loadPayrollRuns(); }
+    if (activeOrganization?.role === "EMPLOYEE" && active === "Overview") void loadMyPayrollStatements();
   }, [active, activeOrganization?.id, attendanceDate]);
 
   useEffect(() => { if (active === "Leave management" && activeOrganization?.id) void loadLeaveAdminData(); }, [leaveYear]);
@@ -443,6 +447,17 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load audit history.");
     } finally { setAuditLoading(false); }
+  }
+
+  async function loadMyPayrollStatements() {
+    if (!activeOrganization?.id || activeOrganization.role !== "EMPLOYEE") { setMyPayrollStatements([]); return; }
+    setMyPayrollLoading(true);
+    try {
+      const result = await apiRequest<{ statements: MyPayrollStatement[] }>("/api/my-payroll-statements", {}, activeOrganization.id);
+      setMyPayrollStatements(result.statements);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load your payroll statements.");
+    } finally { setMyPayrollLoading(false); }
   }
 
   async function loadPayrollRuns() {
@@ -902,7 +917,7 @@ export default function App() {
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> YOUR PEOPLE, AT A GLANCE</div><h1>{active==="Overview"?`Good morning, ${user?.name?.split(" ")[0] ?? "there"}`:active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons"><button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>{canManageAccounts && <button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
-        {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && <section className="workspace-view"><div className="view-intro"><div><h2>Your workspace</h2><p>Your personal employee dashboard.</p></div><span className="demo-tag">EMPLOYEE</span></div><div className="view-summary"><div><span>Employee</span><strong>{customPeople[0]?.name ?? user?.name ?? "—"}</strong></div><div><span>Department</span><strong>{customPeople[0]?.department ?? "—"}</strong></div><div><span>Job title</span><strong>{customPeople[0]?.role ?? "—"}</strong></div></div><div className="department-grid"><article className="panel department-card"><span className="department-symbol"><CalendarDays size={20}/></span><h3>My attendance</h3><p>Record your daily check-in and check-out.</p><button className="btn primary" onClick={()=>setActive("Attendance")}>Open attendance</button></article><article className="panel department-card"><span className="department-symbol"><CalendarDays size={20}/></span><h3>My leave</h3><p>Submit and track time-off requests.</p><button className="btn primary" onClick={()=>setActive("Leave management")}>Open leave requests</button></article><article className="panel department-card"><span className="department-symbol"><ShieldCheck size={20}/></span><h3>My account</h3><p>Update your personal account details.</p><button className="btn secondary" onClick={()=>{setProfileName(user?.name??"");setProfileEmail(user?.email??"");setShowProfile(true)}}>Edit profile</button></article></div></section>}
+        {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && <section className="workspace-view"><div className="view-intro"><div><h2>Your workspace</h2><p>Your personal employee dashboard.</p></div><span className="demo-tag">EMPLOYEE</span></div><div className="view-summary"><div><span>Employee</span><strong>{customPeople[0]?.name ?? user?.name ?? "—"}</strong></div><div><span>Department</span><strong>{customPeople[0]?.department ?? "—"}</strong></div><div><span>Job title</span><strong>{customPeople[0]?.role ?? "—"}</strong></div></div><div className="department-grid"><article className="panel department-card"><span className="department-symbol"><CalendarDays size={20}/></span><h3>My attendance</h3><p>Record your daily check-in and check-out.</p><button className="btn primary" onClick={()=>setActive("Attendance")}>Open attendance</button></article><article className="panel department-card"><span className="department-symbol"><CalendarDays size={20}/></span><h3>My leave</h3><p>Submit and track time-off requests.</p><button className="btn primary" onClick={()=>setActive("Leave management")}>Open leave requests</button></article><article className="panel department-card"><span className="department-symbol"><ShieldCheck size={20}/></span><h3>My account</h3><p>Update your personal account details.</p><button className="btn secondary" onClick={()=>{setProfileName(user?.name??"");setProfileEmail(user?.email??"");setShowProfile(true)}}>Edit profile</button></article></div></section>}<section className="panel simple-panel employee-statements"><div className="view-intro"><div><h2>My payroll statements</h2><p>Approved payroll statements assigned to your employee record.</p></div><span className="demo-tag">PRIVATE</span></div>{myPayrollLoading?<div className="empty">Loading your statements…</div>:myPayrollStatements.length===0?<div className="empty">No approved payroll statements are available yet.</div>:<div className="table-wrap"><table><thead><tr><th>Pay period</th><th>Net pay</th><th>Approved</th><th>Statement</th></tr></thead><tbody>{myPayrollStatements.map(statement=><tr key={statement.id}><td>{statement.run.periodStart.slice(0,10)} – {statement.run.periodEnd.slice(0,10)}</td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:statement.run.currency}).format(Number(statement.netPay))}</td><td>{statement.run.approvedAt?new Date(statement.run.approvedAt).toLocaleDateString():"—"}</td><td><button className="btn secondary" onClick={()=>printPayrollStatement({...statement.run,items:[]},statement)}><Download size={14}/> Print / PDF</button></td></tr>)}</tbody></table></div>}<p className="muted-note">Statements show approved values entered by payroll administrators. Deductions are not independently calculated by Nexora.</p></section>
         {active === "Overview" && activeOrganization?.role !== "EMPLOYEE" && <><section className="metrics">
           <article className="metric"><div className="metric-top">Total employees<span className="metric-icon purple"><Users size={18}/></span></div><div className="metric-value">{customPeople.length}</div><p>Across all departments</p></article>
           <article className="metric"><div className="metric-top">Attendance<span className="metric-icon green"><Activity size={18}/></span></div><div className="metric-value">{attendanceRecords.filter(record=>record.checkInAt).length}</div><p>Employees checked in today</p></article>
