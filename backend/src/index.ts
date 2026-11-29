@@ -113,6 +113,10 @@ const employeeDocumentSchema = z.object({
   fileName: z.string().trim().min(1).max(180),
   mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]),
   fileBase64: z.string().min(1).max(5_600_000),
+  expiresAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+});
+const documentExpirySchema = z.object({
+  expiresAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable(),
 });
 
 const DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
@@ -474,7 +478,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
   }
   const parsed = employeeDocumentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the document details and choose a supported file." });
-  const { employeeId, title, category, fileName, mimeType, fileBase64 } = parsed.data;
+  const { employeeId, title, category, fileName, mimeType, fileBase64, expiresAt } = parsed.data;
   const employee = await prisma.employee.findFirst({
     where: { id: employeeId, organizationId: req.organizationId! },
     select: { id: true, name: true },
@@ -507,6 +511,36 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     return created;
   });
   return res.status(201).json({ success: true, document });
+}));
+
+app.patch("/api/documents/:documentId/expiry", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only HR, administrators and owners can update document expiry dates." });
+  }
+  const parsed = documentExpirySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a valid expiry date or clear the date." });
+  const document = await prisma.employeeDocument.findFirst({
+    where: { id: req.params.documentId, organizationId: req.organizationId! },
+    select: { id: true, employeeId: true, title: true, expiresAt: true },
+  });
+  if (!document) return res.status(404).json({ success: false, message: "Document not found in this workspace." });
+  const nextExpiry = parsed.data.expiresAt ? new Date(`${parsed.data.expiresAt}T00:00:00.000Z`) : null;
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.employeeDocument.update({
+      where: { id: document.id },
+      data: { expiresAt: nextExpiry },
+      select: { id: true, expiresAt: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: req.organizationId!, userId: req.userId!,
+        action: "EMPLOYEE_DOCUMENT_EXPIRY_UPDATED", entityType: "EmployeeDocument", entityId: document.id,
+        metadata: { employeeId: document.employeeId, title: document.title, previousExpiresAt: document.expiresAt?.toISOString() ?? null, expiresAt: nextExpiry?.toISOString() ?? null },
+      },
+    });
+    return saved;
+  });
+  return res.json({ success: true, document: updated });
 }));
 
 app.get("/api/documents/:documentId/download", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
