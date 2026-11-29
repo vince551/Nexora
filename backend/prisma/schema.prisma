@@ -38,6 +38,7 @@ model Organization {
   employeeInvitations EmployeeInvitation[]
   departments Department[]
   auditLogs   AuditLog[]
+  notifications Notification[]
   attendanceRecords Attendance[]
   leaveRequests LeaveRequest[]
   compensations Compensation[]
@@ -58,6 +59,7 @@ model User {
   employeeLinks  Employee[]
   refreshSessions RefreshSession[]
   auditLogs      AuditLog[]
+  notifications  Notification[]
 }
 
 model Membership {
@@ -292,6 +294,23 @@ model RefreshSession {
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+}
+
+
+model Notification {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  type           String
+  title          String
+  message        String
+  href           String       @default("")
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, organizationId, readAt, createdAt])
 }
 
 model AuditLog {
