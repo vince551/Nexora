@@ -123,7 +123,7 @@ const departmentUpdateSchema = z.object({
 }).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
 const leaveRequestSchema = z.object({
-  employeeId: z.string().trim().min(1),
+  employeeId: z.string().trim().min(1).optional(),
   type: z.enum(["ANNUAL", "SICK", "PERSONAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER"]),
   startDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
   endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
@@ -277,7 +277,9 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
 
 app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const employees = await prisma.employee.findMany({
-    where: { organizationId: req.organizationId! }, orderBy: { name: "asc" },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}) },
+    include: { user: { select: { id: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
+    orderBy: { name: "asc" },
   });
   return res.json({ success: true, employees });
 }));
@@ -353,7 +355,7 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 
 
 const attendanceActionSchema = z.object({
-  employeeId: z.string().trim().min(1),
+  employeeId: z.string().trim().min(1).optional(),
   note: z.string().trim().max(500).optional().default(""),
 });
 function parseAttendanceDate(value: unknown) {
@@ -366,9 +368,12 @@ const canManageAttendance = (role?: MembershipRole) =>
 
 
 app.get("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "Leave requests are available to workspace managers and HR." });
+  const ownEmployee = req.role === "EMPLOYEE"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })
+    : null;
+  if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to view leave requests." });
   const requests = await prisma.leaveRequest.findMany({
-    where: { organizationId: req.organizationId! },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     orderBy: [{ status: "asc" }, { startDate: "asc" }, { createdAt: "desc" }],
   });
@@ -376,13 +381,18 @@ app.get("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asyn
 }));
 
 app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to create leave requests." });
+  if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to create leave requests." });
   const parsed = leaveRequestSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the leave request details." });
   const startDate = parseAttendanceDate(parsed.data.startDate);
   const endDate = parseAttendanceDate(parsed.data.endDate);
   if (!startDate || !endDate || endDate < startDate) return res.status(400).json({ success: false, message: "The leave end date must be on or after the start date." });
-  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  const ownEmployee = req.role === "EMPLOYEE"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId!, status: "ACTIVE" }, select: { id: true } })
+    : null;
+  const targetEmployeeId = req.role === "EMPLOYEE" ? ownEmployee?.id : parsed.data.employeeId;
+  if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your active employee record could not be found in this workspace." });
+  const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
   const overlap = await prisma.leaveRequest.findFirst({
     where: { organizationId: req.organizationId!, employeeId: employee.id, status: { in: ["PENDING", "APPROVED"] }, startDate: { lte: endDate }, endDate: { gte: startDate } },
@@ -398,6 +408,21 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
     return created;
   });
   return res.status(201).json({ success: true, request });
+}));
+
+app.patch("/api/leave-requests/:requestId/cancel", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "Only employees can cancel their own requests here." });
+  const employee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Your employee record could not be found." });
+  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, employeeId: employee.id }, select: { id: true, status: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Leave request not found." });
+  if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be cancelled." });
+  const updated = await prisma.$transaction(async (tx) => {
+    const request = await tx.leaveRequest.update({ where: { id: existing.id }, data: { status: "CANCELLED" }, include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "LEAVE_REQUEST_CANCELLED", entityType: "LeaveRequest", entityId: request.id } });
+    return request;
+  });
+  return res.json({ success: true, request: updated });
 }));
 
 app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -437,10 +462,15 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
 }));
 
 app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
+  if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
   const parsed = attendanceActionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid employee." });
-  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  const ownEmployee = req.role === "EMPLOYEE"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId!, status: "ACTIVE" }, select: { id: true } })
+    : null;
+  const targetEmployeeId = req.role === "EMPLOYEE" ? ownEmployee?.id : parsed.data.employeeId;
+  if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your active employee record could not be found." });
+  const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
   const now = new Date();
   const date = new Date(now.toISOString().slice(0, 10) + "T00:00:00.000Z");
@@ -454,10 +484,15 @@ app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRout
 }));
 
 app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
+  if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to record attendance." });
   const parsed = attendanceActionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid employee." });
-  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId! }, select: { id: true } });
+  const ownEmployee = req.role === "EMPLOYEE"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })
+    : null;
+  const targetEmployeeId = req.role === "EMPLOYEE" ? ownEmployee?.id : parsed.data.employeeId;
+  if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your employee record could not be found." });
+  const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
   const date = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
   const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
