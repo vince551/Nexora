@@ -45,7 +45,8 @@ Implemented application modules include:
 - Attendance recording and employee self-service check-in/check-out.
 - Leave requests, employee cancellation of pending requests, manager/HR review, configurable leave policies, public holiday calendars, and leave-balance summaries.
 - Workspace settings, audit logs, and CSV exports.
-- Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.\n- Draft payroll runs with employee line items, manually entered gross pay and deductions, calculated net amounts, and owner/administrator approval locks.
+- Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.
+- Draft payroll runs with employee line items, manually entered gross pay and deductions, calculated net amounts, and owner/administrator approval locks.
 
 The payroll workspace supports manual draft preparation and approval only. Net pay is calculated as entered gross pay minus manually entered deductions. Nexora does not yet calculate PAYE, NSSF, SHIF, housing levy, statutory contributions, payslips, or salary payments. Do not use draft runs as a live payroll or payment system until jurisdiction-specific statutory rules, policy configuration, approvals, payslip generation, and payment controls have been implemented and reviewed.
 
