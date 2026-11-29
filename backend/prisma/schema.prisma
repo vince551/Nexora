@@ -350,6 +350,7 @@ model EmployeeDocument {
   mimeType       String
   sizeBytes      Int
   category       DocumentCategory @default(OTHER)
+  expiresAt      DateTime?        @db.Date
   content        Bytes
   createdAt      DateTime         @default(now())
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
