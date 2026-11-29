@@ -115,7 +115,7 @@ export default function App() {
           department: record.department,
           status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
           initials: record.name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase(),
-          color: "blue",
+          color: "blue", accountLinked: !!record.user, accountRole: record.user?.memberships?.[0]?.role,
         }));
         setCustomPeople(loaded);
       } catch (error) {
