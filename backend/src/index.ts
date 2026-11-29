@@ -1010,6 +1010,30 @@ app.get("/api/leave-balances", requireAuth, requireOrganization, asyncRoute(asyn
 }));
 
 
+app.get("/api/my-payroll-statements", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "This endpoint is for employee self-service accounts." });
+  const employee = await prisma.employee.findFirst({
+    where: { organizationId: req.organizationId!, userId: req.userId! },
+    select: { id: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Your employee record is not linked to this account." });
+  const runs = await prisma.payrollRun.findMany({
+    where: { organizationId: req.organizationId!, status: "APPROVED", items: { some: { employeeId: employee.id } } },
+    include: {
+      items: {
+        where: { employeeId: employee.id },
+        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      },
+    },
+    orderBy: { periodStart: "desc" },
+  });
+  const statements = runs.flatMap(run => run.items.map(item => ({
+    ...item,
+    run: { id: run.id, periodStart: run.periodStart, periodEnd: run.periodEnd, currency: run.currency, status: run.status, approvedAt: run.approvedAt },
+  })));
+  return res.json({ success: true, statements });
+}));
+
 app.get("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view payroll runs." });
