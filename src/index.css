@@ -231,3 +231,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 
 .audit-metadata{max-width:280px;max-height:180px;overflow:auto;margin:8px 0 0;padding:10px;border-radius:9px;background:var(--surface-muted,#f4f6f8);font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}
 td details summary{cursor:pointer;color:var(--accent,#2563eb);font-size:12px}
+
+
+.modal-divider{height:1px;background:var(--line,#e5e7eb);margin:22px 0 18px}
+.modal h3{margin:0 0 6px;font-size:16px}
