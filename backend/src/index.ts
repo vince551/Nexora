@@ -141,12 +141,12 @@ const onboardingTaskSchema = z.object({
   employeeId: z.string().trim().min(1),
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().max(1500).default(""),
-  dueDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 const onboardingTaskUpdateSchema = z.object({
   title: z.string().trim().min(3).max(160).optional(),
   description: z.string().trim().max(1500).optional(),
-  dueDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]).optional(),
 }).refine(data => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 const performanceGoalUpdateSchema = z.object({
