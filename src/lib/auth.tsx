@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./api";
 
 export type NexoraUser = { id: string; name: string; email: string };
-export type NexoraOrganization = { id: string; name: string; slug: string; role: string };
+export type NexoraOrganization = { id: string; name: string; slug: string; role: string; logoData?: string | null };
 type AuthResponse = { success: boolean; accessToken: string; user: NexoraUser; organization?: NexoraOrganization; organizations?: NexoraOrganization[] };
 type AuthContextValue = {
   user: NexoraUser | null;
@@ -18,6 +18,8 @@ type AuthContextValue = {
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateOrganizationName: (organizationId: string, name: string) => void;
   selectOrganization: (organizationId: string) => void;
+  createOrganization: (name: string) => Promise<void>;
+  updateOrganizationLogo: (organizationId: string, logoData: string | null) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -81,6 +83,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function changePassword(currentPassword: string, newPassword: string) {
     await apiRequest("/api/auth/password", { method: "PATCH", body: JSON.stringify({ currentPassword, newPassword }) });
   }
+  function updateOrganizationLogo(organizationId: string, logoData: string | null) {
+    setOrganizations(current => current.map(org => org.id === organizationId ? { ...org, logoData } : org));
+    setActiveOrganization(current => current?.id === organizationId ? { ...current, logoData } : current);
+  }
+  async function createOrganization(name: string) {
+    await apiRequest("/api/organizations", { method: "POST", body: JSON.stringify({ name }) });
+    const refreshed = await apiRequest<{ organizations: NexoraOrganization[] }>("/api/auth/me");
+    setOrganizations(refreshed.organizations);
+    const created = refreshed.organizations.find(org => !organizations.some(existing => existing.id === org.id));
+    setActiveOrganization(created ?? refreshed.organizations[refreshed.organizations.length - 1] ?? null);
+  }
   function updateOrganizationName(organizationId: string, name: string) {
     setOrganizations(current => current.map(org => org.id === organizationId ? { ...org, name } : org));
     setActiveOrganization(current => current?.id === organizationId ? { ...current, name } : current);
@@ -91,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
   const value = useMemo(() => ({
-    user, organizations, activeOrganization, loading, login, register, acceptInvitation, acceptExistingInvitation, logout, updateProfile, changePassword, updateOrganizationName,
+    user, organizations, activeOrganization, loading, login, register, acceptInvitation, acceptExistingInvitation, logout, updateProfile, changePassword, updateOrganizationName, createOrganization, updateOrganizationLogo,
     selectOrganization: (id: string) => setActiveOrganization(organizations.find((org) => org.id === id) ?? null),
   }), [user, organizations, activeOrganization, loading]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
