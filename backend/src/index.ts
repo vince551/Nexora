@@ -1961,9 +1961,14 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   return res.status(500).json({ success: false, message: "An unexpected server error occurred." });
 });
 
-const server = app.listen(PORT, () => console.log(`Nexora API listening on port ${PORT}`));
+export { app, prisma };
+
+let server: ReturnType<typeof app.listen> | undefined;
+if (process.env.NODE_ENV !== "test") {
+  server = app.listen(PORT, () => console.log(`Nexora API listening on port ${PORT}`));
+}
 async function shutdown() {
-  server.close();
+  if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
   await prisma.$disconnect();
 }
 process.on("SIGINT", () => void shutdown());
