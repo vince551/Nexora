@@ -781,6 +781,11 @@ app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, 
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
   if (employee.userId) return res.status(409).json({ success: false, message: "This employee already has an account." });
   const token = randomBytes(32).toString("base64url");
+  const now = new Date();
+  await prisma.employeeInvitation.updateMany({
+    where: { employeeId: employee.id, acceptedAt: null, expiresAt: { gt: now } },
+    data: { expiresAt: now },
+  });
   const invitation = await prisma.employeeInvitation.create({
     data: {
       organizationId: req.organizationId!, employeeId: employee.id, email: employee.email.toLowerCase(),
@@ -800,6 +805,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the invitation details and password. Passwords must be at least 10 characters." });
   const invitation = await prisma.employeeInvitation.findUnique({ where: { tokenHash: hashToken(parsed.data.token) }, include: { employee: true, organization: true } });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
+  if (invitation.employee.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(400).json({ success: false, message: "The employee email has changed. Ask an administrator to issue a new invitation." });
   if (invitation.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
   const email = invitation.email.toLowerCase();
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
@@ -829,6 +835,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid invitation token." });
   const invitation = await prisma.employeeInvitation.findUnique({ where: { tokenHash: hashToken(parsed.data.token) }, include: { employee: true, organization: true } });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
+  if (invitation.employee.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(400).json({ success: false, message: "The employee email has changed. Ask an administrator to issue a new invitation." });
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
   if (!user || user.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(403).json({ success: false, message: "Sign in with the email address this invitation was sent to." });
   if (invitation.employee.userId && invitation.employee.userId !== user.id) return res.status(409).json({ success: false, message: "This employee record is already linked to another account." });
