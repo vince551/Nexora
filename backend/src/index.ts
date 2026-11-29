@@ -816,9 +816,9 @@ app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async 
     return res.status(403).json({ success: false, message: "You do not have permission to view compensation records." });
   }
   const records = await prisma.compensation.findMany({
-    where: { organizationId: req.organizationId!, effectiveTo: null },
+    where: { organizationId: req.organizationId! },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
-    orderBy: [{ employee: { name: "asc" } }],
+    orderBy: [{ employee: { name: "asc" } }, { effectiveFrom: "desc" }],
   });
   return res.json({ success: true, records });
 }));
