@@ -8,7 +8,11 @@ type Person = { id?: string; name: string; email?: string; role: string; departm
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
-type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } }; type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
+type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
+type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
+type PublicHoliday = { id: string; name: string; date: string };
+type LeaveBalance = { employee: { id: string; name: string; email: string; jobTitle: string; department: string }; leaveTypes: Array<{ type: string; entitlement: number; carryForwardDays: number; usedDays: number; pendingDays: number; remainingDays: number; isPaid: boolean }> };
+ type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
@@ -79,6 +83,18 @@ export default function App() {
   const [compensationHistoryLoading, setCompensationHistoryLoading] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [leavePolicies, setLeavePolicies] = useState<LeavePolicy[]>([]);
+  const [publicHolidays, setPublicHolidays] = useState<PublicHoliday[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
+  const [leaveYear, setLeaveYear] = useState(new Date().getFullYear());
+  const [leavePolicyType, setLeavePolicyType] = useState("ANNUAL");
+  const [leaveEntitlement, setLeaveEntitlement] = useState("21");
+  const [leaveCarryForward, setLeaveCarryForward] = useState("0");
+  const [leavePolicyPaid, setLeavePolicyPaid] = useState(true);
+  const [leavePolicySaving, setLeavePolicySaving] = useState(false);
+  const [holidayName, setHolidayName] = useState("");
+  const [holidayDate, setHolidayDate] = useState("");
+  const [holidaySaving, setHolidaySaving] = useState(false);
   const [leaveLoading, setLeaveLoading] = useState(false);
   const [leaveSaving, setLeaveSaving] = useState(false);
   const [leaveEmployeeId, setLeaveEmployeeId] = useState("");
@@ -189,6 +205,60 @@ export default function App() {
     } finally { setLeaveLoading(false); }
   }
 
+  async function loadLeaveAdminData() {
+    if (!activeOrganization?.id) return;
+    try {
+      const [policyResult, holidayResult, balanceResult] = await Promise.all([
+        apiRequest<{ policies: LeavePolicy[] }>("/api/leave-policies", {}, activeOrganization.id),
+        apiRequest<{ holidays: PublicHoliday[] }>("/api/holidays?year=" + leaveYear, {}, activeOrganization.id),
+        apiRequest<{ balances: LeaveBalance[] }>("/api/leave-balances?year=" + leaveYear, {}, activeOrganization.id),
+      ]);
+      setLeavePolicies(policyResult.policies);
+      setPublicHolidays(holidayResult.holidays);
+      setLeaveBalances(balanceResult.balances);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load leave policies, holidays, and balances.");
+    }
+  }
+
+  async function saveLeavePolicy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setLeavePolicySaving(true);
+    try {
+      await apiRequest("/api/leave-policies", { method: "PUT", body: JSON.stringify({ type: leavePolicyType, annualEntitlementDays: Number(leaveEntitlement), carryForwardDays: Number(leaveCarryForward), isPaid: leavePolicyPaid }) }, activeOrganization.id);
+      setNotice("Leave policy saved for this workspace.");
+      await loadLeaveAdminData();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Leave policy could not be saved.");
+    } finally { setLeavePolicySaving(false); }
+  }
+
+  async function addPublicHoliday(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id) return;
+    setHolidaySaving(true);
+    try {
+      await apiRequest("/api/holidays", { method: "POST", body: JSON.stringify({ name: holidayName.trim(), date: holidayDate }) }, activeOrganization.id);
+      setHolidayName(""); setHolidayDate("");
+      setNotice("Public holiday added to the workspace calendar.");
+      await loadLeaveAdminData();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Holiday could not be added.");
+    } finally { setHolidaySaving(false); }
+  }
+
+  async function removePublicHoliday(id: string) {
+    if (!activeOrganization?.id) return;
+    try {
+      await apiRequest("/api/holidays/" + id, { method: "DELETE" }, activeOrganization.id);
+      setNotice("Holiday removed.");
+      await loadLeaveAdminData();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Holiday could not be removed.");
+    }
+  }
+
   async function createLeaveRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!activeOrganization?.id) return;
@@ -256,11 +326,14 @@ export default function App() {
     if (!activeOrganization?.id) return;
     if (active === "Attendance" || active === "Overview") void loadAttendance();
     if (active === "Leave management" || active === "Overview") void loadLeaveRequests();
+    if (active === "Leave management") void loadLeaveAdminData();
     if (active === "Departments") void loadDepartments();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
     if (active === "Payroll") void loadCompensation();
   }, [active, activeOrganization?.id, attendanceDate]);
+
+  useEffect(() => { if (active === "Leave management" && activeOrganization?.id) void loadLeaveAdminData(); }, [leaveYear]);
 
   async function loadWorkspaceSettings() {
     if (!activeOrganization?.id) return;
