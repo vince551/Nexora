@@ -516,7 +516,7 @@ app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, as
   const goal = await prisma.$transaction(async tx => {
     const updated = await tx.performanceGoal.update({
       where: { id: existing.id },
-      data: { ...parsed.data, ...(parsed.data.dueDate !== undefined ? { dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate + "T00:00:00.000Z") : null } : {}) },
+      data: { ...parsed.data, ...(parsed.data.progress !== undefined ? { status: parsed.data.progress === 100 ? "COMPLETED" : existing.status === "COMPLETED" ? "ACTIVE" : existing.status } : {}), ...(parsed.data.dueDate !== undefined ? { dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate + "T00:00:00.000Z") : null } : {}) },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_UPDATED", entityType: "PerformanceGoal", entityId: existing.id, metadata: { previousProgress: existing.progress, progress: updated.progress, previousStatus: existing.status, status: updated.status } } });
