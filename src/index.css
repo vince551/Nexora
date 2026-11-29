@@ -193,3 +193,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .directory-filter{height:36px;max-width:150px;padding:0 10px;border:1px solid #e4e9f1;border-radius:8px;background:#fff;color:#526178;font-size:10px;font-weight:600}
 .directory-filter:focus{outline:2px solid #2563eb30;border-color:#2563eb}
 @media(max-width:560px){.directory-actions{width:100%}.directory-filter{flex:1;max-width:none}.directory-actions .btn{white-space:nowrap}}
+
+
+/* Attendance management */
+.attendance-date{display:grid;gap:6px;font-size:10px;font-weight:700;color:#65718a}
+.attendance-date input,.attendance-entry input,.attendance-entry select{height:39px;border:1px solid #e2e8f0;border-radius:8px;padding:0 10px;background:#fff;color:#29334c;font:inherit;min-width:0}
+.attendance-entry{display:grid;grid-template-columns:1.2fr 1fr 1.2fr auto;align-items:end;gap:12px}
+.attendance-entry>div{align-self:center}
+.attendance-entry label{display:grid;gap:6px;font-size:10px;font-weight:700;color:#65718a}
+.attendance-entry .btn{height:39px;white-space:nowrap}
+.attendance-pending{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.attendance-pending span{background:#f0f5fb;border:1px solid #e2eaf3;border-radius:20px;padding:7px 11px;font-size:10px;color:#53617a}
+@media(max-width:850px){.attendance-entry{grid-template-columns:1fr 1fr}.attendance-entry>div{grid-column:1/-1}}
+@media(max-width:620px){.attendance-entry{grid-template-columns:1fr}.attendance-entry>div{grid-column:auto}.attendance-date{width:100%}.attendance-date input{width:100%}}
