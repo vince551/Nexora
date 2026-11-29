@@ -61,7 +61,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const oversizedBody = await fetch(baseUrl + "/api/auth/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: "a".repeat(6_000_000) }),
+    body: JSON.stringify({ email: "a".repeat(7_000_000) }),
   });
   assert.equal(oversizedBody.status, 413, "Oversized request bodies are rejected explicitly.");
 
