@@ -162,6 +162,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeys);
   }, []);
   useEffect(() => {
+    setAttendanceDate("");
+    setAttendanceToday("");
+  }, [activeOrganization?.id]);
+  useEffect(() => {
     let cancelled = false;
     async function loadWorkspace() {
       if (!activeOrganization?.id) { setCustomPeople([]); setEmployeeLoading(false); return; }
