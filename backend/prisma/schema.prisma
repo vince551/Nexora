@@ -31,6 +31,7 @@ model Organization {
   updatedAt   DateTime     @updatedAt
   memberships Membership[]
   employees   Employee[]
+  departments Department[]
   auditLogs   AuditLog[]
 }
 
@@ -71,8 +72,24 @@ model Employee {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departmentHeads Department[]
 
   @@unique([organizationId, email])
+  @@index([organizationId, createdAt])
+}
+
+model Department {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  description    String       @default("")
+  headEmployeeId String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  headEmployee   Employee?    @relation(fields: [headEmployeeId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, name])
   @@index([organizationId, createdAt])
 }
 
