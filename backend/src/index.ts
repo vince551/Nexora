@@ -1206,8 +1206,21 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
   if (run._count.items === 0) return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
   const approved = await prisma.$transaction(async (tx) => {
-    const updated = await tx.payrollRun.update({ where: { id: run.id }, data: { status: "APPROVED", approvedById: req.userId!, approvedAt: new Date() }, include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } } } } });
+    const updated = await tx.payrollRun.update({
+      where: { id: run.id },
+      data: { status: "APPROVED", approvedById: req.userId!, approvedAt: new Date() },
+      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true } } } } },
+    });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_RUN_APPROVED", entityType: "PayrollRun", entityId: updated.id } });
+    const notifications = updated.items.flatMap(item => item.employee.userId ? [{
+      organizationId: req.organizationId!,
+      userId: item.employee.userId,
+      type: "PAYROLL_STATEMENT",
+      title: "New payroll statement available",
+      message: `Your approved payroll statement for ${updated.periodStart.toISOString().slice(0, 10)} to ${updated.periodEnd.toISOString().slice(0, 10)} is now available.`,
+      href: "Overview",
+    }] : []);
+    if (notifications.length) await tx.notification.createMany({ data: notifications });
     return updated;
   });
   return res.json({ success: true, run: approved });
