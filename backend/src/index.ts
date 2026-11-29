@@ -921,6 +921,8 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
   const parsed = employeeDocumentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the document details and choose a supported file." });
   const { employeeId, title, category, fileName, mimeType, fileBase64, expiresAt } = parsed.data;
+  const expiryDate = expiresAt ? parseAttendanceDate(expiresAt) : null;
+  if (expiresAt && !expiryDate) return res.status(400).json({ success: false, message: "Enter a valid document expiry date." });
   const employee = await prisma.employee.findFirst({
     where: { id: employeeId, organizationId: req.organizationId! },
     select: { id: true, name: true },
@@ -943,7 +945,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     const created = await tx.employeeDocument.create({
       data: {
         organizationId: req.organizationId!, employeeId, uploadedById: req.userId!,
-        title, category, fileName: safeFileName, mimeType, sizeBytes: content.length, content,
+        title, category, fileName: safeFileName, mimeType, sizeBytes: content.length, content, expiresAt: expiryDate,
       },
       select: { id: true, employeeId: true, title: true, fileName: true, mimeType: true, sizeBytes: true, category: true, createdAt: true },
     });
