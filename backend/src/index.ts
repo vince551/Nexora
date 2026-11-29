@@ -138,8 +138,8 @@ const invitationAcceptSchema = z.object({
 const existingInvitationAcceptSchema = z.object({ token: z.string().trim().min(32).max(200) });
 const employeeRoleSchema = z.object({ role: z.enum(["ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]) });
 const payrollRunSchema = z.object({
-  periodStart: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-  periodEnd: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   currency: z.string().trim().regex(/^[A-Z]{3}$/),
 });
 const payrollItemSchema = z.object({
@@ -831,7 +831,7 @@ const leavePolicySchema = z.object({
 });
 const publicHolidaySchema = z.object({
   name: z.string().trim().min(2).max(120),
-  date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 function countLeaveWorkingDays(start: Date, end: Date, holidayKeys: Set<string>) {
   let count = 0;
