@@ -282,6 +282,25 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.deepEqual(competingApprovals.map(result => result.response.status).sort(), [200, 409],
     "Two overlapping pending leave requests must not both be approved concurrently.");
 
+  const compensationRaceBody = {
+    employeeId: employeeA.data.employee.id,
+    amount: 45000,
+    currency: "KES",
+    frequency: "MONTHLY",
+    effectiveFrom: "2026-12-01",
+    notes: "Concurrent compensation update test",
+  };
+  const competingCompensationUpdates = await Promise.all([
+    api("/api/compensation", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: compensationRaceBody }),
+    api("/api/compensation", { token: hrManager.token, organizationId: tenantA.organizationId, method: "POST", body: compensationRaceBody }),
+  ]);
+  assert.deepEqual(competingCompensationUpdates.map(result => result.response.status).sort(), [201, 409],
+    "Concurrent compensation changes cannot create two current records for one employee.");
+  const currentCompensationCount = await prisma.compensation.count({
+    where: { organizationId: tenantA.organizationId, employeeId: employeeA.data.employee.id, effectiveTo: null },
+  });
+  assert.equal(currentCompensationCount, 1, "Each employee must have at most one current compensation record.");
+
   const adminAccount = await register("tenant-admin-target");
   await prisma.membership.create({
     data: { userId: adminAccount.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
