@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { app, prisma } from "../dist/index.js";
+
+let server;
+let baseUrl;
+
+async function api(path, { token, organizationId, method = "GET", body } = {}) {
+  const response = await fetch(baseUrl + path, {
+    method,
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(organizationId ? { "x-organization-id": organizationId } : {}),
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json();
+  return { response, data };
+}
+
+async function register(suffix) {
+  const { response, data } = await api("/api/auth/register", {
+    method: "POST",
+    body: {
+      name: `CI User ${suffix}`,
+      email: `ci-${suffix}@nexora.test`,
+      password: "Nexora-CI-Password-123!",
+      organizationName: `CI Workspace ${suffix}`,
+    },
+  });
+  assert.equal(response.status, 201, JSON.stringify(data));
+  return { token: data.accessToken, organizationId: data.organization.id, userId: data.user.id };
+}
+
+before(async () => {
+  server = app.listen(0);
+  await new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  const address = server.address();
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+after(async () => {
+  await prisma.user.deleteMany({ where: { email: { startsWith: "ci-" } } });
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  await prisma.$disconnect();
+});
+
+test("health check, tenant isolation, asset custody and role permissions", async () => {
+  const health = await api("/health");
+  assert.equal(health.response.status, 200);
+  assert.equal(health.data.database, "connected");
+
+  const tenantA = await register("tenant-a");
+  const tenantB = await register("tenant-b");
+  const employeeA = await api("/api/employees", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { name: "Employee A", email: "employee-a@nexora.test", jobTitle: "Engineer", department: "Engineering" },
+  });
+  assert.equal(employeeA.response.status, 201, JSON.stringify(employeeA.data));
+
+  const employeeB = await api("/api/employees", {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+    body: { name: "Employee B", email: "employee-b@nexora.test", jobTitle: "Designer", department: "Design" },
+  });
+  assert.equal(employeeB.response.status, 201, JSON.stringify(employeeB.data));
+
+  const assetBody = {
+    name: "CI Laptop",
+    category: "IT Equipment",
+    assetTag: "CI-ASSET-001",
+    serialNumber: "CI-SERIAL-001",
+    condition: "GOOD",
+    notes: "Created by automated integration test",
+  };
+  const createdA = await api("/api/assets", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: assetBody,
+  });
+  assert.equal(createdA.response.status, 201, JSON.stringify(createdA.data));
+  const assetId = createdA.data.asset.id;
+
+  const sameTagInOtherTenant = await api("/api/assets", {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+    body: assetBody,
+  });
+  assert.equal(sameTagInOtherTenant.response.status, 201, "Asset tags are unique per organization, not globally.");
+
+  const listA = await api("/api/assets", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(listA.response.status, 200);
+  assert.equal(listA.data.assets.length, 1);
+  assert.equal(listA.data.assets[0].id, assetId);
+
+  const foreignWorkspaceHeader = await api("/api/assets", {
+    token: tenantA.token,
+    organizationId: tenantB.organizationId,
+  });
+  assert.equal(foreignWorkspaceHeader.response.status, 403, "A user cannot switch into a workspace without membership.");
+
+  const foreignToken = await api("/api/assets", {
+    token: tenantB.token,
+    organizationId: tenantA.organizationId,
+  });
+  assert.equal(foreignToken.response.status, 403, "A different tenant cannot read this workspace's assets.");
+
+  const crossTenantAssignment = await api(`/api/assets/${assetId}/assign`, {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { employeeId: employeeB.data.employee.id, dueBackAt: null },
+  });
+  assert.equal(crossTenantAssignment.response.status, 404, "An asset cannot be assigned to an employee from another tenant.");
+
+  const assignment = await api(`/api/assets/${assetId}/assign`, {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { employeeId: employeeA.data.employee.id, dueBackAt: "2026-12-15" },
+  });
+  assert.equal(assignment.response.status, 201, JSON.stringify(assignment.data));
+
+  const duplicateAssignment = await api(`/api/assets/${assetId}/assign`, {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { employeeId: employeeA.data.employee.id },
+  });
+  assert.equal(duplicateAssignment.response.status, 409, "An already assigned asset cannot be assigned twice.");
+
+  const returned = await api(`/api/assets/${assetId}/return`, {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { returnCondition: "MISSING", notes: "Marked missing in CI test" },
+  });
+  assert.equal(returned.response.status, 200, JSON.stringify(returned.data));
+
+  const assetAfterReturn = await prisma.asset.findFirst({ where: { id: assetId, organizationId: tenantA.organizationId } });
+  assert.equal(assetAfterReturn.status, "LOST");
+
+  const employeeRole = await register("employee-role");
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: employeeRole.userId, organizationId: employeeRole.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeCannotRegisterAsset = await api("/api/assets", {
+    token: employeeRole.token,
+    organizationId: employeeRole.organizationId,
+    method: "POST",
+    body: { ...assetBody, assetTag: "CI-EMPLOYEE-001" },
+  });
+  assert.equal(employeeCannotRegisterAsset.response.status, 403, "Employee role cannot register company assets.");
+});
