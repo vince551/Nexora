@@ -132,12 +132,6 @@ ON "PayrollItem"
 FOR EACH ROW
 EXECUTE FUNCTION "nexora_check_payroll_item_tenant"();
 
-CREATE TRIGGER "PayrollItem_tenant_guard"
-BEFORE INSERT OR UPDATE OF "payrollRunId", "employeeId"
-ON "PayrollItem"
-FOR EACH ROW
-EXECUTE FUNCTION "nexora_check_payroll_item_tenant"();
-
 CREATE OR REPLACE FUNCTION "nexora_check_department_head_tenant"()
 RETURNS trigger
 LANGUAGE plpgsql
