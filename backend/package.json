@@ -9,7 +9,8 @@
     "start": "prisma migrate deploy && node dist/index.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "db:dev": "prisma migrate dev"
+    "db:dev": "prisma migrate dev",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
