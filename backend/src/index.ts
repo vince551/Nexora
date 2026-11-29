@@ -1832,13 +1832,22 @@ app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, asy
   }
   const parsed = payrollItemSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check gross pay and deductions. Deductions cannot exceed gross pay." });
-  const run = await prisma.payrollRun.findFirst({ where: { id: req.params.runId, organizationId: req.organizationId! }, select: { id: true, status: true, currency: true } });
-  if (!run) return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
-  if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
-  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
-  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
-  const netPay = Math.round((parsed.data.grossPay - parsed.data.deductions) * 100) / 100;
-  const item = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "PayrollRun"
+      WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
+      FOR UPDATE
+    `;
+    if (!locked.length) return { kind: "run_missing" as const };
+    const run = await tx.payrollRun.findUnique({ where: { id: req.params.runId }, select: { id: true, organizationId: true, status: true } });
+    if (!run || run.organizationId !== req.organizationId) return { kind: "run_missing" as const };
+    if (run.status !== "DRAFT") return { kind: "run_locked" as const };
+    const employee = await tx.employee.findFirst({
+      where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (!employee) return { kind: "employee_missing" as const };
+    const netPay = Math.round((parsed.data.grossPay - parsed.data.deductions) * 100) / 100;
     const saved = await tx.payrollItem.upsert({
       where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: employee.id } },
       create: { payrollRunId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
@@ -1846,27 +1855,33 @@ app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, asy
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_ITEM_SAVED", entityType: "PayrollItem", entityId: saved.id, metadata: { runId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay } } });
-    return saved;
+    return { kind: "saved" as const, item: saved };
   });
-  return res.status(201).json({ success: true, item });
+  if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
+  if (outcome.kind === "employee_missing") return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  return res.status(201).json({ success: true, item: outcome.item });
 }));
 
 app.delete("/api/payroll-runs/:runId/items/:itemId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to remove payroll items." });
   }
-  const run = await prisma.payrollRun.findFirst({
-    where: { id: req.params.runId, organizationId: req.organizationId! },
-    select: { id: true, status: true },
-  });
-  if (!run) return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
-  if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
-  const item = await prisma.payrollItem.findFirst({
-    where: { id: req.params.itemId, payrollRunId: run.id },
-    select: { id: true, employeeId: true },
-  });
-  if (!item) return res.status(404).json({ success: false, message: "Payroll item not found in this run." });
-  await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "PayrollRun"
+      WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
+      FOR UPDATE
+    `;
+    if (!locked.length) return { kind: "run_missing" as const };
+    const run = await tx.payrollRun.findUnique({ where: { id: req.params.runId }, select: { id: true, organizationId: true, status: true } });
+    if (!run || run.organizationId !== req.organizationId) return { kind: "run_missing" as const };
+    if (run.status !== "DRAFT") return { kind: "run_locked" as const };
+    const item = await tx.payrollItem.findFirst({
+      where: { id: req.params.itemId, payrollRunId: run.id },
+      select: { id: true, employeeId: true },
+    });
+    if (!item) return { kind: "item_missing" as const };
     await tx.payrollItem.delete({ where: { id: item.id } });
     await tx.auditLog.create({
       data: {
@@ -1878,7 +1893,11 @@ app.delete("/api/payroll-runs/:runId/items/:itemId", requireAuth, requireOrganiz
         metadata: { runId: run.id, employeeId: item.employeeId },
       },
     });
+    return { kind: "removed" as const };
   });
+  if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
+  if (outcome.kind === "item_missing") return res.status(404).json({ success: false, message: "Payroll item not found in this run." });
   return res.json({ success: true });
 }));
 
@@ -1886,18 +1905,24 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can approve payroll runs." });
   }
-  const run = await prisma.payrollRun.findFirst({
-    where: { id: req.params.runId, organizationId: req.organizationId! },
-    include: { _count: { select: { items: true } } },
-  });
-  if (!run) return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
-  if (run.status !== "DRAFT") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
-  if (run._count.items === 0) return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
-  const approved = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "PayrollRun"
+      WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
+      FOR UPDATE
+    `;
+    if (!locked.length) return { kind: "run_missing" as const };
+    const run = await tx.payrollRun.findUnique({
+      where: { id: req.params.runId },
+      include: { _count: { select: { items: true } } },
+    });
+    if (!run || run.organizationId !== req.organizationId) return { kind: "run_missing" as const };
+    if (run.status !== "DRAFT") return { kind: "run_locked" as const };
+    if (run._count.items === 0) return { kind: "empty" as const };
     const updated = await tx.payrollRun.update({
       where: { id: run.id },
       data: { status: "APPROVED", approvedById: req.userId!, approvedAt: new Date() },
-      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true } } } } },
+      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_RUN_APPROVED", entityType: "PayrollRun", entityId: updated.id } });
     const notifications = updated.items.flatMap(item => item.employee.userId ? [{
@@ -1909,9 +1934,12 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
       href: "Overview",
     }] : []);
     if (notifications.length) await tx.notification.createMany({ data: notifications });
-    return updated;
+    return { kind: "approved" as const, run: updated };
   });
-  return res.json({ success: true, run: approved });
+  if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
+  if (outcome.kind === "empty") return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
+  return res.json({ success: true, run: outcome.run });
 }));
 
 app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
