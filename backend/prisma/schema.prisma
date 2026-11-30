@@ -101,6 +101,7 @@ model User {
   auditLogs      AuditLog[]
   notifications  Notification[]
   uploadedEmployeeDocuments EmployeeDocument[] @relation("UploadedEmployeeDocuments")
+  platformAdmin PlatformAdmin?
 }
 
 model Membership {
@@ -593,4 +594,12 @@ model OrganizationSubscription {
   plan               SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Restrict)
 
   @@index([planId, status])
+}
+
+
+model PlatformAdmin {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

@@ -64,4 +64,14 @@ Email delivery, email verification, password reset, and automated notification d
 
 Deploy the `backend` directory as a Node web service. Build command: `npm install && npm run db:generate && npm run build`. Start command: `npm start`. Configure `DATABASE_URL`, `ACCESS_TOKEN_SECRET`, `CORS_ORIGINS`, and `NODE_ENV=production` as backend environment variables. Set the frontend `VITE_API_URL` to the deployed API origin.
 
+### First platform administrator setup
+
+1. Generate a random secret of at least 32 characters (for example, with `openssl rand -hex 32`).
+2. Add it to the Render API environment as `PLATFORM_ADMIN_SETUP_TOKEN` and deploy the API.
+3. Sign in to Nexora using the account that should own the platform.
+4. Open **Platform setup** in the sidebar and submit the setup token once. The first successful setup creates the platform administrator record in PostgreSQL; subsequent bootstrap attempts are rejected.
+5. Remove `PLATFORM_ADMIN_SETUP_TOKEN` from Render after initialization and redeploy. The platform administrator record remains active; the setup endpoint will no longer be available.
+
+Platform administration is separate from organization membership roles. The first release is read-only: it exposes aggregate platform metrics and organization/subscription records without allowing cross-tenant edits.
+
 Do not commit environment files, database credentials, or token secrets.

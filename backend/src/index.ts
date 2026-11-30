@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { randomBytes, randomUUID, createHash } from "node:crypto";
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -46,6 +46,7 @@ app.use(cookieParser());
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false });
+const platformSetupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const refreshCookie = "nexora_refresh";
 const cookieOptions = {
   httpOnly: true,
@@ -86,6 +87,15 @@ const requireAuth = asyncRoute(async (req, res, next) => {
   }
 });
 
+const requirePlatformAdmin = asyncRoute(async (req, res, next) => {
+  const admin = await prisma.platformAdmin.findUnique({
+    where: { userId: req.userId! },
+    select: { id: true },
+  });
+  if (!admin) return res.status(403).json({ success: false, message: "Platform administrator access is required." });
+  return next();
+});
+
 const requireOrganization = asyncRoute(async (req, res, next) => {
   const organizationId = req.header("X-Organization-Id");
   if (!organizationId || !req.userId) return res.status(400).json({ success: false, message: "Select an organization workspace." });
@@ -106,6 +116,7 @@ const registerSchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
 });
 const passwordChangeSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(10).max(128) });
+const platformBootstrapSchema = z.object({ setupToken: z.string().min(32).max(256) });
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
@@ -278,6 +289,109 @@ const employeeUpdateSchema = z.object({
 }).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
 
+
+app.get("/api/platform/me", requireAuth, asyncRoute(async (req, res) => {
+  const [admin, adminCount] = await Promise.all([
+    prisma.platformAdmin.findUnique({ where: { userId: req.userId! }, select: { id: true, createdAt: true } }),
+    prisma.platformAdmin.count(),
+  ]);
+  return res.json({
+    success: true,
+    isPlatformAdmin: Boolean(admin),
+    canBootstrap: !admin && adminCount === 0 && Boolean(process.env.PLATFORM_ADMIN_SETUP_TOKEN),
+    platformAdminSince: admin?.createdAt ?? null,
+  });
+}));
+
+app.post("/api/platform/bootstrap", requireAuth, platformSetupLimiter, asyncRoute(async (req, res) => {
+  const parsed = platformBootstrapSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter the platform setup token provided in the API environment settings." });
+  const expected = process.env.PLATFORM_ADMIN_SETUP_TOKEN ?? "";
+  const supplied = parsed.data.setupToken;
+  if (expected.length < 32 || expected.length !== supplied.length ||
+      !timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(supplied, "utf8"))) {
+    return res.status(403).json({ success: false, message: "The platform setup token is invalid." });
+  }
+  try {
+    const admin = await prisma.$transaction(async (tx) => {
+      if (await tx.platformAdmin.count() > 0) return null;
+      return tx.platformAdmin.create({ data: { userId: req.userId! }, select: { id: true, createdAt: true } });
+    }, { isolationLevel: "Serializable" });
+    if (!admin) return res.status(409).json({ success: false, message: "Platform administration has already been initialized." });
+    return res.status(201).json({ success: true, message: "Platform administrator access has been initialized.", platformAdminSince: admin.createdAt });
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "Platform administration has already been initialized." });
+    }
+    throw error;
+  }
+}));
+
+app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const [organizations, users, employees, activeSubscriptions, plans] = await Promise.all([
+    prisma.organization.count(),
+    prisma.user.count(),
+    prisma.employee.count(),
+    prisma.organizationSubscription.count({ where: { status: "ACTIVE" } }),
+    prisma.subscriptionPlan.findMany({
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, isActive: true, _count: { select: { subscriptions: true } } },
+    }),
+  ]);
+  const recentOrganizations = await prisma.organization.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 8,
+    select: {
+      id: true, name: true, slug: true, createdAt: true,
+      _count: { select: { employees: true, memberships: true } },
+      subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
+    },
+  });
+  return res.json({
+    success: true,
+    metrics: { organizations, users, employees, activeSubscriptions },
+    plans: plans.map(plan => ({
+      id: plan.id, code: plan.code, name: plan.name, isActive: plan.isActive,
+      monthlyPrice: plan.monthlyPrice?.toString() ?? null,
+      yearlyPrice: plan.yearlyPrice?.toString() ?? null,
+      subscribers: plan._count.subscriptions,
+    })),
+    recentOrganizations: recentOrganizations.map(org => ({
+      id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      employees: org._count.employees, members: org._count.memberships,
+      plan: org.subscription?.plan.name ?? "Unassigned",
+      planCode: org.subscription?.plan.code ?? null,
+      subscriptionStatus: org.subscription?.status ?? "MISSING",
+    })),
+  });
+}));
+
+app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+  const organizations = await prisma.organization.findMany({
+    where: search ? { OR: [
+      { name: { contains: search, mode: "insensitive" } },
+      { slug: { contains: search, mode: "insensitive" } },
+    ] } : undefined,
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: {
+      id: true, name: true, slug: true, createdAt: true,
+      _count: { select: { employees: true, memberships: true } },
+      subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
+    },
+  });
+  return res.json({
+    success: true,
+    organizations: organizations.map(org => ({
+      id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      employees: org._count.employees, members: org._count.memberships,
+      plan: org.subscription?.plan.name ?? "Unassigned",
+      planCode: org.subscription?.plan.code ?? null,
+      subscriptionStatus: org.subscription?.status ?? "MISSING",
+    })),
+  });
+}));
 
 app.get("/api/plans", asyncRoute(async (_req, res) => {
   const plans = await prisma.subscriptionPlan.findMany({

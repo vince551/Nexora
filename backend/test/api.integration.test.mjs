@@ -45,6 +45,8 @@ before(async () => {
 });
 
 after(async () => {
+  const ciUsers = await prisma.user.findMany({ where: { email: { startsWith: "ci-" } }, select: { id: true } });
+  await prisma.platformAdmin.deleteMany({ where: { userId: { in: ciUsers.map(user => user.id) } } });
   await prisma.organization.deleteMany({ where: { name: { startsWith: "CI Workspace " } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "ci-" } } });
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -93,6 +95,46 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const crossTenantSubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantB.organizationId });
   assert.equal(crossTenantSubscription.response.status, 403, "Subscription details must remain tenant-isolated.");
+
+  const previousSetupToken = process.env.PLATFORM_ADMIN_SETUP_TOKEN;
+  process.env.PLATFORM_ADMIN_SETUP_TOKEN = "ci-platform-setup-token-that-is-long-enough-2026";
+  const platformAccessBefore = await api("/api/platform/me", { token: tenantA.token });
+  assert.equal(platformAccessBefore.response.status, 200);
+  assert.equal(platformAccessBefore.data.isPlatformAdmin, false);
+  assert.equal(platformAccessBefore.data.canBootstrap, true);
+
+  const invalidBootstrap = await api("/api/platform/bootstrap", {
+    token: tenantA.token, method: "POST", body: { setupToken: "incorrect-platform-setup-token-000000" },
+  });
+  assert.equal(invalidBootstrap.response.status, 403);
+
+  const bootstrap = await api("/api/platform/bootstrap", {
+    token: tenantA.token, method: "POST", body: { setupToken: process.env.PLATFORM_ADMIN_SETUP_TOKEN },
+  });
+  assert.equal(bootstrap.response.status, 201, JSON.stringify(bootstrap.data));
+
+  const platformAccess = await api("/api/platform/me", { token: tenantA.token });
+  assert.equal(platformAccess.data.isPlatformAdmin, true);
+  assert.equal(platformAccess.data.canBootstrap, false);
+
+  const platformOverview = await api("/api/platform/overview", { token: tenantA.token });
+  assert.equal(platformOverview.response.status, 200, JSON.stringify(platformOverview.data));
+  assert.ok(platformOverview.data.metrics.organizations >= 2);
+  assert.ok(platformOverview.data.plans.some(plan => plan.code === "free"));
+
+  const platformOrganizations = await api("/api/platform/organizations?search=CI%20Workspace", { token: tenantA.token });
+  assert.equal(platformOrganizations.response.status, 200);
+  assert.ok(platformOrganizations.data.organizations.length >= 2);
+
+  const nonAdminPlatformAccess = await api("/api/platform/overview", { token: tenantB.token });
+  assert.equal(nonAdminPlatformAccess.response.status, 403, "Ordinary workspace users must not access platform data.");
+
+  const secondBootstrap = await api("/api/platform/bootstrap", {
+    token: tenantB.token, method: "POST", body: { setupToken: process.env.PLATFORM_ADMIN_SETUP_TOKEN },
+  });
+  assert.equal(secondBootstrap.response.status, 409, "Platform bootstrap must be one-time only.");
+  if (previousSetupToken === undefined) delete process.env.PLATFORM_ADMIN_SETUP_TOKEN;
+  else process.env.PLATFORM_ADMIN_SETUP_TOKEN = previousSetupToken;
 
   const badLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "wrong-password" } });
   assert.equal(badLogin.response.status, 401);
