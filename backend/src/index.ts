@@ -110,6 +110,51 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     select: { role: true },
   });
   if (!membership) return res.status(403).json({ success: false, message: "You do not have permission to access this resource." });
+
+  // Subscription expiry never deletes or hides tenant data. It switches the workspace
+  // to read-only until billing is resolved, while overdue accounts receive a 7-day grace period.
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId },
+    select: { status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true },
+  });
+  const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
+  if (isWriteRequest) {
+    if (!subscription) {
+      return res.status(503).json({
+        success: false,
+        code: "SUBSCRIPTION_UNVERIFIED",
+        message: "This workspace subscription could not be verified. Changes are temporarily disabled. Contact support.",
+      });
+    }
+
+    const now = new Date();
+    let readOnlyReason: string | null = null;
+    let graceEndsAt: Date | null = null;
+
+    if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") {
+      readOnlyReason = "This subscription is no longer active. Your workspace data remains available in read-only mode.";
+    } else if (subscription.status === "TRIALING" && (!subscription.trialEndsAt || now > subscription.trialEndsAt)) {
+      readOnlyReason = "Your trial has ended. Upgrade your plan to resume workspace changes.";
+    } else if (subscription.status === "PAST_DUE") {
+      const graceStart = subscription.currentPeriodEnd ?? subscription.updatedAt;
+      graceEndsAt = new Date(graceStart.getTime() + 7 * 24 * 60 * 60 * 1000);
+      if (now > graceEndsAt) {
+        readOnlyReason = "Your payment is overdue and the 7-day grace period has ended. Update billing to resume workspace changes.";
+      }
+    }
+
+    if (readOnlyReason) {
+      return res.status(402).json({
+        success: false,
+        code: "SUBSCRIPTION_READ_ONLY",
+        message: readOnlyReason,
+        readOnly: true,
+        subscriptionStatus: subscription.status,
+        graceEndsAt: graceEndsAt?.toISOString() ?? null,
+      });
+    }
+  }
+
   req.organizationId = organizationId;
   req.role = membership.role;
   return next();
