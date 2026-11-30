@@ -93,6 +93,43 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantASubscription.data.usage.employeeLimit, 5);
   assert.equal(tenantASubscription.data.usage.employees, 0);
 
+  const originalSubscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: tenantA.organizationId },
+  });
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "CANCELED" },
+  });
+  const canceledWorkspaceRead = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId,
+  });
+  assert.equal(canceledWorkspaceRead.response.status, 200,
+    "Canceled workspaces retain read access to existing data.");
+  const canceledWorkspaceWrite = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(canceledWorkspaceWrite.response.status, 402);
+  assert.equal(canceledWorkspaceWrite.data.code, "SUBSCRIPTION_READ_ONLY");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "PAST_DUE", currentPeriodEnd: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) },
+  });
+  const overdueWorkspaceWrite = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(overdueWorkspaceWrite.response.status, 402);
+  assert.equal(overdueWorkspaceWrite.data.code, "SUBSCRIPTION_READ_ONLY");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: {
+      status: originalSubscription.status,
+      currentPeriodEnd: originalSubscription.currentPeriodEnd,
+      trialEndsAt: originalSubscription.trialEndsAt,
+    },
+  });
+
   const crossTenantSubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantB.organizationId });
   assert.equal(crossTenantSubscription.response.status, 403, "Subscription details must remain tenant-isolated.");
 
