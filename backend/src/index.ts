@@ -709,6 +709,140 @@ app.get("/api/platform/audit-logs", requireAuth, requirePlatformAdmin, asyncRout
   return res.json({ success: true, logs });
 }));
 
+
+const billingProfileSchema = z.object({
+  legalName: z.string().trim().min(2).max(180),
+  billingEmail: z.string().trim().email().max(254),
+  billingPhone: z.string().trim().max(40).default(""),
+  address: z.string().trim().max(500).default(""),
+  taxPin: z.string().trim().max(40).default(""),
+  billingContactName: z.string().trim().max(180).default(""),
+});
+
+const canManageBilling = (role?: MembershipRole) => !!role && (["OWNER", "ADMIN"].includes(role));
+
+app.get("/api/billing/profile", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view billing details." });
+  const profile = await prisma.billingProfile.findUnique({ where: { organizationId: req.organizationId! } });
+  return res.json({ success: true, profile });
+}));
+
+app.put("/api/billing/profile", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can update billing details." });
+  const parsed = billingProfileSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a valid legal name and billing email. Check the remaining billing details." });
+  const profile = await prisma.$transaction(async tx => {
+    const saved = await tx.billingProfile.upsert({
+      where: { organizationId: req.organizationId! },
+      create: { organizationId: req.organizationId!, ...parsed.data },
+      update: parsed.data,
+    });
+    await tx.auditLog.create({ data: {
+      organizationId: req.organizationId!, userId: req.userId!, action: "BILLING_PROFILE_UPDATED",
+      entityType: "BillingProfile", entityId: saved.id,
+    } });
+    return saved;
+  });
+  return res.json({ success: true, profile });
+}));
+
+app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view invoices." });
+  const invoices = await prisma.invoice.findMany({
+    where: { organizationId: req.organizationId! },
+    orderBy: { issueDate: "desc" }, take: 100,
+    include: { payments: { orderBy: { createdAt: "desc" }, select: {
+      id: true, provider: true, status: true, amount: true, currency: true, providerReference: true, createdAt: true,
+    } } },
+  });
+  return res.json({ success: true, invoices: invoices.map(invoice => ({
+    ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString(),
+    payments: invoice.payments.map(payment => ({ ...payment, amount: payment.amount.toString() })),
+    status: invoice.status === "OPEN" && invoice.dueDate < new Date() ? "OVERDUE" : invoice.status,
+  })) });
+}));
+
+app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can request invoices." });
+  const [subscription, profile] = await Promise.all([
+    prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: true } }),
+    prisma.billingProfile.findUnique({ where: { organizationId: req.organizationId! } }),
+  ]);
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required before an invoice can be issued." });
+  if (!profile) return res.status(400).json({ success: false, code: "BILLING_PROFILE_REQUIRED", message: "Save your company billing details before requesting an invoice." });
+  if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") return res.status(409).json({ success: false, message: "An invoice cannot be generated for a canceled or expired subscription." });
+  const amount = subscription.billingInterval === "YEARLY" ? subscription.plan.yearlyPrice : subscription.plan.monthlyPrice;
+  if (!amount || Number(amount) <= 0) return res.status(400).json({ success: false, message: "The current plan does not require a paid invoice." });
+  const periodStart = subscription.currentPeriodStart;
+  const periodEnd = subscription.currentPeriodEnd ?? new Date(periodStart.getTime() + (subscription.billingInterval === "YEARLY" ? 365 : 30) * 24 * 60 * 60 * 1000);
+  const existing = await prisma.invoice.findUnique({
+    where: { organizationId_periodStart_periodEnd: { organizationId: req.organizationId!, periodStart, periodEnd } },
+    include: { payments: true },
+  });
+  if (existing) return res.json({ success: true, invoice: { ...existing, subtotal: existing.subtotal.toString(), taxAmount: existing.taxAmount.toString(), total: existing.total.toString() }, existing: true });
+  const now = new Date();
+  const invoice = await prisma.invoice.create({
+    data: {
+      organizationId: req.organizationId!, subscriptionId: subscription.id,
+      invoiceNumber: `NX-${now.toISOString().slice(0,10).replace(/-/g,"")}-${randomUUID().slice(0,8).toUpperCase()}`,
+      currency: subscription.plan.currency, subtotal: amount, taxAmount: 0, total: amount,
+      description: `${subscription.plan.name} ${subscription.billingInterval.toLowerCase()} subscription`,
+      lineItems: [{ description: `${subscription.plan.name} plan — ${subscription.billingInterval.toLowerCase()}`, quantity: 1, unitPrice: amount.toString(), total: amount.toString() }],
+      billingSnapshot: { legalName: profile.legalName, billingEmail: profile.billingEmail, billingPhone: profile.billingPhone, address: profile.address, taxPin: profile.taxPin, billingContactName: profile.billingContactName },
+      periodStart, periodEnd, issueDate: now, dueDate: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+    },
+  });
+  await prisma.auditLog.create({ data: {
+    organizationId: req.organizationId!, userId: req.userId!, action: "INVOICE_ISSUED",
+    entityType: "Invoice", entityId: invoice.id, metadata: { invoiceNumber: invoice.invoiceNumber, total: invoice.total.toString(), currency: invoice.currency },
+  } });
+  return res.status(201).json({ success: true, invoice: { ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString() } });
+}));
+
+app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const status = typeof req.query.status === "string" ? req.query.status.toUpperCase() : "";
+  const invoices = await prisma.invoice.findMany({
+    where: status && ["OPEN", "PAID", "VOID"].includes(status) ? { status: status as "OPEN" | "PAID" | "VOID" } : undefined,
+    orderBy: { issueDate: "desc" }, take: 200,
+    include: { organization: { select: { id: true, name: true, slug: true } }, payments: { orderBy: { createdAt: "desc" } } },
+  });
+  return res.json({ success: true, invoices: invoices.map(invoice => ({
+    ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString(),
+    payments: invoice.payments.map(payment => ({ ...payment, amount: payment.amount.toString() })),
+    status: invoice.status === "OPEN" && invoice.dueDate < new Date() ? "OVERDUE" : invoice.status,
+  })) });
+}));
+
+const recordManualPaymentSchema = z.object({
+  providerReference: z.string().trim().min(3).max(120),
+  amount: z.number().positive(),
+  notes: z.string().trim().max(1000).default(""),
+});
+
+app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = recordManualPaymentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a valid payment reference and amount." });
+  const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id } });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found." });
+  if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "Only open invoices can receive a payment." });
+  if (Math.abs(Number(invoice.total) - parsed.data.amount) > 0.009) return res.status(400).json({ success: false, code: "PAYMENT_AMOUNT_MISMATCH", message: "The recorded amount must exactly match the invoice total." });
+  const payment = await prisma.$transaction(async tx => {
+    const created = await tx.paymentRecord.create({ data: {
+      organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
+      status: "SUCCEEDED", amount: invoice.total, currency: invoice.currency,
+      providerReference: parsed.data.providerReference, notes: parsed.data.notes, recordedByAdminId: req.userId!,
+    } });
+    await tx.invoice.update({ where: { id: invoice.id }, data: { status: "PAID", paidAt: new Date() } });
+    await tx.platformAuditLog.create({ data: {
+      actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
+      entityId: invoice.id, reason: parsed.data.notes || "Manual payment verified by platform administrator.",
+      metadata: { organizationId: invoice.organizationId, invoiceNumber: invoice.invoiceNumber, amount: invoice.total.toString(), reference: parsed.data.providerReference },
+    } });
+    return created;
+  });
+  return res.status(201).json({ success: true, payment: { ...payment, amount: payment.amount.toString() } });
+}));
+
 app.get("/api/plans", asyncRoute(async (_req, res) => {
   const plans = await prisma.subscriptionPlan.findMany({
     where: { isActive: true },
