@@ -2635,7 +2635,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
     }
     throw error;
   }
-  return res.json({ success: true, message: "Your employee account is now linked to this workspace." });
+  return res.json({ success: true, message: "Your employee account is now linked to this workspace.", organization: { id: invitation.organization.id, name: invitation.organization.name, slug: invitation.organization.slug, role: "EMPLOYEE" } });
 }));
 
 app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
