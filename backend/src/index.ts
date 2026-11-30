@@ -215,6 +215,33 @@ const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1).max(128),
 });
+
+const jobOpeningSchema = z.object({
+  title: z.string().trim().min(3).max(140),
+  department: z.string().trim().min(2).max(100).default("Unassigned"),
+  employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "INTERN", "TEMPORARY"]).default("FULL_TIME"),
+  location: z.string().trim().max(140).default(""),
+  description: z.string().trim().min(20).max(8000),
+  requirements: z.string().trim().max(8000).default(""),
+  closingDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+});
+const jobOpeningStatusSchema = z.object({
+  status: z.enum(["DRAFT", "OPEN", "ON_HOLD", "CLOSED"]),
+});
+const jobApplicationSchema = z.object({
+  jobId: z.string().trim().min(1),
+  fullName: z.string().trim().min(2).max(140),
+  email: z.string().trim().email().max(254),
+  phone: z.string().trim().max(40).default(""),
+  source: z.enum(["DIRECT", "REFERRAL", "LINKEDIN", "JOB_BOARD", "CAREER_PAGE", "OTHER"]).default("DIRECT"),
+  resumeUrl: z.string().trim().max(1000).default(""),
+  notes: z.string().trim().max(5000).default(""),
+});
+const jobApplicationUpdateSchema = z.object({
+  stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED", "WITHDRAWN"]).optional(),
+  notes: z.string().trim().max(5000).optional(),
+}).refine(value => value.stage !== undefined || value.notes !== undefined, { message: "Provide a stage or notes update." });
+
 const employeeDocumentSchema = z.object({
   employeeId: z.string().trim().min(1),
   title: z.string().trim().min(2).max(160),
@@ -3020,6 +3047,97 @@ app.post("/api/compensation", requireAuth, requireOrganization, requireFeature("
 }));
 
 
+
+
+const canManageRecruitment = (role?: MembershipRole) => Boolean(role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(role));
+
+app.get("/api/recruitment/jobs", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to manage recruitment." });
+  const jobs = await prisma.jobOpening.findMany({
+    where: { organizationId: req.organizationId! },
+    include: { _count: { select: { applications: true } } },
+    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+  });
+  return res.json({ success: true, jobs });
+}));
+
+app.post("/api/recruitment/jobs", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "Only owners, administrators and HR managers can create job openings." });
+  const parsed = jobOpeningSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the job title, description, department and closing date." });
+  const closingDate = parsed.data.closingDate ? parseAttendanceDate(parsed.data.closingDate) : null;
+  if (parsed.data.closingDate && !closingDate) return res.status(400).json({ success: false, message: "Enter a valid closing date." });
+  const job = await prisma.jobOpening.create({
+    data: { ...parsed.data, closingDate, organizationId: req.organizationId!, createdById: req.userId! },
+    include: { _count: { select: { applications: true } } },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_JOB_CREATED", entityType: "JobOpening", entityId: job.id, metadata: { title: job.title, status: job.status } } });
+  return res.status(201).json({ success: true, job });
+}));
+
+app.patch("/api/recruitment/jobs/:jobId/status", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to update job openings." });
+  const parsed = jobOpeningStatusSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid job opening status." });
+  const existing = await prisma.jobOpening.findFirst({ where: { id: req.params.jobId, organizationId: req.organizationId! }, select: { id: true, status: true, title: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Job opening not found in this workspace." });
+  const job = await prisma.jobOpening.update({ where: { id: existing.id }, data: { status: parsed.data.status }, include: { _count: { select: { applications: true } } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_JOB_STATUS_UPDATED", entityType: "JobOpening", entityId: job.id, metadata: { from: existing.status, to: job.status } } });
+  return res.json({ success: true, job });
+}));
+
+app.get("/api/recruitment/applications", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view applicants." });
+  const jobId = typeof req.query.jobId === "string" ? req.query.jobId : undefined;
+  if (jobId) {
+    const job = await prisma.jobOpening.findFirst({ where: { id: jobId, organizationId: req.organizationId! }, select: { id: true } });
+    if (!job) return res.status(404).json({ success: false, message: "Job opening not found in this workspace." });
+  }
+  const applications = await prisma.jobApplication.findMany({
+    where: { organizationId: req.organizationId!, ...(jobId ? { jobId } : {}) },
+    include: { job: { select: { id: true, title: true, department: true, status: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+  return res.json({ success: true, applications });
+}));
+
+app.post("/api/recruitment/applications", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "Only owners, administrators and HR managers can add applicants." });
+  const parsed = jobApplicationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the applicant name, email and job opening." });
+  const email = parsed.data.email.toLowerCase();
+  const job = await prisma.jobOpening.findFirst({ where: { id: parsed.data.jobId, organizationId: req.organizationId!, status: "OPEN" }, select: { id: true, title: true } });
+  if (!job) return res.status(404).json({ success: false, message: "An open job opening was not found in this workspace." });
+  try {
+    const application = await prisma.jobApplication.create({
+      data: { ...parsed.data, email, organizationId: req.organizationId! },
+      include: { job: { select: { id: true, title: true, department: true, status: true } } },
+    });
+    await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_APPLICATION_CREATED", entityType: "JobApplication", entityId: application.id, metadata: { jobId: job.id, jobTitle: job.title, source: application.source } } });
+    return res.status(201).json({ success: true, application });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "This applicant has already been added to this job opening." });
+    }
+    throw error;
+  }
+}));
+
+app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to update applicants." });
+  const parsed = jobApplicationUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid applicant stage or notes update." });
+  const existing = await prisma.jobApplication.findFirst({ where: { id: req.params.applicationId, organizationId: req.organizationId! }, select: { id: true, stage: true, jobId: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Applicant not found in this workspace." });
+  const application = await prisma.jobApplication.update({
+    where: { id: existing.id },
+    data: { ...(parsed.data.stage !== undefined ? { stage: parsed.data.stage } : {}), ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}) },
+    include: { job: { select: { id: true, title: true, department: true, status: true } } },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_APPLICATION_UPDATED", entityType: "JobApplication", entityId: application.id, metadata: { jobId: existing.jobId, previousStage: existing.stage, stage: application.stage } } });
+  return res.json({ success: true, application });
+}));
 
 app.get("/api/audit-logs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
