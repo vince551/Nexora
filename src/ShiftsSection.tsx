@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarClock, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import { apiRequest } from "./lib/api";
+import "./shifts.css";
+
+type Employee = { id: string; name: string; department: string; jobTitle: string; status: string };
+type Template = { id: string; name: string; startTime: string; endTime: string; breakMinutes: number; daysOfWeek: number[]; color: string };
+type Shift = { id: string; shiftDate: string; startAt: string; endAt: string; breakMinutes: number; status: "SCHEDULED" | "COMPLETED" | "CANCELLED"; notes: string; employee: Employee; template: { id: string; name: string; color: string } | null };
+type Timesheet = { id: string; periodStart: string; periodEnd: string; regularMinutes: number; overtimeMinutes: number; missingCheckoutDays: number; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; reviewNote: string; employee: Employee };
+type Props = { organizationId?: string; role?: string };
+
+const canManage = (role?: string) => ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(role ?? "");
+const dateInput = (date: Date) => {
+  const y = date.getFullYear(), m = String(date.getMonth()+1).padStart(2,"0"), d = String(date.getDate()).padStart(2,"0");
+  return `${y}-${m}-${d}`;
+};
+const weekStart = () => {
+  const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return dateInput(d);
+};
+const addDays = (value: string, days: number) => { const d = new Date(value+"T00:00:00"); d.setDate(d.getDate()+days); return dateInput(d); };
+const minutesLabel = (minutes: number) => `${Math.floor(minutes/60)}h ${minutes%60}m`;
+const dateLabel = (value: string) => new Date(value).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+const timeLabel = (value: string) => new Date(value).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+
+export default function ShiftsSection({ organizationId, role }: Props) {
+  const manager = canManage(role);
+  const [employees,setEmployees] = useState<Employee[]>([]);
+  const [templates,setTemplates] = useState<Template[]>([]);
+  const [shifts,setShifts] = useState<Shift[]>([]);
+  const [timesheets,setTimesheets] = useState<Timesheet[]>([]);
+  const [from,setFrom] = useState(weekStart());
+  const [employeeId,setEmployeeId] = useState("");
+  const [shiftDate,setShiftDate] = useState(dateInput(new Date()));
+  const [templateId,setTemplateId] = useState("");
+  const [startTime,setStartTime] = useState("09:00");
+  const [endTime,setEndTime] = useState("17:00");
+  const [breakMinutes,setBreakMinutes] = useState(60);
+  const [templateName,setTemplateName] = useState("");
+  const [templateStart,setTemplateStart] = useState("09:00");
+  const [templateEnd,setTemplateEnd] = useState("17:00");
+  const [templateBreak,setTemplateBreak] = useState(60);
+  const [weekStartDate,setWeekStartDate] = useState(weekStart());
+  const [loading,setLoading] = useState(true);
+  const [saving,setSaving] = useState(false);
+  const [notice,setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    if (!organizationId) return;
+    setLoading(true);
+    try {
+      const [peopleResult, shiftResult, sheetResult, templateResult] = await Promise.all([
+        apiRequest<{employees:Employee[]}>("/api/employees",{},organizationId),
+        apiRequest<{shifts:Shift[]}(`/api/shifts?from=${from}&to=${addDays(from,13)}`,{},organizationId),
+        apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
+        manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
+      ]);
+      setEmployees(peopleResult.employees.filter(p=>p.status==="ACTIVE"));
+      setShifts(shiftResult.shifts);
+      setTimesheets(sheetResult.timesheets);
+      setTemplates(templateResult.templates);
+      setEmployeeId(current=>current || peopleResult.employees[0]?.id || "");
+    } catch(error) { setNotice(error instanceof Error ? error.message : "Could not load shift records."); }
+    finally { setLoading(false); }
+  },[organizationId,from,manager]);
+
+  useEffect(()=>{void load();},[load]);
+
+  const selectedTemplate = useMemo(()=>templates.find(t=>t.id===templateId),[templates,templateId]);
+  useEffect(()=>{ if(selectedTemplate){setStartTime(selectedTemplate.startTime);setEndTime(selectedTemplate.endTime);setBreakMinutes(selectedTemplate.breakMinutes);} },[selectedTemplate]);
+
+  async function createTemplate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if(!organizationId)return; setSaving(true); setNotice("");
+    try {
+      await apiRequest("/api/shifts/templates",{method:"POST",body:JSON.stringify({name:templateName,startTime:templateStart,endTime:templateEnd,breakMinutes:templateBreak,daysOfWeek:[],color:"#2563eb"})},organizationId);
+      setTemplateName(""); setNotice("Shift template created."); await load();
+    } catch(error){setNotice(error instanceof Error?error.message:"Template could not be created.");}
+    finally{setSaving(false);}
+  }
+
+  async function assignShift(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if(!organizationId||!employeeId)return; setSaving(true); setNotice("");
+    try {
+      const startAt=new Date(`${shiftDate}T${startTime}:00`);
+      const endAt=new Date(`${shiftDate}T${endTime}:00`);
+      await apiRequest("/api/shifts",{method:"POST",body:JSON.stringify({employeeId,templateId:templateId||null,shiftDate,startAt:startAt.toISOString(),endAt:endAt.toISOString(),breakMinutes,notes:""})},organizationId);
+      setNotice("Shift assigned successfully."); await load();
+    }catch(error){setNotice(error instanceof Error?error.message:"Shift could not be assigned.");}
+    finally{setSaving(false);}
+  }
+
+  async function updateShiftStatus(id:string,status:"COMPLETED"|"CANCELLED") {
+    if(!organizationId)return; setSaving(true);
+    try{await apiRequest(`/api/shifts/${id}/status`,{method:"PATCH",body:JSON.stringify({status})},organizationId);setNotice(status==="CANCELLED"?"Shift cancelled.":"Shift marked complete.");await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Shift could not be updated.");}
+    finally{setSaving(false);}
+  }
+
+  async function generateTimesheet(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(!organizationId||!employeeId)return;setSaving(true);setNotice("");
+    try{await apiRequest("/api/timesheets/generate",{method:"POST",body:JSON.stringify({employeeId,periodStart:weekStartDate})},organizationId);setNotice("Timesheet generated from recorded attendance.");await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Timesheet could not be generated.");}
+    finally{setSaving(false);}
+  }
+
+  async function submitTimesheet(id:string) {
+    if(!organizationId)return;setSaving(true);
+    try{await apiRequest(`/api/timesheets/${id}/submit`,{method:"POST"},organizationId);setNotice("Timesheet submitted for review.");await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Timesheet could not be submitted.");}
+    finally{setSaving(false);}
+  }
+
+  async function reviewTimesheet(id:string,status:"APPROVED"|"REJECTED") {
+    if(!organizationId)return;
+    const reviewNote=status==="REJECTED"?(window.prompt("Reason for returning this timesheet:")??""):"";
+    if(status==="REJECTED"&&!reviewNote.trim())return;
+    setSaving(true);
+    try{await apiRequest(`/api/timesheets/${id}/review`,{method:"PATCH",body:JSON.stringify({status,reviewNote})},organizationId);setNotice(status==="APPROVED"?"Timesheet approved.":"Timesheet returned to employee.");await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Timesheet review failed.");}
+    finally{setSaving(false);}
+  }
+
+  const scheduledHours=shifts.filter(s=>s.status!=="CANCELLED").reduce((sum,s)=>sum+Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60),0);
+  const pendingSheets=timesheets.filter(t=>t.status==="SUBMITTED").length;
+
+  return <section className="workspace-view shifts-view">
+    <div className="view-intro"><div><span className="shifts-eyebrow"><CalendarClock size={14}/> WORKFORCE OPERATIONS</span><h2>Shifts & Timesheets</h2><p>Plan employee coverage, assign shifts and approve hours recorded through attendance.</p></div><button className="btn secondary" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    {notice&&<div className="shifts-notice" role="status">{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss">×</button></div>}
+    <div className="view-summary shifts-summary"><div><span>Shifts in view</span><strong>{shifts.filter(s=>s.status!=="CANCELLED").length}</strong></div><div><span>Scheduled hours</span><strong>{scheduledHours.toFixed(1)}h</strong></div><div><span>Pending approvals</span><strong>{pendingSheets}</strong></div><div><span>Timesheets</span><strong>{timesheets.length}</strong></div></div>
+    {manager&&<div className="shifts-admin-grid">
+      <section className="panel simple-panel"><div className="shifts-panel-heading"><div><h3>Assign a shift</h3><p>Assign a working period to an active employee.</p></div><Users size={18}/></div>
+        <form className="shifts-form" onSubmit={assignShift}>
+          <label>Employee<select required value={employeeId} onChange={e=>setEmployeeId(e.target.value)}><option value="">Choose employee</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name} · {e.department}</option>)}</select></label>
+          <label>Shift date<input type="date" required value={shiftDate} onChange={e=>setShiftDate(e.target.value)}/></label>
+          <label>Template<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">Custom shift</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name} ({t.startTime}–{t.endTime})</option>)}</select></label>
+          <div className="shifts-time-row"><label>Start<input type="time" required value={startTime} onChange={e=>setStartTime(e.target.value)}/></label><label>End<input type="time" required value={endTime} onChange={e=>setEndTime(e.target.value)}/></label></div>
+          <label>Unpaid break (minutes)<input type="number" min="0" max="240" value={breakMinutes} onChange={e=>setBreakMinutes(Number(e.target.value))}/></label>
+          <button className="btn primary" type="submit" disabled={saving||!employeeId}><Plus size={15}/> Assign shift</button>
+        </form>
+      </section>
+      <section className="panel simple-panel"><div className="shifts-panel-heading"><div><h3>Shift templates</h3><p>Save reusable working-hour patterns.</p></div><Clock3 size={18}/></div>
+        <form className="shifts-form" onSubmit={createTemplate}>
+          <label>Template name<input required minLength={2} maxLength={80} value={templateName} onChange={e=>setTemplateName(e.target.value)} placeholder="e.g. Standard day"/></label>
+          <div className="shifts-time-row"><label>Start<input type="time" required value={templateStart} onChange={e=>setTemplateStart(e.target.value)}/></label><label>End<input type="time" required value={templateEnd} onChange={e=>setTemplateEnd(e.target.value)}/></label></div>
+          <label>Unpaid break (minutes)<input type="number" min="0" max="240" value={templateBreak} onChange={e=>setTemplateBreak(Number(e.target.value))}/></label>
+          <button className="btn secondary" type="submit" disabled={saving}><Plus size={15}/> Save template</button>
+        </form>
+        {templates.length>0&&<div className="shifts-template-list">{templates.map(t=><span key={t.id} style={{borderLeftColor:t.color}}>{t.name}<small>{t.startTime}–{t.endTime}</small></span>)}</div>}
+      </section>
+    </div>}
+    <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Shift calendar</h3><p>Two-week schedule view. Overnight shifts are not supported yet.</p></div><label className="shifts-range">Starting <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label></div>
+      {loading?<div className="empty">Loading shifts…</div>:shifts.length===0?<div className="shifts-empty"><CalendarClock size={24}/><strong>No shifts scheduled in this period</strong><span>{manager?"Assign the first shift above.":"Your upcoming shifts will appear here."}</span></div>:<div className="shifts-calendar">{shifts.map(s=><article className={`shift-row ${s.status.toLowerCase()}`} key={s.id}><div className="shift-date">{dateLabel(s.shiftDate)}</div><div className="shift-person"><strong>{s.employee.name}</strong><small>{s.employee.department} · {s.template?.name??"Custom shift"}</small></div><div className="shift-time">{timeLabel(s.startAt)} – {timeLabel(s.endAt)}<small>{Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60).toFixed(1)} paid hours</small></div><span className={`shift-status ${s.status.toLowerCase()}`}>{s.status.replace("_"," ")}</span>{manager&&s.status==="SCHEDULED"&&<div className="shift-actions"><button onClick={()=>void updateShiftStatus(s.id,"COMPLETED")} disabled={saving}>Complete</button><button onClick={()=>void updateShiftStatus(s.id,"CANCELLED")} disabled={saving}>Cancel</button></div>}</article>)}</div>}
+    </section>
+    <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Timesheets</h3><p>Weekly totals are calculated from completed attendance check-in/check-out records. Overtime here is a review indicator, not a statutory payroll calculation.</p></div></div>
+      {manager&&<form className="timesheet-generate" onSubmit={generateTimesheet}><label>Employee<select required value={employeeId} onChange={e=>setEmployeeId(e.target.value)}><option value="">Choose employee</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Week starting<input type="date" required value={weekStartDate} onChange={e=>setWeekStartDate(e.target.value)}/></label><button className="btn primary" type="submit" disabled={saving||!employeeId}><Plus size={15}/> Generate from attendance</button></form>}
+      {loading?<div className="empty">Loading timesheets…</div>:timesheets.length===0?<div className="empty">No timesheets have been generated yet.</div>:<div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>PERIOD</th><th>REGULAR</th><th>OVERTIME</th><th>MISSING CHECK-OUTS</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{timesheets.map(t=><tr key={t.id}><td><strong>{t.employee.name}</strong><small>{t.employee.department}</small></td><td>{dateLabel(t.periodStart)} – {dateLabel(t.periodEnd)}</td><td>{minutesLabel(t.regularMinutes)}</td><td>{minutesLabel(t.overtimeMinutes)}</td><td>{t.missingCheckoutDays}</td><td><span className={`shift-status ${t.status.toLowerCase()}`}>{t.status}</span>{t.reviewNote&&<small>{t.reviewNote}</small>}</td><td><div className="timesheet-actions">{t.status==="DRAFT"||t.status==="REJECTED"?<button onClick={()=>void submitTimesheet(t.id)} disabled={saving}>Submit</button>:null}{manager&&t.status==="SUBMITTED"?<><button onClick={()=>void reviewTimesheet(t.id,"APPROVED")} disabled={saving}><CheckCircle2 size={13}/> Approve</button><button onClick={()=>void reviewTimesheet(t.id,"REJECTED")} disabled={saving}>Return</button></>:null}</div></td></tr>)}</tbody></table></div>}
+    </section>
+    <small className="demo-note"><ShieldCheck size={13}/> Shift assignments and timesheet decisions are organization-scoped and recorded in the audit log. Existing attendance records remain unchanged.</small>
+  </section>;
+}
