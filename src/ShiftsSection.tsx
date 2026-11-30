@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CalendarClock, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./shifts.css";
@@ -68,7 +68,7 @@ export default function ShiftsSection({ organizationId, role }: Props) {
   const selectedTemplate = useMemo(()=>templates.find(t=>t.id===templateId),[templates,templateId]);
   useEffect(()=>{ if(selectedTemplate){setStartTime(selectedTemplate.startTime);setEndTime(selectedTemplate.endTime);setBreakMinutes(selectedTemplate.breakMinutes);} },[selectedTemplate]);
 
-  async function createTemplate(event: React.FormEvent<HTMLFormElement>) {
+  async function createTemplate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if(!organizationId)return; setSaving(true); setNotice("");
     try {
       await apiRequest("/api/shifts/templates",{method:"POST",body:JSON.stringify({name:templateName,startTime:templateStart,endTime:templateEnd,breakMinutes:templateBreak,daysOfWeek:[],color:"#2563eb"})},organizationId);
