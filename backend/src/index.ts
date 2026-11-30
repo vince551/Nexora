@@ -784,7 +784,6 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
     include: { payments: true },
   });
   if (existing) return res.json({ success: true, invoice: { ...existing, subtotal: existing.subtotal.toString(), taxAmount: existing.taxAmount.toString(), total: existing.total.toString() }, existing: true });
-  const now = new Date();
   const invoice = await prisma.invoice.create({
     data: {
       organizationId: req.organizationId!, subscriptionId: subscription.id,
