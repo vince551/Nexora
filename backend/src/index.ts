@@ -80,6 +80,9 @@ const requireAuth = asyncRoute(async (req, res, next) => {
   try {
     const payload = jwt.verify(token, ACCESS_TOKEN_SECRET!, { issuer: "nexora-api", audience: "nexora-web" }) as jwt.JwtPayload;
     if (typeof payload.sub !== "string") return res.status(401).json({ success: false, message: "Invalid access token." });
+    const account = await prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, isSuspended: true } });
+    if (!account) return res.status(401).json({ success: false, message: "Account not found. Please sign in again." });
+    if (account.isSuspended) return res.status(403).json({ success: false, code: "ACCOUNT_SUSPENDED", message: "This Nexora account has been suspended. Contact platform support." });
     req.userId = payload.sub;
     return next();
   } catch {
@@ -434,6 +437,82 @@ app.patch("/api/platform/organizations/:id/status", requireAuth, requirePlatform
   return res.json({ success: true, organization: updated });
 }));
 
+const platformUserStatusSchema = z.object({ action: z.enum(["SUSPEND", "REACTIVATE"]), reason: z.string().trim().min(5).max(1000) });
+
+app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+  const pageValue = Number(req.query.page ?? 1);
+  const limitValue = Number(req.query.limit ?? 25);
+  const page = Number.isInteger(pageValue) ? Math.max(1, Math.min(pageValue, 10000)) : 1;
+  const take = Number.isInteger(limitValue) ? Math.max(1, Math.min(limitValue, 100)) : 25;
+  const where = search ? { OR: [
+    { name: { contains: search, mode: "insensitive" as const } },
+    { email: { contains: search, mode: "insensitive" as const } },
+  ] } : {};
+  const [total, records] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where, orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
+      select: {
+        id: true, name: true, email: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+        platformAdmin: { select: { id: true } },
+        _count: { select: { memberships: true, employeeLinks: true } },
+        memberships: { select: { role: true, organization: { select: { id: true, name: true, slug: true } } } },
+      },
+    }),
+  ]);
+  return res.json({ success: true, users: records.map(user => ({
+    id: user.id, name: user.name, email: user.email, createdAt: user.createdAt,
+    isSuspended: user.isSuspended, suspendedAt: user.suspendedAt, suspensionReason: user.suspensionReason,
+    isPlatformAdmin: Boolean(user.platformAdmin), membershipsCount: user._count.memberships,
+    employeeLinksCount: user._count.employeeLinks, memberships: user.memberships,
+  })), pagination: { page, limit: take, total, pages: Math.max(1, Math.ceil(total / take)) } });
+}));
+
+app.get("/api/platform/users/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.params.id },
+    select: {
+      id: true, name: true, email: true, emailVerified: true, createdAt: true, updatedAt: true,
+      isSuspended: true, suspendedAt: true, suspensionReason: true,
+      platformAdmin: { select: { id: true, createdAt: true } },
+      memberships: { orderBy: { createdAt: "asc" }, select: {
+        id: true, role: true, createdAt: true,
+        organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
+      } },
+      _count: { select: { employeeLinks: true, refreshSessions: true } },
+    },
+  });
+  if (!user) return res.status(404).json({ success: false, message: "User not found." });
+  return res.json({ success: true, user: { ...user, isPlatformAdmin: Boolean(user.platformAdmin), platformAdmin: undefined } });
+}));
+
+app.patch("/api/platform/users/:id/status", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = platformUserStatusSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid action and provide a reason of at least 5 characters." });
+  if (req.params.id === req.userId) return res.status(400).json({ success: false, message: "You cannot suspend or reactivate your own platform administrator account here." });
+  const existing = await prisma.user.findUnique({
+    where: { id: req.params.id }, select: { id: true, name: true, email: true, isSuspended: true, platformAdmin: { select: { id: true } } },
+  });
+  if (!existing) return res.status(404).json({ success: false, message: "User not found." });
+  if (existing.platformAdmin) return res.status(403).json({ success: false, message: "Platform administrator accounts are protected from user suspension controls." });
+  const suspend = parsed.data.action === "SUSPEND";
+  if (existing.isSuspended === suspend) return res.status(409).json({ success: false, message: suspend ? "User is already suspended." : "User is not suspended." });
+  const updated = await prisma.$transaction(async tx => {
+    const user = await tx.user.update({ where: { id: existing.id }, data: {
+      isSuspended: suspend, suspendedAt: suspend ? new Date() : null,
+      suspensionReason: suspend ? parsed.data.reason : null, suspendedByAdminId: suspend ? req.userId! : null,
+    }, select: { id: true, name: true, email: true, isSuspended: true, suspendedAt: true, suspensionReason: true } });
+    if (suspend) await tx.refreshSession.updateMany({ where: { userId: existing.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await tx.platformAuditLog.create({ data: {
+      actorUserId: req.userId!, action: parsed.data.action, entityType: "USER", entityId: existing.id,
+      reason: parsed.data.reason, metadata: { userName: existing.name, userEmail: existing.email },
+    } });
+    return user;
+  });
+  return res.json({ success: true, user: updated });
+}));
+
 app.get("/api/platform/audit-logs", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
   const logs = await prisma.platformAuditLog.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
   return res.json({ success: true, logs });
@@ -657,6 +736,7 @@ app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ success: false, message: "Invalid email or password." });
   }
+  if (user.isSuspended) return res.status(403).json({ success: false, code: "ACCOUNT_SUSPENDED", message: "This Nexora account has been suspended. Contact platform support." });
   const memberships = await prisma.membership.findMany({
     where: { userId: user.id }, include: { organization: { select: { id: true, name: true, slug: true, logoData: true } } },
   });
@@ -689,6 +769,12 @@ app.post("/api/auth/refresh", refreshLimiter, asyncRoute(async (req, res) => {
     });
     clearRefreshCookie(res);
     return res.status(401).json({ success: false, message: "This session was revoked after token reuse was detected. Please sign in again." });
+  }
+  const account = await prisma.user.findUnique({ where: { id: session.userId }, select: { isSuspended: true } });
+  if (!account || account.isSuspended) {
+    await prisma.refreshSession.updateMany({ where: { userId: session.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    clearRefreshCookie(res);
+    return res.status(403).json({ success: false, code: "ACCOUNT_SUSPENDED", message: "This Nexora account has been suspended. Contact platform support." });
   }
   const nextToken = randomBytes(48).toString("base64url");
   const rotated = await prisma.$transaction(async (tx) => {
