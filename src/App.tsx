@@ -1064,34 +1064,6 @@ export default function App() {
     } finally { setAuditLoading(false); }
   }
 
-  async function loadMyEmployeeProfile() {
-    if (!activeOrganization?.id || activeOrganization.role !== "EMPLOYEE") {
-      setMyEmployeeProfile(null);
-      return;
-    }
-    setMyEmployeeLoading(true);
-    try {
-      const result = await apiRequest<{ employee: Omit<MyEmployeeProfile, "organization">; organization: MyEmployeeProfile["organization"] }>("/api/my-employee", {}, activeOrganization.id);
-      setMyEmployeeProfile({ ...result.employee, organization: result.organization });
-    } catch (error) {
-      setMyEmployeeProfile(null);
-      setNotice(error instanceof Error ? error.message : "Could not load your employment details.");
-    } finally {
-      setMyEmployeeLoading(false);
-    }
-  }
-
-  async function loadMyPayrollStatements() {
-    if (!activeOrganization?.id || activeOrganization.role !== "EMPLOYEE") { setMyPayrollStatements([]); return; }
-    setMyPayrollLoading(true);
-    try {
-      const result = await apiRequest<{ statements: MyPayrollStatement[] }>("/api/my-payroll-statements", {}, activeOrganization.id);
-      setMyPayrollStatements(result.statements);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not load your payroll statements.");
-    } finally { setMyPayrollLoading(false); }
-  }
-
   async function loadPayrollRuns() {
     if (!activeOrganization?.id || !canManageAccounts) { setPayrollRuns([]); return; }
     setPayrollRunsLoading(true);
