@@ -38,7 +38,7 @@ The API health check is available at `/health`.
 
 ## SaaS foundation
 
-- Four launch plans in KES: Free (KES 0), Starter (KES 1,499/month or KES 15,290/year), Professional (KES 4,999/month or KES 50,990/year), and Enterprise (from KES 14,999/month; negotiated annual contracts). The annual Starter and Professional prices reflect a 15% discount.
+- Four launch plans in KES: Free (KES 0), Starter (KES 2,499/month or KES 25,490/year), Professional (KES 7,999/month or KES 81,590/year), and Enterprise (from KES 19,999/month; negotiated annual contracts). Annual Starter and Professional billing is discounted by approximately 15%. Pricing is designed to fund hosting, storage, backups, support and maintenance before operating profit.
 - Every newly registered workspace receives an active Free subscription.
 - Existing workspaces are migrated to Free as grandfathered subscriptions so current employee and document usage is not unexpectedly restricted.
 - Subscription and usage details are available to workspace owners and administrators. Employee and document-storage limits are enforced by the API for non-grandfathered subscriptions. Existing workspaces retain grandfathered protection.
