@@ -90,7 +90,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantASubscription.response.status, 200, JSON.stringify(tenantASubscription.data));
   assert.equal(tenantASubscription.data.subscription.plan.code, "free");
   assert.equal(tenantASubscription.data.subscription.isGrandfathered, false);
-  assert.equal(tenantASubscription.data.usage.employeeLimit, 10);
+  assert.equal(tenantASubscription.data.usage.employeeLimit, 5);
   assert.equal(tenantASubscription.data.usage.employees, 0);
 
   const crossTenantSubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantB.organizationId });
