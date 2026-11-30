@@ -5,6 +5,7 @@ import "./platform-original.css";
 import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./lib/api";
 
 type User = { id: string; name: string; email: string };
+type PlatformUser = { id: string; name: string; email: string; createdAt: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null; isPlatformAdmin: boolean; membershipsCount: number; employeeLinksCount: number; memberships: Array<{ role: string; organization: { id: string; name: string; slug: string } }> };
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; subscribers: number }>; recentOrganizations: Organization[] };
 type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
 type LoginResponse = { accessToken: string; user: User };
@@ -19,7 +20,10 @@ export default function PlatformPortal() {
   const [error, setError] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
   const [search, setSearch] = useState("");
+  const [userSearch, setUserSearch] = useState("");
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
@@ -30,12 +34,14 @@ export default function PlatformPortal() {
       setError("This account does not have Nexora platform administrator privileges.");
       return;
     }
-    const [summary, customers] = await Promise.all([
+    const [summary, customers, accounts] = await Promise.all([
       apiRequest<Overview>("/api/platform/overview"),
       apiRequest<{ organizations: Organization[] }>("/api/platform/organizations"),
+      apiRequest<{ users: PlatformUser[] }>("/api/platform/users?limit=100"),
     ]);
     setOverview(summary);
     setOrganizations(customers.organizations);
+    setPlatformUsers(accounts.users);
   }
 
   useEffect(() => {
@@ -86,10 +92,26 @@ export default function PlatformPortal() {
     setUser(null);
     setOverview(null);
     setOrganizations([]);
+    setPlatformUsers([]);
+    setExpandedUserId(null);
     setError("");
   }
 
   const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus, org.isSuspended ? "suspended" : "active"].some(value => value.toLowerCase().includes(search.toLowerCase())));
+  const visibleUsers = platformUsers.filter(account => [account.name, account.email, ...account.memberships.map(m => m.organization.name), ...account.memberships.map(m => m.role)].some(value => value.toLowerCase().includes(userSearch.toLowerCase())));
+
+  async function changeUserStatus(account: PlatformUser) {
+    const suspend = !account.isSuspended;
+    const reason = window.prompt(suspend ? `Reason for suspending ${account.name} (minimum 5 characters):` : `Reason for reactivating ${account.name} (minimum 5 characters):`);
+    if (reason === null) return;
+    if (reason.trim().length < 5) { setActionError("Please provide a reason of at least 5 characters."); return; }
+    setActionBusy(account.id); setActionError("");
+    try {
+      await apiRequest(`/api/platform/users/${account.id}/status`, { method: "PATCH", body: JSON.stringify({ action: suspend ? "SUSPEND" : "REACTIVATE", reason: reason.trim() }) });
+      await loadPortal();
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update user status."); }
+    finally { setActionBusy(null); }
+  }
 
   async function changeOrganizationStatus(org: Organization) {
     const suspend = !org.isSuspended;
@@ -134,6 +156,9 @@ export default function PlatformPortal() {
       </section>
       <section className="platform-section"><div className="platform-section-head"><div><h2>Customer organizations</h2><p>Search and review registered Nexora workspaces.</p></div><label className="platform-search"><Search size={17}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search organizations…"/>{search&&<button onClick={()=>setSearch("")} aria-label="Clear search"><X size={15}/></button>}</label></div>
         <>{actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}<div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><strong>{org.name}</strong><small>{org.slug}</small>{org.isSuspended&&org.suspensionReason&&<small className="platform-suspension-reason">Reason: {org.suspensionReason}</small>}</td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.isSuspended?"inactive":"active"}`}>{org.isSuspended?"Suspended":"Active"}</span><small>{org.subscriptionStatus.replace("_"," ")}</small></td><td><button className={`platform-org-action ${org.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===org.id} onClick={()=>void changeOrganizationStatus(org)}>{actionBusy===org.id?"Saving…":org.isSuspended?"Reactivate":"Suspend"}</button></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={6} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div></>
+      </section>
+      <section className="platform-section"><div className="platform-section-head"><div><h2>Platform users</h2><p>Review account access, workspace memberships and user status.</p></div><label className="platform-search"><Search size={17}/><input value={userSearch} onChange={event=>setUserSearch(event.target.value)} placeholder="Search users, email or workspace…"/>{userSearch&&<button onClick={()=>setUserSearch("")} aria-label="Clear user search"><X size={15}/></button>}</label></div>
+        <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>User</th><th>Workspace memberships</th><th>Account type</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody>{visibleUsers.map(account=><><tr key={account.id}><td><strong>{account.name}</strong><small>{account.email}</small></td><td>{account.membershipsCount}<small>{account.memberships.slice(0,2).map(m=>m.organization.name).join(", ")}{account.membershipsCount>2?"…":""}</small></td><td><span className="platform-user-type">{account.isPlatformAdmin?"Platform admin":account.memberships.some(m=>m.role==="OWNER")?"Workspace owner":"Workspace member"}</span><small>{account.employeeLinksCount} employee link{account.employeeLinksCount===1?"":"s"}</small></td><td><span className={`platform-status ${account.isSuspended?"inactive":"active"}`}>{account.isSuspended?"Suspended":"Active"}</span>{account.isSuspended&&account.suspensionReason&&<small className="platform-suspension-reason">Reason: {account.suspensionReason}</small>}</td><td>{new Date(account.createdAt).toLocaleDateString()}</td><td><div className="platform-user-actions"><button className="platform-user-details" onClick={()=>setExpandedUserId(expandedUserId===account.id?null:account.id)}>{expandedUserId===account.id?"Hide":"Details"}</button><button className={`platform-org-action ${account.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===account.id||account.isPlatformAdmin} title={account.isPlatformAdmin?"Platform administrator accounts are protected":""} onClick={()=>void changeUserStatus(account)}>{actionBusy===account.id?"Saving…":account.isSuspended?"Reactivate":"Suspend"}</button></div></td></tr>{expandedUserId===account.id&&<tr key={account.id+"-details"}><td colSpan={6} className="platform-user-expanded"><strong>Workspace access</strong>{account.memberships.length?account.memberships.map(m=><span key={m.organization.id}>{m.organization.name} <em>{m.role.replace("_"," ")}</em></span>):<small>This account has no workspace memberships.</small>}</td></tr>}</>)}{!visibleUsers.length&&<tr><td colSpan={6} className="platform-empty">No users match your search.</td></tr>}</tbody></table></div>
       </section>
       <section className="platform-section"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan configuration and current subscriber counts. Billing is not connected yet.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div></article>)}</div></section>
       <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
