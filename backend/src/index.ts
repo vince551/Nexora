@@ -99,6 +99,9 @@ const requirePlatformAdmin = asyncRoute(async (req, res, next) => {
 const requireOrganization = asyncRoute(async (req, res, next) => {
   const organizationId = req.header("X-Organization-Id");
   if (!organizationId || !req.userId) return res.status(400).json({ success: false, message: "Select an organization workspace." });
+  const organization = await prisma.organization.findUnique({ where: { id: organizationId }, select: { isSuspended: true } });
+  if (!organization) return res.status(404).json({ success: false, message: "Workspace not found." });
+  if (organization.isSuspended) return res.status(403).json({ success: false, code: "ORGANIZATION_SUSPENDED", message: "This workspace has been suspended. Contact Nexora support." });
   const membership = await prisma.membership.findUnique({
     where: { userId_organizationId: { userId: req.userId, organizationId } },
     select: { role: true },
@@ -342,7 +345,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
     orderBy: { createdAt: "desc" },
     take: 8,
     select: {
-      id: true, name: true, slug: true, createdAt: true,
+      id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
       _count: { select: { employees: true, memberships: true } },
       subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
     },
@@ -358,6 +361,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
     })),
     recentOrganizations: recentOrganizations.map(org => ({
       id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
       plan: org.subscription?.plan.name ?? "Unassigned",
       planCode: org.subscription?.plan.code ?? null,
@@ -391,6 +395,47 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
       subscriptionStatus: org.subscription?.status ?? "MISSING",
     })),
   });
+}));
+
+const organizationStatusSchema = z.object({ action: z.enum(["SUSPEND", "REACTIVATE"]), reason: z.string().trim().min(5).max(1000) });
+
+app.get("/api/platform/organizations/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const organization = await prisma.organization.findUnique({ where: { id: req.params.id }, select: {
+    id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+    _count: { select: { employees: true, memberships: true } },
+    memberships: { take: 50, orderBy: { createdAt: "asc" }, select: { role: true, user: { select: { id: true, name: true, email: true } } } },
+    subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
+  }});
+  if (!organization) return res.status(404).json({ success: false, message: "Organization not found." });
+  return res.json({ success: true, organization: { ...organization,
+    employees: organization._count.employees, members: organization._count.memberships,
+    plan: organization.subscription?.plan.name ?? "Unassigned", subscriptionStatus: organization.subscription?.status ?? "MISSING",
+  }});
+}));
+
+app.patch("/api/platform/organizations/:id/status", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = organizationStatusSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid action and provide a reason of at least 5 characters." });
+  const existing = await prisma.organization.findUnique({ where: { id: req.params.id }, select: { id: true, isSuspended: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Organization not found." });
+  const suspend = parsed.data.action === "SUSPEND";
+  if (existing.isSuspended === suspend) return res.status(409).json({ success: false, message: suspend ? "Organization is already suspended." : "Organization is not suspended." });
+  const updated = await prisma.$transaction(async tx => {
+    const org = await tx.organization.update({ where: { id: existing.id }, data: {
+      isSuspended: suspend, suspendedAt: suspend ? new Date() : null,
+      suspensionReason: suspend ? parsed.data.reason : null, suspendedByAdminId: suspend ? req.userId! : null,
+    }, select: { id: true, name: true, isSuspended: true, suspendedAt: true, suspensionReason: true } });
+    await tx.platformAuditLog.create({ data: { actorUserId: req.userId!, action: parsed.data.action,
+      entityType: "ORGANIZATION", entityId: existing.id, reason: parsed.data.reason,
+      metadata: { organizationName: org.name } } });
+    return org;
+  });
+  return res.json({ success: true, organization: updated });
+}));
+
+app.get("/api/platform/audit-logs", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const logs = await prisma.platformAuditLog.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
+  return res.json({ success: true, logs });
 }));
 
 app.get("/api/plans", asyncRoute(async (_req, res) => {
