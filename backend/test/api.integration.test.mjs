@@ -222,6 +222,9 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
   assert.equal(paidInvoices.data.invoices[0].payments.length, 1);
+  const renewedSubscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: tenantA.organizationId } });
+  assert.equal(renewedSubscription.status, "ACTIVE");
+  assert.ok(renewedSubscription.currentPeriodEnd > new Date(), "A verified payment activates the next subscription period.");
 
   const platformOverview = await api("/api/platform/overview", { token: tenantA.token });
   assert.equal(platformOverview.response.status, 200, JSON.stringify(platformOverview.data));
