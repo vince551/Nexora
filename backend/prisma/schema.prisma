@@ -89,6 +89,9 @@ model Organization {
   assets Asset[]
   assetAssignments AssetAssignment[]
   subscription OrganizationSubscription?
+  billingProfile BillingProfile?
+  invoices Invoice[]
+  paymentRecords PaymentRecord[]
 }
 
 model User {
@@ -625,4 +628,85 @@ model PlatformAuditLog {
 
   @@index([createdAt])
   @@index([entityType, entityId, createdAt])
+}
+
+
+enum InvoiceStatus {
+  OPEN
+  PAID
+  VOID
+}
+
+enum PaymentProvider {
+  MANUAL
+  MPESA
+  CARD
+}
+
+enum PaymentStatus {
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+model BillingProfile {
+  id                 String       @id @default(cuid())
+  organizationId     String       @unique
+  legalName          String
+  billingEmail       String
+  billingPhone       String       @default("")
+  address            String       @default("")
+  taxPin             String       @default("")
+  billingContactName String       @default("")
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model Invoice {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  subscriptionId     String
+  invoiceNumber      String       @unique
+  status             InvoiceStatus @default(OPEN)
+  currency           String       @default("KES")
+  subtotal           Decimal      @db.Decimal(12, 2)
+  taxAmount          Decimal      @default(0) @db.Decimal(12, 2)
+  total              Decimal      @db.Decimal(12, 2)
+  description        String
+  lineItems          Json
+  billingSnapshot    Json
+  periodStart        DateTime
+  periodEnd          DateTime
+  issueDate          DateTime     @default(now())
+  dueDate            DateTime
+  paidAt             DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payments           PaymentRecord[]
+
+  @@unique([organizationId, periodStart, periodEnd])
+  @@index([organizationId, status, issueDate])
+  @@index([subscriptionId, periodStart])
+}
+
+model PaymentRecord {
+  id                String          @id @default(cuid())
+  organizationId    String
+  invoiceId         String
+  provider          PaymentProvider @default(MANUAL)
+  status            PaymentStatus   @default(SUCCEEDED)
+  amount            Decimal         @db.Decimal(12, 2)
+  currency          String          @default("KES")
+  providerReference String?         @unique
+  notes             String          @default("")
+  metadata          Json?
+  recordedByAdminId String?
+  createdAt         DateTime        @default(now())
+  organization      Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoice           Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([invoiceId, status])
 }
