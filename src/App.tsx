@@ -1718,15 +1718,15 @@ export default function App() {
           <div className="subscription-section-heading"><div><h2>Available plans</h2><p>Choose a plan that fits your organization's growth.</p></div><span className="demo-tag">FREEMIUM</span></div>
           <div className="subscription-plan-grid">{subscriptionPlans.map(plan => {
             const current = plan.code === info.subscription.plan.code;
-            const price = plan.monthlyPrice === "0" ? "Free" : plan.monthlyPrice === null ? "Pricing to be announced" : `${plan.currency} ${plan.monthlyPrice} / month`;
+            const price = plan.monthlyPrice === "0" ? "Free forever" : plan.monthlyPrice === null ? "Custom pricing" : `${plan.currency} ${Number(plan.monthlyPrice).toLocaleString("en-KE")} / month`;
             return <article className={`panel subscription-plan-card ${current ? "current" : ""}`} key={plan.id}>
               <div className="subscription-plan-top"><h3>{plan.name}</h3>{current&&<span className="subscription-current-label">CURRENT</span>}</div>
-              <strong className="subscription-plan-price">{price}</strong><p>{plan.description}</p>
+              <strong className="subscription-plan-price">{price}</strong>{plan.yearlyPrice !== null && plan.monthlyPrice !== "0" && <small className="subscription-plan-annual">KES {Number(plan.yearlyPrice).toLocaleString("en-KE")} / year · save 15%</small>}<p>{plan.description}</p>
               <ul><li>{plan.maxEmployees === null ? "Unlimited employee records" : `Up to ${plan.maxEmployees} active employees`}</li><li>{plan.maxStorageMb === null ? "Unlimited document storage" : `${plan.maxStorageMb >= 1024 ? `${(plan.maxStorageMb / 1024).toFixed(plan.maxStorageMb % 1024 ? 1 : 0)} GB` : `${plan.maxStorageMb} MB`} document storage`}</li><li>Organization-specific workspace</li></ul>
               <button className={current ? "btn secondary" : "btn primary"} disabled>{current ? "Your current plan" : "Paid upgrades coming soon"}</button>
             </article>;
           })}</div>
-          <p className="subscription-footnote">Paid subscriptions and checkout are not active yet. Plan prices and payment options will be published after billing integration is configured.</p>
+          <p className="subscription-footnote">The prices shown are Nexora’s launch pricing catalogue. Online checkout and automatic paid-plan activation will become available after payment integration is configured.</p>
         </> : <div className="panel simple-panel"><div className="empty">No subscription information is available for this workspace.</div></div>}
       </section>;
     }
