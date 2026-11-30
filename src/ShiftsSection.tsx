@@ -50,7 +50,7 @@ export default function ShiftsSection({ organizationId, role }: Props) {
     try {
       const [peopleResult, shiftResult, sheetResult, templateResult] = await Promise.all([
         apiRequest<{employees:Employee[]}>("/api/employees",{},organizationId),
-        apiRequest<{shifts:Shift[]}(`/api/shifts?from=${from}&to=${addDays(from,13)}`,{},organizationId),
+        apiRequest<{shifts:Shift[]}>(`/api/shifts?from=${from}&to=${addDays(from,13)}`,{},organizationId),
         apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
         manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
       ]);
