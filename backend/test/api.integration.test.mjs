@@ -83,7 +83,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const plans = await api("/api/plans");
   assert.equal(plans.response.status, 200, JSON.stringify(plans.data));
-  assert.deepEqual(plans.data.plans.map(plan => plan.code), ["free", "starter", "business", "enterprise"]);
+  assert.deepEqual(plans.data.plans.map(plan => plan.code), ["free", "starter", "professional", "enterprise"]);
   assert.equal(plans.data.plans[0].monthlyPrice, "0");
 
   const tenantASubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
