@@ -94,6 +94,9 @@ model Organization {
   paymentRecords PaymentRecord[]
   jobOpenings JobOpening[]
   jobApplications JobApplication[]
+  shiftTemplates ShiftTemplate[]
+  workShifts WorkShift[]
+  timesheets Timesheet[]
 }
 
 model User {
@@ -155,6 +158,8 @@ model Employee {
   onboardingTasks OnboardingTask[]
   offboardingCase OffboardingCase?
   assetAssignments AssetAssignment[]
+  workShifts WorkShift[]
+  timesheets Timesheet[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
@@ -784,4 +789,84 @@ model JobApplication {
   @@unique([jobId, email])
   @@index([organizationId, stage, createdAt])
   @@index([jobId, stage, createdAt])
+}
+
+
+enum WorkShiftStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum TimesheetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model ShiftTemplate {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  startTime      String
+  endTime        String
+  breakMinutes   Int          @default(0)
+  daysOfWeek     Int[]        @default([])
+  color          String       @default("#2563eb")
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shifts         WorkShift[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+  @@index([organizationId, createdAt])
+}
+
+model WorkShift {
+  id             String         @id @default(cuid())
+  organizationId String
+  employeeId     String
+  templateId     String?
+  shiftDate      DateTime       @db.Date
+  startAt        DateTime
+  endAt          DateTime
+  breakMinutes   Int            @default(0)
+  status         WorkShiftStatus @default(SCHEDULED)
+  notes          String         @default("") @db.Text
+  createdById    String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  template       ShiftTemplate? @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: SetNull)
+
+  @@index([organizationId, shiftDate, status])
+  @@index([employeeId, shiftDate, startAt])
+}
+
+model Timesheet {
+  id             String         @id @default(cuid())
+  organizationId String
+  employeeId     String
+  periodStart    DateTime       @db.Date
+  periodEnd      DateTime       @db.Date
+  regularMinutes Int            @default(0)
+  overtimeMinutes Int           @default(0)
+  missingCheckoutDays Int       @default(0)
+  status         TimesheetStatus @default(DRAFT)
+  submittedAt    DateTime?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNote     String         @default("") @db.Text
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, employeeId, periodStart])
+  @@index([organizationId, status, periodStart])
+  @@index([employeeId, periodStart])
 }
