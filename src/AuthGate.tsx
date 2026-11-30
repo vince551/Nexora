@@ -64,6 +64,7 @@ function AuthScreen({ children }: Props) {
       <button className="auth-submit" type="submit" disabled={busy}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Please wait…":mode==="invite"?"Create employee account":mode==="signup"?"Create account & workspace":"Sign in securely"}</span></button>
     </form>
     {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
+    {mode === "invite" && <div className="auth-switch">Already have a Nexora account? <button onClick={()=>{setError("");setMode("signin")}}>Sign in to accept this invitation</button></div>}
     {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
   </section></main>;
