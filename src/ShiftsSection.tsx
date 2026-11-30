@@ -6,7 +6,8 @@ import "./shifts.css";
 type Employee = { id: string; name: string; department: string; jobTitle: string; status: string };
 type Template = { id: string; name: string; startTime: string; endTime: string; breakMinutes: number; daysOfWeek: number[]; color: string };
 type Shift = { id: string; shiftDate: string; startAt: string; endAt: string; breakMinutes: number; status: "SCHEDULED" | "COMPLETED" | "CANCELLED"; notes: string; employee: Employee; template: { id: string; name: string; color: string } | null };
-type Timesheet = { id: string; periodStart: string; periodEnd: string; regularMinutes: number; overtimeMinutes: number; missingCheckoutDays: number; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; reviewNote: string; employee: Employee };
+type Timesheet = { id: string; periodStart: string; periodEnd: string; regularMinutes: number; overtimeMinutes: number; lateMinutes: number; earlyDepartureMinutes: number; missingCheckoutDays: number; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; reviewNote: string; employee: Employee };
+type SwapRequest = { id: string; shiftId: string; requesterEmployeeId: string; targetEmployeeId: string | null; note: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; shift: { id: string; shiftDate: string; startAt: string; endAt: string; status: string } | null; requester: { id: string; name: string; department: string } | null; target: { id: string; name: string; department: string } | null };
 type Props = { organizationId?: string; role?: string };
 
 const canManage = (role?: string) => ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(role ?? "");
@@ -27,7 +28,7 @@ export default function ShiftsSection({ organizationId, role }: Props) {
   const [employees,setEmployees] = useState<Employee[]>([]);
   const [templates,setTemplates] = useState<Template[]>([]);
   const [shifts,setShifts] = useState<Shift[]>([]);
-  const [timesheets,setTimesheets] = useState<Timesheet[]>([]);
+  const [timesheets,setTimesheets] = useState<Timesheet[]>([]);\n  const [swapRequests,setSwapRequests] = useState<SwapRequest[]>([]);\n  const [swapTargets,setSwapTargets] = useState<Record<string,string>>({});
   const [from,setFrom] = useState(weekStart());
   const [employeeId,setEmployeeId] = useState("");
   const [shiftDate,setShiftDate] = useState(dateInput(new Date()));
@@ -48,15 +49,15 @@ export default function ShiftsSection({ organizationId, role }: Props) {
     if (!organizationId) return;
     setLoading(true);
     try {
-      const [peopleResult, shiftResult, sheetResult, templateResult] = await Promise.all([
+      const [peopleResult, shiftResult, sheetResult, templateResult, swapResult] = await Promise.all([
         apiRequest<{employees:Employee[]}>("/api/employees",{},organizationId),
         apiRequest<{shifts:Shift[]}>(`/api/shifts?from=${from}&to=${addDays(from,13)}`,{},organizationId),
         apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
-        manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
+        manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),\n        apiRequest<{requests:SwapRequest[]}>("/api/shift-swaps",{},organizationId),
       ]);
       setEmployees(peopleResult.employees.filter(p=>p.status==="ACTIVE"));
       setShifts(shiftResult.shifts);
-      setTimesheets(sheetResult.timesheets);
+      setTimesheets(sheetResult.timesheets);\n      setSwapRequests(swapResult.requests);
       setTemplates(templateResult.templates);
       setEmployeeId(current=>current || peopleResult.employees[0]?.id || "");
     } catch(error) { setNotice(error instanceof Error ? error.message : "Could not load shift records."); }
@@ -119,6 +120,29 @@ export default function ShiftsSection({ organizationId, role }: Props) {
     finally{setSaving(false);}
   }
 
+
+  async function requestSwap(shiftId:string) {
+    if(!organizationId)return;
+    const note=window.prompt("Why do you need to swap this shift?") ?? "";
+    if(!note.trim())return;
+    setSaving(true);
+    try{await apiRequest("/api/shift-swaps",{method:"POST",body:JSON.stringify({shiftId,note})},organizationId);setNotice("Shift swap request sent to HR.");await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Shift swap request failed.");}
+    finally{setSaving(false);}
+  }
+
+  async function reviewSwap(id:string,status:"APPROVED"|"REJECTED") {
+    if(!organizationId)return;
+    const targetEmployeeId=status==="APPROVED"?swapTargets[id]:"";
+    if(status==="APPROVED"&&!targetEmployeeId){setNotice("Choose the employee who will take this shift.");return;}
+    const reviewNote=status==="REJECTED"?(window.prompt("Reason for declining this request:")??""):"";
+    if(status==="REJECTED"&&!reviewNote.trim())return;
+    setSaving(true);
+    try{await apiRequest(`/api/shift-swaps/${id}/review`,{method:"PATCH",body:JSON.stringify({status,targetEmployeeId:targetEmployeeId||undefined,reviewNote})},organizationId);setNotice(status==="APPROVED"?"Shift swap approved and reassigned.":"Shift swap declined.");await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Could not review shift swap.");}
+    finally{setSaving(false);}
+  }
+
   const scheduledHours=shifts.filter(s=>s.status!=="CANCELLED").reduce((sum,s)=>sum+Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60),0);
   const pendingSheets=timesheets.filter(t=>t.status==="SUBMITTED").length;
 
@@ -148,12 +172,21 @@ export default function ShiftsSection({ organizationId, role }: Props) {
       </section>
     </div>}
     <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Shift calendar</h3><p>Two-week schedule view. Overnight shifts are not supported yet.</p></div><label className="shifts-range">Starting <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label></div>
-      {loading?<div className="empty">Loading shifts…</div>:shifts.length===0?<div className="shifts-empty"><CalendarClock size={24}/><strong>No shifts scheduled in this period</strong><span>{manager?"Assign the first shift above.":"Your upcoming shifts will appear here."}</span></div>:<div className="shifts-calendar">{shifts.map(s=><article className={`shift-row ${s.status.toLowerCase()}`} key={s.id}><div className="shift-date">{dateLabel(s.shiftDate)}</div><div className="shift-person"><strong>{s.employee.name}</strong><small>{s.employee.department} · {s.template?.name??"Custom shift"}</small></div><div className="shift-time">{timeLabel(s.startAt)} – {timeLabel(s.endAt)}<small>{Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60).toFixed(1)} paid hours</small></div><span className={`shift-status ${s.status.toLowerCase()}`}>{s.status.replace("_"," ")}</span>{manager&&s.status==="SCHEDULED"&&<div className="shift-actions"><button onClick={()=>void updateShiftStatus(s.id,"COMPLETED")} disabled={saving}>Complete</button><button onClick={()=>void updateShiftStatus(s.id,"CANCELLED")} disabled={saving}>Cancel</button></div>}</article>)}</div>}
+      {loading?<div className="empty">Loading shifts…</div>:shifts.length===0?<div className="shifts-empty"><CalendarClock size={24}/><strong>No shifts scheduled in this period</strong><span>{manager?"Assign the first shift above.":"Your upcoming shifts will appear here."}</span></div>:<div className="shifts-calendar">{shifts.map(s=><article className={`shift-row ${s.status.toLowerCase()}`} key={s.id}><div className="shift-date">{dateLabel(s.shiftDate)}</div><div className="shift-person"><strong>{s.employee.name}</strong><small>{s.employee.department} · {s.template?.name??"Custom shift"}</small></div><div className="shift-time">{timeLabel(s.startAt)} – {timeLabel(s.endAt)}<small>{Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60).toFixed(1)} paid hours</small></div><span className={`shift-status ${s.status.toLowerCase()}`}>{s.status.replace("_"," ")}</span>{!manager&&s.status==="SCHEDULED"&&new Date(s.shiftDate)>=new Date(dateInput(new Date()))&&<button className="shift-swap-request" onClick={()=>void requestSwap(s.id)} disabled={saving}>Request swap</button>}{manager&&s.status==="SCHEDULED"&&<div className="shift-actions"><button onClick={()=>void updateShiftStatus(s.id,"COMPLETED")} disabled={saving}>Complete</button><button onClick={()=>void updateShiftStatus(s.id,"CANCELLED")} disabled={saving}>Cancel</button></div>}</article>)}</div>}
+    </section>
+
+    <section className="panel simple-panel shifts-list-panel">
+      <div className="panel-title"><div><h3>Shift swap requests</h3><p>Employee requests require HR review. Approved swaps are checked for schedule conflicts before reassignment.</p></div></div>
+      {swapRequests.length===0?<div className="empty">No shift swap requests.</div>:<div className="swap-request-list">{swapRequests.map(request=><article className="swap-request-row" key={request.id}>
+        <div><strong>{request.requester?.name??"Employee"}</strong><small>{request.shift?dateLabel(request.shift.shiftDate):"Shift"} · {request.shift?timeLabel(request.shift.startAt)+"–"+timeLabel(request.shift.endAt):"Unavailable"}</small><p>{request.note}</p>{request.reviewNote&&<small>Review: {request.reviewNote}</small>}</div>
+        <span className={`shift-status ${request.status.toLowerCase()}`}>{request.status}</span>
+        {manager&&request.status==="PENDING"&&<div className="swap-review-controls"><select value={swapTargets[request.id]??""} onChange={e=>setSwapTargets(current=>({...current,[request.id]:e.target.value}))}><option value="">Select replacement employee</option>{employees.filter(employee=>employee.id!==request.requesterEmployeeId).map(employee=><option key={employee.id} value={employee.id}>{employee.name} · {employee.department}</option>)}</select><button onClick={()=>void reviewSwap(request.id,"APPROVED")} disabled={saving}>Approve & reassign</button><button onClick={()=>void reviewSwap(request.id,"REJECTED")} disabled={saving}>Decline</button></div>}
+      </article>)}</div>}
     </section>
     <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Timesheets</h3><p>Weekly totals are calculated from completed attendance check-in/check-out records. Overtime here is a review indicator, not a statutory payroll calculation.</p></div></div>
       {manager&&<form className="timesheet-generate" onSubmit={generateTimesheet}><label>Employee<select required value={employeeId} onChange={e=>setEmployeeId(e.target.value)}><option value="">Choose employee</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Week starting<input type="date" required value={weekStartDate} onChange={e=>setWeekStartDate(e.target.value)}/></label><button className="btn primary" type="submit" disabled={saving||!employeeId}><Plus size={15}/> Generate from attendance</button></form>}
-      {loading?<div className="empty">Loading timesheets…</div>:timesheets.length===0?<div className="empty">No timesheets have been generated yet.</div>:<div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>PERIOD</th><th>REGULAR</th><th>OVERTIME</th><th>MISSING CHECK-OUTS</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{timesheets.map(t=><tr key={t.id}><td><strong>{t.employee.name}</strong><small>{t.employee.department}</small></td><td>{dateLabel(t.periodStart)} – {dateLabel(t.periodEnd)}</td><td>{minutesLabel(t.regularMinutes)}</td><td>{minutesLabel(t.overtimeMinutes)}</td><td>{t.missingCheckoutDays}</td><td><span className={`shift-status ${t.status.toLowerCase()}`}>{t.status}</span>{t.reviewNote&&<small>{t.reviewNote}</small>}</td><td><div className="timesheet-actions">{t.status==="DRAFT"||t.status==="REJECTED"?<button onClick={()=>void submitTimesheet(t.id)} disabled={saving}>Submit</button>:null}{manager&&t.status==="SUBMITTED"?<><button onClick={()=>void reviewTimesheet(t.id,"APPROVED")} disabled={saving}><CheckCircle2 size={13}/> Approve</button><button onClick={()=>void reviewTimesheet(t.id,"REJECTED")} disabled={saving}>Return</button></>:null}</div></td></tr>)}</tbody></table></div>}
+      {loading?<div className="empty">Loading timesheets…</div>:timesheets.length===0?<div className="empty">No timesheets have been generated yet.</div>:<div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>PERIOD</th><th>REGULAR</th><th>OVERTIME</th><th>LATE</th><th>EARLY DEPARTURE</th><th>MISSING CHECK-OUTS</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{timesheets.map(t=><tr key={t.id}><td><strong>{t.employee.name}</strong><small>{t.employee.department}</small></td><td>{dateLabel(t.periodStart)} – {dateLabel(t.periodEnd)}</td><td>{minutesLabel(t.regularMinutes)}</td><td>{minutesLabel(t.overtimeMinutes)}</td><td>{minutesLabel(t.lateMinutes)}</td><td>{minutesLabel(t.earlyDepartureMinutes)}</td><td>{t.missingCheckoutDays}</td><td><span className={`shift-status ${t.status.toLowerCase()}`}>{t.status}</span>{t.reviewNote&&<small>{t.reviewNote}</small>}</td><td><div className="timesheet-actions">{t.status==="DRAFT"||t.status==="REJECTED"?<button onClick={()=>void submitTimesheet(t.id)} disabled={saving}>Submit</button>:null}{manager&&t.status==="SUBMITTED"?<><button onClick={()=>void reviewTimesheet(t.id,"APPROVED")} disabled={saving}><CheckCircle2 size={13}/> Approve</button><button onClick={()=>void reviewTimesheet(t.id,"REJECTED")} disabled={saving}>Return</button></>:null}</div></td></tr>)}</tbody></table></div>}
     </section>
-    <small className="demo-note"><ShieldCheck size={13}/> Shift assignments and timesheet decisions are organization-scoped and recorded in the audit log. Existing attendance records remain unchanged.</small>
+    <small className="demo-note"><ShieldCheck size={13}/> Shift assignments and timesheet decisions are organization-scoped and recorded in the audit log. Attendance check-ins are linked to scheduled shifts where available; overtime indicators are not statutory payroll calculations.</small>
   </section>;
 }
