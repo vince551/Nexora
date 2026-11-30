@@ -25,6 +25,8 @@ export default function BillingSection({ canManage }: { canManage: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [issuing, setIssuing] = useState(false);
+  const [phoneNumbers, setPhoneNumbers] = useState<Record<string, string>>({});
+  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -67,6 +69,21 @@ export default function BillingSection({ canManage }: { canManage: boolean }) {
     finally { setIssuing(false); }
   }
 
+  async function startMpesaPayment(invoice: Invoice) {
+    const phoneNumber = (phoneNumbers[invoice.id] ?? "").trim();
+    if (!phoneNumber) { setError("Enter the Kenyan M-Pesa phone number to receive the payment prompt."); return; }
+    setPayingInvoiceId(invoice.id); setError(""); setSuccess("");
+    try {
+      const result = await apiRequest<{ message: string }>(`/api/billing/invoices/${invoice.id}/pay/mpesa`, {
+        method: "POST", body: JSON.stringify({ phoneNumber }),
+      });
+      setSuccess(result.message);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start the M-Pesa payment.");
+    } finally { setPayingInvoiceId(null); }
+  }
+
   function printInvoice(invoice: Invoice) {
     const w = window.open("", "_blank", "width=850,height=900");
     if (!w) { setError("Allow pop-ups to print this invoice."); return; }
@@ -97,8 +114,8 @@ export default function BillingSection({ canManage }: { canManage: boolean }) {
       </form>
       <div className="billing-panel">
         <div className="billing-panel-title"><div><h3>Invoices</h3><p>Invoices are generated for paid subscription periods.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} Generate invoice</button></div>
-        {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {payment.providerReference || "No reference"} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
-        <p className="billing-note">Online checkout is not active yet. Invoice tax is currently set to zero and is not a tax calculation. Do not use this invoice as a tax invoice or send money until Nexora publishes verified payment instructions.</p>
+        {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {payment.providerReference || "No reference"} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td>{invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.currency === "KES" ? <div className="billing-pay-action"><input type="tel" inputMode="tel" autoComplete="tel" aria-label={`M-Pesa phone number for ${invoice.invoiceNumber}`} value={phoneNumbers[invoice.id] ?? ""} onChange={event=>setPhoneNumbers(current=>({...current,[invoice.id]:event.target.value}))} placeholder="07XXXXXXXX"/><button type="button" className="billing-pay-button" onClick={()=>void startMpesaPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Pay via M-Pesa</button></div> : <span className="billing-pay-settled">{invoice.status === "PAID" ? "Settled" : "Unavailable"}</span>}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
+        <p className="billing-note">M-Pesa payments are being tested in IntaSend sandbox. Only use sandbox test details during this stage; do not send live money. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
     </>}
   </section>;
