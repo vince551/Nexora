@@ -79,6 +79,21 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const tenantA = await register("tenant-a");
   const tenantB = await register("tenant-b");
 
+  const plans = await api("/api/plans");
+  assert.equal(plans.response.status, 200, JSON.stringify(plans.data));
+  assert.deepEqual(plans.data.plans.map(plan => plan.code), ["free", "starter", "business", "enterprise"]);
+  assert.equal(plans.data.plans[0].monthlyPrice, "0");
+
+  const tenantASubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(tenantASubscription.response.status, 200, JSON.stringify(tenantASubscription.data));
+  assert.equal(tenantASubscription.data.subscription.plan.code, "free");
+  assert.equal(tenantASubscription.data.subscription.isGrandfathered, false);
+  assert.equal(tenantASubscription.data.usage.employeeLimit, 10);
+  assert.equal(tenantASubscription.data.usage.employees, 0);
+
+  const crossTenantSubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantB.organizationId });
+  assert.equal(crossTenantSubscription.response.status, 403, "Subscription details must remain tenant-isolated.");
+
   const badLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "wrong-password" } });
   assert.equal(badLogin.response.status, 401);
   const login = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
@@ -128,6 +143,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: { name: "Employee A", email: "employee-a@nexora.test", jobTitle: "Engineer", department: "Engineering" },
   });
   assert.equal(employeeA.response.status, 201, JSON.stringify(employeeA.data));
+  const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(updatedUsage.data.usage.employees, 1, "Subscription usage must reflect newly added employees.");
 
   const employeeB = await api("/api/employees", {
     token: tenantB.token,

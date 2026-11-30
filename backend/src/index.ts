@@ -279,6 +279,74 @@ const employeeUpdateSchema = z.object({
 
 
 
+app.get("/api/plans", asyncRoute(async (_req, res) => {
+  const plans = await prisma.subscriptionPlan.findMany({
+    where: { isActive: true },
+    orderBy: { sortOrder: "asc" },
+    select: {
+      id: true, code: true, name: true, description: true, monthlyPrice: true,
+      yearlyPrice: true, currency: true, maxEmployees: true, maxStorageMb: true,
+      features: true, sortOrder: true,
+    },
+  });
+  return res.json({
+    success: true,
+    plans: plans.map(plan => ({
+      ...plan,
+      monthlyPrice: plan.monthlyPrice?.toString() ?? null,
+      yearlyPrice: plan.yearlyPrice?.toString() ?? null,
+    })),
+  });
+}));
+
+app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view subscription and usage details." });
+  }
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: req.organizationId! },
+    include: { plan: true },
+  });
+  if (!subscription) return res.status(503).json({ success: false, message: "This workspace does not have a subscription record. Contact support." });
+  const [employees, documentUsage] = await Promise.all([
+    prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } }),
+    prisma.employeeDocument.aggregate({ where: { organizationId: req.organizationId! }, _sum: { sizeBytes: true } }),
+  ]);
+  const storageBytes = documentUsage._sum.sizeBytes ?? 0;
+  return res.json({
+    success: true,
+    subscription: {
+      id: subscription.id,
+      status: subscription.status,
+      billingInterval: subscription.billingInterval,
+      isGrandfathered: subscription.isGrandfathered,
+      startedAt: subscription.startedAt,
+      currentPeriodStart: subscription.currentPeriodStart,
+      currentPeriodEnd: subscription.currentPeriodEnd,
+      trialEndsAt: subscription.trialEndsAt,
+      canceledAt: subscription.canceledAt,
+      plan: {
+        id: subscription.plan.id,
+        code: subscription.plan.code,
+        name: subscription.plan.name,
+        description: subscription.plan.description,
+        monthlyPrice: subscription.plan.monthlyPrice?.toString() ?? null,
+        yearlyPrice: subscription.plan.yearlyPrice?.toString() ?? null,
+        currency: subscription.plan.currency,
+        maxEmployees: subscription.plan.maxEmployees,
+        maxStorageMb: subscription.plan.maxStorageMb,
+        features: subscription.plan.features,
+      },
+    },
+    usage: {
+      employees,
+      employeeLimit: subscription.plan.maxEmployees,
+      storageBytes,
+      storageLimitBytes: subscription.plan.maxStorageMb === null ? null : subscription.plan.maxStorageMb * 1024 * 1024,
+    },
+  });
+}));
+
 app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const [notifications, unreadCount] = await Promise.all([
     prisma.notification.findMany({
@@ -319,6 +387,9 @@ app.post("/api/organizations", requireAuth, asyncRoute(async (req, res) => {
   const slug = baseSlug + "-" + randomBytes(3).toString("hex");
   const organization = await prisma.$transaction(async (tx) => {
     const created = await tx.organization.create({ data: { name, slug } });
+    const freePlan = await tx.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
+    if (!freePlan) throw new Error("The Free subscription plan has not been seeded.");
+    await tx.organizationSubscription.create({ data: { organizationId: created.id, planId: freePlan.id } });
     await tx.membership.create({ data: { userId: req.userId!, organizationId: created.id, role: "OWNER" } });
     await tx.auditLog.create({ data: { organizationId: created.id, userId: req.userId!, action: "WORKSPACE_CREATED", entityType: "Organization", entityId: created.id, metadata: { name } } });
     return created;
@@ -397,6 +468,9 @@ app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   const result = await prisma.$transaction(async (tx) => {
     const organization = await tx.organization.create({ data: { name: organizationName, slug } });
+    const freePlan = await tx.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
+    if (!freePlan) throw new Error("The Free subscription plan has not been seeded.");
+    await tx.organizationSubscription.create({ data: { organizationId: organization.id, planId: freePlan.id } });
     const user = await tx.user.create({ data: { name, email, passwordHash } });
     await tx.membership.create({ data: { userId: user.id, organizationId: organization.id, role: "OWNER" } });
     await tx.auditLog.create({ data: { organizationId: organization.id, userId: user.id, action: "ORGANIZATION_CREATED", entityType: "Organization", entityId: organization.id } });
@@ -1014,6 +1088,25 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
     (mimeType === "text/plain" && !content.includes(0));
   if (!signatureValid) return res.status(400).json({ success: false, message: "The file contents do not match the selected file type." });
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: req.organizationId! },
+    include: { plan: { select: { maxStorageMb: true } } },
+  });
+  if (!subscription) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified. Please contact support." });
+  if (!subscription.isGrandfathered && subscription.plan.maxStorageMb !== null) {
+    const existingUsage = await prisma.employeeDocument.aggregate({
+      where: { organizationId: req.organizationId! }, _sum: { sizeBytes: true },
+    });
+    const usedBytes = existingUsage._sum.sizeBytes ?? 0;
+    const storageLimitBytes = subscription.plan.maxStorageMb * 1024 * 1024;
+    if (usedBytes + content.length > storageLimitBytes) {
+      return res.status(402).json({
+        success: false, code: "PLAN_STORAGE_LIMIT_REACHED",
+        message: "Your plan has reached its document storage limit. Upgrade your subscription to upload more files.",
+        limitBytes: storageLimitBytes, usedBytes,
+      });
+    }
+  }
   const safeFileName = fileName.replaceAll("/", "_").replaceAll("\\", "_").replace(/[\x00-\x1f\x7f]/g, "_").slice(0, 180);
   const document = await prisma.$transaction(async (tx) => {
     const created = await tx.employeeDocument.create({
@@ -1118,6 +1211,21 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
   }
   const parsed = employeeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: req.organizationId! },
+    include: { plan: { select: { maxEmployees: true } } },
+  });
+  if (!subscription) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified. Please contact support." });
+  if (!subscription.isGrandfathered && subscription.plan.maxEmployees !== null) {
+    const employeeCount = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+    if (employeeCount >= subscription.plan.maxEmployees) {
+      return res.status(402).json({
+        success: false, code: "PLAN_LIMIT_REACHED",
+        message: "Your plan has reached its active employee limit. Upgrade your subscription to add more employees.",
+        limit: subscription.plan.maxEmployees, used: employeeCount,
+      });
+    }
+  }
   try {
     const employee = await prisma.$transaction(async (tx) => {
       const created = await tx.employee.create({

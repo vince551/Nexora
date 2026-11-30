@@ -41,6 +41,19 @@ enum OffboardingStatus {
   COMPLETED
 }
 
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
 model Organization {
   id          String       @id @default(cuid())
   name        String
@@ -71,6 +84,7 @@ model Organization {
   offboardingCases OffboardingCase[]
   assets Asset[]
   assetAssignments AssetAssignment[]
+  subscription OrganizationSubscription?
 }
 
 model User {
@@ -538,4 +552,45 @@ model AssetAssignment {
 
   @@index([organizationId, employeeId, returnedAt])
   @@index([assetId, assignedAt])
+}
+
+
+model SubscriptionPlan {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  description   String   @default("")
+  monthlyPrice  Decimal? @db.Decimal(12, 2)
+  yearlyPrice   Decimal? @db.Decimal(12, 2)
+  currency      String   @default("KES")
+  maxEmployees  Int?
+  maxStorageMb  Int?
+  features      Json
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  subscriptions OrganizationSubscription[]
+
+  @@index([isActive, sortOrder])
+}
+
+model OrganizationSubscription {
+  id                 String            @id @default(cuid())
+  organizationId     String            @unique
+  planId             String
+  status             SubscriptionStatus @default(ACTIVE)
+  billingInterval    BillingInterval   @default(MONTHLY)
+  isGrandfathered    Boolean           @default(false)
+  startedAt          DateTime          @default(now())
+  currentPeriodStart DateTime          @default(now())
+  currentPeriodEnd   DateTime?
+  trialEndsAt        DateTime?
+  canceledAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan               SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planId, status])
 }

@@ -36,6 +36,14 @@ The API health check is available at `/health`.
 - Passwords are hashed with bcrypt before storage.
 - Employee reads and writes are always scoped to the verified organization ID.
 
+## SaaS foundation
+
+- Four seeded plans: Free, Starter, Business, and Enterprise. Paid plan prices remain unconfigured until a payment provider and commercial pricing are selected.
+- Every newly registered workspace receives an active Free subscription.
+- Existing workspaces are migrated to Free as grandfathered subscriptions so current employee and document usage is not unexpectedly restricted.
+- Subscription and usage details are available to workspace owners and administrators. Free-plan employee and document-storage limits are enforced by the API for new workspaces.
+- Checkout, payment collection, and paid-plan activation are not yet enabled; paid plans are catalogue entries only until billing integration is completed.
+
 ## Current implementation status
 
 Implemented application modules include:
