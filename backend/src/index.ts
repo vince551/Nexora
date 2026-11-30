@@ -448,7 +448,7 @@ app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(asy
   const where = search ? { OR: [
     { name: { contains: search, mode: "insensitive" as const } },
     { email: { contains: search, mode: "insensitive" as const } },
-  ] } : {};
+  ] } : undefined;
   const [total, records] = await Promise.all([
     prisma.user.count({ where }),
     prisma.user.findMany({
