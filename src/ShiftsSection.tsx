@@ -148,12 +148,12 @@ export default function ShiftsSection({ organizationId, role }: Props) {
   }
 
   const scheduledHours=shifts.filter(s=>s.status!=="CANCELLED").reduce((sum,s)=>sum+Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60),0);
-  const pendingSheets=timesheets.filter(t=>t.status==="SUBMITTED").length;
+  const pendingSheets=timesheets.filter(t=>t.status==="SUBMITTED").length;\n  const pendingApprovals=pendingSheets+swapRequests.filter(request=>request.status==="PENDING").length;
 
   return <section className="workspace-view shifts-view">
     <div className="view-intro"><div><span className="shifts-eyebrow"><CalendarClock size={14}/> WORKFORCE OPERATIONS</span><h2>Shifts & Timesheets</h2><p>Plan employee coverage, assign shifts and approve hours recorded through attendance.</p></div><button className="btn secondary" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
     {notice&&<div className="shifts-notice" role="status">{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss">×</button></div>}
-    <div className="view-summary shifts-summary"><div><span>Shifts in view</span><strong>{shifts.filter(s=>s.status!=="CANCELLED").length}</strong></div><div><span>Scheduled hours</span><strong>{scheduledHours.toFixed(1)}h</strong></div><div><span>Pending approvals</span><strong>{pendingSheets}</strong></div><div><span>Timesheets</span><strong>{timesheets.length}</strong></div></div>
+    <div className="view-summary shifts-summary"><div><span>Shifts in view</span><strong>{shifts.filter(s=>s.status!=="CANCELLED").length}</strong></div><div><span>Scheduled hours</span><strong>{scheduledHours.toFixed(1)}h</strong></div><div><span>Pending approvals</span><strong>{pendingApprovals}</strong></div><div><span>Timesheets</span><strong>{timesheets.length}</strong></div></div>
     {manager&&<div className="shifts-admin-grid">
       <section className="panel simple-panel"><div className="shifts-panel-heading"><div><h3>Assign a shift</h3><p>Assign a working period to an active employee.</p></div><Users size={18}/></div>
         <form className="shifts-form" onSubmit={assignShift}>
