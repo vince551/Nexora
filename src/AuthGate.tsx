@@ -54,6 +54,7 @@ function AuthScreen({ children }: Props) {
     {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
     {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
+    {mode === "signin" && <a className="platform-entry-link" href="/platform"><ShieldCheck size={14}/> Platform administrator sign in</a>}
   </section></main>;
 }
 
