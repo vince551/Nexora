@@ -223,7 +223,7 @@ const jobOpeningSchema = z.object({
   location: z.string().trim().max(140).default(""),
   description: z.string().trim().min(20).max(8000),
   requirements: z.string().trim().max(8000).default(""),
-  closingDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  closingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 const jobOpeningStatusSchema = z.object({
   status: z.enum(["DRAFT", "OPEN", "ON_HOLD", "CLOSED"]),
