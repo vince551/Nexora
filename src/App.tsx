@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, CreditCard, Download, FileText, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import nexoraIcon from "../logo.jpg";
 import { apiRequest } from "./lib/api";
+import BillingSection from "./BillingSection";
 import { useAuth } from "./lib/auth";
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
@@ -1738,6 +1739,7 @@ export default function App() {
             </article>;
           })}</div>
           <p className="subscription-footnote">The prices shown are Nexora’s launch pricing catalogue. Online checkout and automatic paid-plan activation will become available after payment integration is configured.</p>
+          <BillingSection canManage={["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")} />
         </> : <div className="panel simple-panel"><div className="empty">No subscription information is available for this workspace.</div></div>}
       </section>;
     }
