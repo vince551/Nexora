@@ -373,3 +373,66 @@ html,body,#root{width:100%;min-width:320px;min-height:100%;overflow-x:hidden}
 .workspace-branding{display:flex;align-items:center;gap:15px;padding:15px;margin:4px 0 18px;border:1px solid #e8edf5;border-radius:14px;background:linear-gradient(135deg,#fbfdff,#f4f8fd)}.workspace-branding-preview{width:58px;height:58px;display:grid;place-items:center;flex:none;overflow:hidden;border:1px solid #e5eaf2;border-radius:14px;background:#fff;color:#8a9ab1}.workspace-branding-preview img{width:100%;height:100%;object-fit:contain}.workspace-branding-copy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.workspace-branding-copy strong,.workspace-branding-copy small{width:100%}.workspace-branding-copy strong{font-size:12px;color:#26364f}.workspace-branding-copy small{font-size:10px;line-height:1.5;color:#7d899c}.logo-upload-btn,.logo-remove-btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 12px;border:1px solid #dce5f1;border-radius:9px;background:#fff;color:#315f94;font-size:10px;font-weight:800;cursor:pointer}.logo-upload-btn input{display:none}.logo-remove-btn{color:#b54c4c;border-color:#f1dada}
 @media(max-width:850px){.sidebar{z-index:70;padding-top:max(18px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}.sidebar.sidebar-open{width:min(320px,88vw);display:flex}.workspace-menu{position:relative;top:auto;left:auto;width:100%;margin-top:8px;box-shadow:0 10px 28px rgba(15,35,65,.12)}.workspace-switcher{margin-bottom:16px}.sidebar nav{gap:5px}.nav-item{min-height:46px;border-radius:12px;font-size:13px}.nav-item.active{box-shadow:inset 3px 0 0 #168653,0 5px 14px rgba(22,134,83,.08)}.nav-caption{padding-top:8px;font-size:9px}.sidebar .brand{padding-bottom:20px}.sidebar-bottom{padding-top:12px}}
 @media(max-width:620px){.notification-menu{top:70px;right:12px;width:calc(100vw - 24px);max-height:calc(100dvh - 84px)}.notification-dismiss{display:block;position:fixed;inset:64px 0 0;z-index:-1;background:transparent;border:0}.workspace-branding{align-items:flex-start;padding:12px}}
+
+
+/* Clear Nexora mark: render the source artwork without a colored tile. */
+.brand-mark{
+  width:42px;
+  height:42px;
+  padding:0;
+  overflow:visible;
+  display:grid;
+  place-items:center;
+  border-radius:0;
+  background:transparent !important;
+  box-shadow:none !important;
+  color:inherit;
+}
+.brand-mark img{
+  display:block;
+  width:42px !important;
+  height:42px !important;
+  max-width:none;
+  object-fit:contain;
+  image-rendering:auto;
+}
+
+/* Workspace menu actions remain visible and keyboard/touch accessible. */
+.workspace-settings-link{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  width:calc(100% - 16px);
+  min-height:39px;
+  margin:7px 8px 5px;
+  padding:0 10px;
+  border:1px solid #e5ebf3;
+  border-radius:9px;
+  background:#f7faff;
+  color:#285b91;
+  font-size:11px;
+  font-weight:750;
+  text-align:left;
+}
+.workspace-settings-link svg:last-child{margin-left:auto}
+.workspace-settings-link:hover{background:#edf5ff;border-color:#cddff4}
+
+/* Help & support dialog */
+.help-options{display:grid;gap:9px;margin:18px 0}
+.help-options>a,.help-options>div{
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+  padding:13px;
+  border:1px solid #e8edf5;
+  border-radius:11px;
+  color:#315b89;
+  background:#fbfdff;
+}
+.help-options>a{transition:background .15s,border-color .15s}
+.help-options>a:hover{background:#f1f7ff;border-color:#cddff4}
+.help-options>*>span{display:grid;gap:4px;flex:1;min-width:0}
+.help-options strong{font-size:11px;color:#26364f}
+.help-options small{font-size:10px;line-height:1.5;color:#78869b;overflow-wrap:anywhere}
+.help-modal .submit{margin-top:5px}
+@media(max-width:520px){.brand-mark,.brand-mark img{width:38px !important;height:38px !important}.help-modal{padding:24px 18px}}
