@@ -10,6 +10,7 @@ type PlatformUser = { id: string; name: string; email: string; createdAt: string
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; subscribers: number }>; recentOrganizations: Organization[] };
 type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
 type LoginResponse = { accessToken: string; user: User };
+type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; organization: { id: string; name: string; slug: string }; payments: Array<{ id: string; amount: string; provider: string; providerReference: string | null; createdAt: string }> };
 
 export default function PlatformPortal() {
   const [user, setUser] = useState<User | null>(null);
@@ -22,6 +23,7 @@ export default function PlatformPortal() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
+  const [billingInvoices, setBillingInvoices] = useState<PlatformInvoice[]>([]);
   const [search, setSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
@@ -35,14 +37,16 @@ export default function PlatformPortal() {
       setError("This account does not have Nexora platform administrator privileges.");
       return;
     }
-    const [summary, customers, accounts] = await Promise.all([
+    const [summary, customers, accounts, billing] = await Promise.all([
       apiRequest<Overview>("/api/platform/overview"),
       apiRequest<{ organizations: Organization[] }>("/api/platform/organizations"),
       apiRequest<{ users: PlatformUser[] }>("/api/platform/users?limit=100"),
+      apiRequest<{ invoices: PlatformInvoice[] }>("/api/platform/billing/invoices"),
     ]);
     setOverview(summary);
     setOrganizations(customers.organizations);
     setPlatformUsers(accounts.users);
+    setBillingInvoices(billing.invoices);
   }
 
   useEffect(() => {
@@ -101,6 +105,24 @@ export default function PlatformPortal() {
   const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus, org.isSuspended ? "suspended" : "active"].some(value => value.toLowerCase().includes(search.toLowerCase())));
   const visibleUsers = platformUsers.filter(account => [account.name, account.email, ...account.memberships.map(m => m.organization.name), ...account.memberships.map(m => m.role)].some(value => value.toLowerCase().includes(userSearch.toLowerCase())));
 
+  async function recordInvoicePayment(invoice: PlatformInvoice) {
+    if (invoice.status === "PAID" || invoice.status === "VOID") return;
+    const reference = window.prompt("Enter the verified M-Pesa / bank / card reference for " + invoice.invoiceNumber + ":");
+    if (!reference) return;
+    const amount = window.prompt("Confirm the exact payment amount in " + invoice.currency + ":", invoice.total);
+    if (amount === null) return;
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) { setActionError("Enter a valid payment amount."); return; }
+    const notes = window.prompt("Add a verification note (optional):") ?? "";
+    setActionBusy(invoice.id); setActionError("");
+    try {
+      await apiRequest("/api/platform/billing/invoices/" + invoice.id + "/record-payment", {
+        method: "POST", body: JSON.stringify({ providerReference: reference.trim(), amount: numericAmount, notes: notes.trim() }),
+      });
+      await loadPortal();
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not record the payment."); }
+    finally { setActionBusy(null); }
+  }
   async function changeUserStatus(account: PlatformUser) {
     const suspend = !account.isSuspended;
     const reason = window.prompt(suspend ? `Reason for suspending ${account.name} (minimum 5 characters):` : `Reason for reactivating ${account.name} (minimum 5 characters):`);
@@ -162,6 +184,7 @@ export default function PlatformPortal() {
         <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>User</th><th>Workspace memberships</th><th>Account type</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody>{visibleUsers.map(account=><Fragment key={account.id}><tr><td><strong>{account.name}</strong><small>{account.email}</small></td><td>{account.membershipsCount}<small>{account.memberships.slice(0,2).map(m=>m.organization.name).join(", ")}{account.membershipsCount>2?"…":""}</small></td><td><span className="platform-user-type">{account.isPlatformAdmin?"Platform admin":account.memberships.some(m=>m.role==="OWNER")?"Workspace owner":"Workspace member"}</span><small>{account.employeeLinksCount} employee link{account.employeeLinksCount===1?"":"s"}</small></td><td><span className={`platform-status ${account.isSuspended?"inactive":"active"}`}>{account.isSuspended?"Suspended":"Active"}</span>{account.isSuspended&&account.suspensionReason&&<small className="platform-suspension-reason">Reason: {account.suspensionReason}</small>}</td><td>{new Date(account.createdAt).toLocaleDateString()}</td><td><div className="platform-user-actions"><button className="platform-user-details" onClick={()=>setExpandedUserId(expandedUserId===account.id?null:account.id)}>{expandedUserId===account.id?"Hide":"Details"}</button><button className={`platform-org-action ${account.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===account.id||account.isPlatformAdmin} title={account.isPlatformAdmin?"Platform administrator accounts are protected":""} onClick={()=>void changeUserStatus(account)}>{actionBusy===account.id?"Saving…":account.isSuspended?"Reactivate":"Suspend"}</button></div></td></tr>{expandedUserId===account.id&&<tr key={account.id+"-details"}><td colSpan={6} className="platform-user-expanded"><strong>Workspace access</strong>{account.memberships.length?account.memberships.map(m=><span key={m.organization.id}>{m.organization.name} <em>{m.role.replace("_"," ")}</em></span>):<small>This account has no workspace memberships.</small>}</td></tr>}</Fragment>)}{!visibleUsers.length&&<tr><td colSpan={6} className="platform-empty">No users match your search.</td></tr>}</tbody></table></div>
       </section>
       <section className="platform-section"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan configuration and current subscriber counts. Billing is not connected yet.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div></article>)}</div></section>
+      <section className="platform-section"><div className="platform-section-head"><div><h2>Billing & invoices</h2><p>Review customer invoices and record payments only after independently verifying the transaction.</p></div></div><div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Issued / Due</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>{billingInvoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.payments.length} payment record{invoice.payments.length===1?"":"s"}</small></td><td><strong>{invoice.organization.name}</strong><small>{invoice.organization.slug}</small></td><td>{new Date(invoice.issueDate).toLocaleDateString()}<small>Due {new Date(invoice.dueDate).toLocaleDateString()}</small></td><td>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}</td><td><span className={"platform-status " + (invoice.status==="PAID"?"active":invoice.status==="VOID"?"inactive":"pending")}>{invoice.status}</span></td><td><button className="platform-org-action reactivate" disabled={actionBusy===invoice.id||invoice.status==="PAID"||invoice.status==="VOID"} onClick={()=>void recordInvoicePayment(invoice)}>{actionBusy===invoice.id?"Saving…":"Record verified payment"}</button></td></tr>)}{!billingInvoices.length&&<tr><td colSpan={6} className="platform-empty">No invoices have been generated yet.</td></tr>}</tbody></table></div></section>
       <PlatformModules />
       <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
     </div>
