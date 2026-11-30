@@ -408,6 +408,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: { token: secondCompanyInviteToken },
   });
   assert.equal(existingAccountAcceptance.response.status, 200, JSON.stringify(existingAccountAcceptance.data));
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantB.organizationId }, data: { planId: starterPlan.id } });
   const employeeInSecondCompany = await api("/api/my-employee", {
     token: acceptedInvitation.data.accessToken,
     organizationId: tenantB.organizationId,
