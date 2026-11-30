@@ -600,7 +600,7 @@ app.get("/api/platform/analytics", requireAuth, requirePlatformAdmin, asyncRoute
 app.get("/api/platform/health", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
   const checkedAt = new Date();
   let database: "connected" | "unavailable" = "connected";
-  try { await prisma.$queryRaw\`SELECT 1\`; } catch { database = "unavailable"; }
+  try { await prisma.$queryRaw`SELECT 1`; } catch { database = "unavailable"; }
   const healthy = database === "connected";
   return res.status(healthy ? 200 : 503).json({ success: healthy, status: healthy ? "operational" : "degraded",
     checkedAt, uptimeSeconds: Math.floor(process.uptime()), database, api: "online", node: process.version,
