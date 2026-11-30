@@ -811,3 +811,58 @@ input,select,textarea{accent-color:var(--brand-blue)}
 .platform-account-link{display:inline-flex;align-items:center;gap:5px;width:max-content;max-width:100%;margin-top:6px;padding:5px 8px;border:1px solid #dce8f7;border-radius:7px;background:#f3f8ff;color:#245b98;font-size:9px;font-weight:800;line-height:1.2;cursor:pointer;white-space:nowrap}
 .platform-account-link:hover{background:#e9f2ff;border-color:#bfd5f0;color:#174a83}
 .platform-account-link:focus-visible{outline:3px solid #2563eb55;outline-offset:2px}
+
+
+/* Platform Control uses Nexora's original blue, white and slate palette. */
+.platform-screen{background:radial-gradient(circle at 12% 8%,rgba(37,99,235,.08),transparent 34%),#f7f8fc!important;color:#18223b!important}
+.platform-loading{color:#687188!important}
+.platform-auth-card{border:1px solid #edf0f6!important;background:#fff!important;color:#18223b!important;box-shadow:0 20px 60px rgba(17,28,55,.12)!important}
+.platform-back{color:#687188!important}
+.platform-back:hover{color:#2563eb!important}
+.platform-brand{color:#26304a!important}
+.platform-shield{border:1px solid #dce9fb!important;background:#e8f1ff!important;color:#2563eb!important}
+.platform-eyebrow{color:#2563eb!important}
+.platform-auth-card h1,.platform-heading h1{color:#18223b!important}
+.platform-muted{color:#8c95a8!important}
+.platform-login-form label{color:#4b5670!important}
+.platform-login-form input{border:1px solid #e5e8f0!important;background:#fff!important;color:#26304a!important}
+.platform-login-form input:focus{border-color:#2563eb!important;box-shadow:0 0 0 3px #2563eb1c!important}
+.platform-password button{color:#858da1!important}
+.platform-primary{background:#2563eb!important;color:#fff!important}
+.platform-primary:hover{background:#1d4ed8!important}
+.platform-alert{border-color:#fecaca!important;background:#fef2f2!important;color:#b42318!important}
+.platform-security-note{color:#8c95a8!important}
+.platform-entry-link{color:#2563eb!important}
+.platform-entry-link:hover{color:#1d4ed8!important}
+.platform-console{background:#f7f8fc!important;color:#18223b!important}
+.platform-topbar{border-bottom:1px solid #edf0f6!important;background:rgba(255,255,255,.94)!important;backdrop-filter:blur(14px)}
+.platform-session{color:#687188!important}
+.platform-session-dot{background:#2563eb!important;box-shadow:0 0 0 3px rgba(37,99,235,.12)!important}
+.platform-session button{border:1px solid #e7eaf1!important;background:#fff!important;color:#687188!important}
+.platform-session button:hover{background:#f5f8ff!important;color:#2563eb!important}
+.platform-admin-pill{border-color:#dce9fb!important;background:#eaf4ff!important;color:#2563eb!important}
+.platform-metric{border:1px solid #edf0f6!important;background:#fff!important;box-shadow:0 2px 5px #1a2a4b03!important}
+.platform-metric-icon{background:#e8f1ff!important;color:#2563eb!important}
+.platform-metric-label{color:#8c95a8!important}
+.platform-metric strong{color:#202a44!important}
+.platform-section{border:1px solid #edf0f6!important;background:#fff!important;box-shadow:0 2px 5px #1a2a4b03!important}
+.platform-section-head h2{color:#26304a!important}
+.platform-section-head p{color:#9ba2b2!important}
+.platform-search{border:1px solid #e7eaf1!important;background:#fff!important;color:#8c95a8!important}
+.platform-search input{color:#26304a!important}
+.platform-search button{color:#858da1!important}
+.platform-table th{color:#a1a8b7!important;border-bottom-color:#edf0f6!important;background:#fafbfe!important}
+.platform-table td{color:#737e94!important;border-bottom-color:#f1f2f7!important}
+.platform-table td strong{color:#38435d!important}
+.platform-table td small{color:#a0a7b6!important}
+.platform-status{background:#f4f5f8!important;color:#788298!important}
+.platform-status.active{background:#eaf8f2!important;color:#359b7d!important}
+.platform-status.inactive,.platform-status.canceled,.platform-status.expired{background:#fff0f0!important;color:#c24141!important}
+.platform-empty{color:#858ea2!important}
+.platform-plan{border:1px solid #edf0f6!important;background:#fff!important}
+.platform-plan-code{color:#2563eb!important}
+.platform-plan h3{color:#26304a!important}
+.platform-plan p{color:#8c95a8!important}
+.platform-prices strong{color:#2563eb!important}
+.platform-prices span{color:#8c95a8!important}
+.platform-footer{color:#a2a9b7!important}
