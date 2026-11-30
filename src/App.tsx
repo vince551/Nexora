@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, Download, FileText, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
+import { Activity, ArrowUpRight, Bell, Building2, CalendarDays, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, CreditCard, Download, FileText, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Users, WalletCards, X } from "lucide-react";
 import nexoraIcon from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { useAuth } from "./lib/auth";
@@ -25,6 +25,8 @@ type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | n
 type PublicHoliday = { id: string; name: string; date: string };
 type LeaveBalance = { employee: { id: string; name: string; email: string; jobTitle: string; department: string }; leaveTypes: Array<{ type: string; entitlement: number; carryForwardDays: number; usedDays: number; pendingDays: number; remainingDays: number; isPaid: boolean }> };
  type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
+type SubscriptionPlan = { id: string; code: string; name: string; description: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown> };
+type SubscriptionInfo = { subscription: { id: string; status: string; billingInterval: string; isGrandfathered: boolean; startedAt: string; currentPeriodStart: string; currentPeriodEnd: string | null; trialEndsAt: string | null; canceledAt: string | null; plan: SubscriptionPlan }; usage: { employees: number; employeeLimit: number | null; storageBytes: number; storageLimitBytes: number | null } };
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
@@ -37,6 +39,7 @@ const navigation = [
   { name: "Attendance", icon: CalendarDays },
   { name: "Leave management", icon: CalendarDays },
   { name: "Audit log", icon: ClipboardList },
+  { name: "Subscription", icon: CreditCard },
   { name: "Payroll", icon: WalletCards },
 ];
 
@@ -103,6 +106,10 @@ export default function App() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"general" | "notifications">("general");
+  const [subscriptionInfo, setSubscriptionInfo] = useState<SubscriptionInfo | null>(null);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
+  const [subscriptionLoading, setSubscriptionLoading] = useState(false);
+  const [subscriptionError, setSubscriptionError] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [compensationRecords, setCompensationRecords] = useState<CompensationRecord[]>([]);
   const [compensationLoading, setCompensationLoading] = useState(false);
@@ -239,7 +246,7 @@ export default function App() {
   }, [customPeople]);
   const selectedPayrollRun = payrollRuns.find(run => run.id === selectedPayrollRunId) ?? null;
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Performance: "Set employee goals, track progress and publish reviews.", Offboarding: "Coordinate employee exits and complete clearance tasks.", Payroll: "Manage compensation and prepare draft payroll runs.", Assets: "Register company equipment, manage assignments and record returns.", Documents: "Store and manage private employee records.", Onboarding: "Coordinate new-starter tasks and track onboarding progress.", Settings: "Manage workspace preferences and account settings." };
+  const pageDescriptions: Record<string, string> = { Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Performance: "Set employee goals, track progress and publish reviews.", Offboarding: "Coordinate employee exits and complete clearance tasks.", Payroll: "Manage compensation and prepare draft payroll runs.", Assets: "Register company equipment, manage assignments and record returns.", Documents: "Store and manage private employee records.", Onboarding: "Coordinate new-starter tasks and track onboarding progress.", Settings: "Manage workspace preferences and account settings.", Subscription: "Review your current plan, subscription status and workspace usage." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
@@ -872,6 +879,7 @@ export default function App() {
     if (active === "Performance") void loadPerformanceGoals();
     if (active === "Audit log") void loadAuditLogs();
     if (active === "Settings") void loadWorkspaceSettings();
+    if (active === "Subscription" && ["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) void loadSubscription();
     if (active === "Payroll") { void loadCompensation(); void loadPayrollRuns(); }
     if (activeOrganization?.role === "EMPLOYEE" && active === "Overview") { void loadMyEmployeeProfile(); void loadMyPayrollStatements(); }
   }, [active, activeOrganization?.id, attendanceDate]);
@@ -912,6 +920,24 @@ export default function App() {
       setNotificationUnreadCount(0);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not mark notifications as read.");
+    }
+  }
+
+  async function loadSubscription() {
+    if (!activeOrganization?.id) return;
+    setSubscriptionLoading(true);
+    setSubscriptionError("");
+    try {
+      const [subscriptionResult, plansResult] = await Promise.all([
+        apiRequest<SubscriptionInfo>("/api/subscription", {}, activeOrganization.id),
+        apiRequest<{ plans: SubscriptionPlan[] }>("/api/plans"),
+      ]);
+      setSubscriptionInfo(subscriptionResult);
+      setSubscriptionPlans(plansResult.plans);
+    } catch (error) {
+      setSubscriptionError(error instanceof Error ? error.message : "Subscription information could not be loaded.");
+    } finally {
+      setSubscriptionLoading(false);
     }
   }
 
@@ -1604,6 +1630,43 @@ export default function App() {
         <div className="panel simple-panel"><h2>Payroll compliance boundary</h2><p>Approved runs provide printable individual payroll statements that can be saved as PDFs. Pay-run amounts and deductions are entered manually; Nexora calculates only gross pay minus the entered deductions. It does not calculate PAYE, NSSF, SHIF, housing levy, statutory contributions, itemized statutory payslips, or salary payments. Configure and verify jurisdiction-specific payroll rules and approvals before using this for real payroll.</p></div>
       </section>;
     }
+    if (active === "Subscription") {
+      const info = subscriptionInfo;
+      const employeePercent = info?.usage.employeeLimit ? Math.min(100, info.usage.employees / info.usage.employeeLimit * 100) : 0;
+      const storagePercent = info?.usage.storageLimitBytes ? Math.min(100, info.usage.storageBytes / info.usage.storageLimitBytes * 100) : 0;
+      const formatStorage = (bytes: number) => bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      return <section className="workspace-view subscription-view">
+        <div className="view-intro"><div><h2>Subscription & usage</h2><p>Understand your workspace plan, capacity and available upgrade paths.</p></div><button className="btn secondary" onClick={() => void loadSubscription()} disabled={subscriptionLoading}>Refresh</button></div>
+        {subscriptionLoading && !info ? <div className="panel simple-panel"><div className="empty">Loading subscription details…</div></div> : subscriptionError ? <div className="panel simple-panel"><div className="empty">{subscriptionError}</div><button className="btn secondary" onClick={() => void loadSubscription()}>Try again</button></div> : info ? <>
+          <div className="subscription-current">
+            <div className="subscription-current-main">
+              <span className="subscription-kicker">CURRENT WORKSPACE PLAN</span>
+              <div className="subscription-plan-heading"><h2>{info.subscription.plan.name}</h2><span className="subscription-status"><i/>{info.subscription.status.replace("_", " ")}</span></div>
+              <p>{info.subscription.plan.description}</p>
+              <div className="subscription-meta"><span>Billing: {info.subscription.billingInterval.toLowerCase()}</span><span>Started {new Date(info.subscription.startedAt).toLocaleDateString()}</span>{info.subscription.isGrandfathered&&<span>Legacy workspace protection</span>}</div>
+            </div>
+            <div className="subscription-current-price"><strong>{info.subscription.plan.monthlyPrice === "0" ? "Free" : info.subscription.plan.monthlyPrice === null ? "Pricing pending" : `${info.subscription.plan.currency} ${info.subscription.plan.monthlyPrice}`}</strong><span>per month</span></div>
+          </div>
+          {info.subscription.isGrandfathered && <div className="subscription-notice"><ShieldCheck size={17}/><span><strong>Your existing workspace is protected.</strong> Current usage limits will not interrupt existing operations.</span></div>}
+          <div className="subscription-usage-grid">
+            <article className="panel subscription-usage-card"><div><span>Employee seats</span><strong>{info.usage.employees}{info.usage.employeeLimit === null ? " / Unlimited" : ` / ${info.usage.employeeLimit}`}</strong></div><div className="usage-track"><i style={{width: `${employeePercent}%`}}/></div><small>{info.usage.employeeLimit === null ? "No employee limit on this plan." : info.subscription.isGrandfathered ? "Legacy limits are not enforced." : `${Math.max(0, info.usage.employeeLimit - info.usage.employees)} seats remaining`}</small></article>
+            <article className="panel subscription-usage-card"><div><span>Document storage</span><strong>{formatStorage(info.usage.storageBytes)}{info.usage.storageLimitBytes === null ? " / Unlimited" : ` / ${formatStorage(info.usage.storageLimitBytes)}`}</strong></div><div className="usage-track"><i style={{width: `${storagePercent}%`}}/></div><small>{info.usage.storageLimitBytes === null ? "No storage limit on this plan." : info.subscription.isGrandfathered ? "Legacy limits are not enforced." : `${formatStorage(Math.max(0, info.usage.storageLimitBytes - info.usage.storageBytes))} remaining`}</small></article>
+          </div>
+          <div className="subscription-section-heading"><div><h2>Available plans</h2><p>Choose a plan that fits your organization's growth.</p></div><span className="demo-tag">FREEMIUM</span></div>
+          <div className="subscription-plan-grid">{subscriptionPlans.map(plan => {
+            const current = plan.code === info.subscription.plan.code;
+            const price = plan.monthlyPrice === "0" ? "Free" : plan.monthlyPrice === null ? "Pricing to be announced" : `${plan.currency} ${plan.monthlyPrice} / month`;
+            return <article className={`panel subscription-plan-card ${current ? "current" : ""}`} key={plan.id}>
+              <div className="subscription-plan-top"><h3>{plan.name}</h3>{current&&<span className="subscription-current-label">CURRENT</span>}</div>
+              <strong className="subscription-plan-price">{price}</strong><p>{plan.description}</p>
+              <ul><li>{plan.maxEmployees === null ? "Unlimited employee records" : `Up to ${plan.maxEmployees} active employees`}</li><li>{plan.maxStorageMb === null ? "Unlimited document storage" : `${plan.maxStorageMb >= 1024 ? `${(plan.maxStorageMb / 1024).toFixed(plan.maxStorageMb % 1024 ? 1 : 0)} GB` : `${plan.maxStorageMb} MB`} document storage`}</li><li>Organization-specific workspace</li></ul>
+              <button className={current ? "btn secondary" : "btn primary"} disabled>{current ? "Your current plan" : "Paid upgrades coming soon"}</button>
+            </article>;
+          })}</div>
+          <p className="subscription-footnote">Paid subscriptions and checkout are not active yet. Plan prices and payment options will be published after billing integration is configured.</p>
+        </> : <div className="panel simple-panel"><div className="empty">No subscription information is available for this workspace.</div></div>}
+      </section>;
+    }
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Manage organization details, regional preferences and notification preferences.</p></div><span className="demo-tag">WORKSPACE SETTINGS</span></div><form className="settings-layout" onSubmit={saveWorkspaceSettings}><div className="panel settings-nav"><strong>Workspace</strong><button type="button" className={settingsTab==="general"?"settings-current":""} aria-pressed={settingsTab==="general"} onClick={()=>setSettingsTab("general")}>General</button><button type="button" className={settingsTab==="notifications"?"settings-current":""} aria-pressed={settingsTab==="notifications"} onClick={()=>setSettingsTab("notifications")}>Notifications</button></div><div className="panel simple-panel settings-form">{settingsLoading?<div className="empty">Loading workspace settings…</div>:<>{settingsTab==="general"?<><h2>General preferences</h2><p>These details define the regional defaults for this organization.</p><div className="workspace-branding"><div className="workspace-branding-preview">{activeOrganization?.logoData?<img src={activeOrganization.logoData} alt="Company logo preview"/>:<Building2 size={28}/>}</div><div className="workspace-branding-copy"><strong>Company logo</strong><small>PNG, JPEG or WebP · maximum 1 MB. Shown in the workspace switcher.</small><label className="logo-upload-btn">Choose logo<input type="file" accept="image/png,image/jpeg,image/webp" disabled={workspaceLogoSaving} onChange={async event=>{const file=event.target.files?.[0];event.target.value="";if(!file)return;if(file.size>1024*1024){setNotice("Logo must be 1 MB or smaller.");return;}if(!["image/png","image/jpeg","image/webp"].includes(file.type)){setNotice("Choose a PNG, JPEG or WebP image.");return;}setWorkspaceLogoSaving(true);try{const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("Could not read image."));reader.onerror=()=>reject(new Error("Could not read image."));reader.readAsDataURL(file)});await apiRequest("/api/settings/logo",{method:"PATCH",body:JSON.stringify({logoData:data})},activeOrganization?.id);updateOrganizationLogo(activeOrganization!.id,data);setNotice("Company logo updated.");}catch(error){setNotice(error instanceof Error?error.message:"Could not update company logo.");}finally{setWorkspaceLogoSaving(false)}}}/></label>{activeOrganization?.logoData&&<button type="button" className="logo-remove-btn" disabled={workspaceLogoSaving} onClick={async()=>{setWorkspaceLogoSaving(true);try{await apiRequest("/api/settings/logo",{method:"PATCH",body:JSON.stringify({logoData:null})},activeOrganization.id);updateOrganizationLogo(activeOrganization.id,null);setNotice("Company logo removed.");}catch(error){setNotice(error instanceof Error?error.message:"Could not remove logo.");}finally{setWorkspaceLogoSaving(false)}}}>Remove logo</button>}</div></div><label>Workspace name<input value={settingsName} onChange={event=>setSettingsName(event.target.value)} aria-label="Workspace name" required minLength={2} maxLength={120}/></label><label>Timezone<input value={settingsTimezone} onChange={event=>setSettingsTimezone(event.target.value)} aria-label="Timezone" placeholder="Africa/Nairobi" required maxLength={80}/><small>Use an IANA timezone, such as Africa/Nairobi or Europe/London.</small></label><label>Currency code<input value={settingsCurrency} onChange={event=>setSettingsCurrency(event.target.value.toUpperCase().replace(/[^A-Z]/g,"").slice(0,3))} aria-label="Currency code" placeholder="KES" required minLength={3} maxLength={3}/><small>Three-letter ISO currency code used for workspace defaults.</small></label></>:<><h2>Notification preferences</h2><p>Choose which organization-level notification preferences should be enabled.</p><label className="setting-toggle"><span><strong>Email notifications</strong><small>Save the organization preference for email notifications. Actual email delivery becomes available when an email provider is configured.</small></span><input type="checkbox" checked={settingsEmailNotifications} onChange={event=>setSettingsEmailNotifications(event.target.checked)} aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Enable the organization preference for a weekly workforce summary.</small></span><input type="checkbox" checked={settingsWeeklySummary} onChange={event=>setSettingsWeeklySummary(event.target.checked)} aria-label="Weekly summary"/></label></>}<button className="btn primary" type="submit" disabled={settingsSaving}>{settingsSaving?"Saving…":settingsTab==="general"?"Save general settings":"Save notification settings"}</button></>}</div></form></section>;
     return null;
   }
@@ -1613,7 +1676,7 @@ export default function App() {
       <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src={nexoraIcon} alt="" width="29" height="29" style={{ objectFit: "contain" }} /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
       <div className="workspace-switcher"><button type="button" className="workspace" onClick={() => {setWorkspaceMenuOpen(open => !open);setNotificationOpen(false)}} aria-expanded={workspaceMenuOpen}><span className="workspace-icon">{activeOrganization?.logoData?<img src={activeOrganization.logoData} alt=""/>:<Building2 size={17}/>}</span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>{organizations.length} workspace{organizations.length===1?"":"s"} · {activeOrganization?.role?.replace("_"," ") ?? "Select"}</small></span><ChevronDown size={15}/></button>{workspaceMenuOpen && <div className="workspace-menu"><div className="workspace-menu-title">Switch workspace</div>{organizations.map(org => <button type="button" key={org.id} className={activeOrganization?.id === org.id ? "selected" : ""} onClick={() => { selectOrganization(org.id); setWorkspaceMenuOpen(false); setMobileMenu(false); }}><strong>{org.name}</strong><small>{org.role.replace("_", " ")}</small></button>)}<div className="workspace-create"><label htmlFor="new-workspace-name">Create a workspace</label><input id="new-workspace-name" value={newWorkspaceName} onChange={event=>setNewWorkspaceName(event.target.value)} placeholder="Company or organization name" maxLength={120}/><button type="button" disabled={workspaceCreating||newWorkspaceName.trim().length<2} onClick={async()=>{setWorkspaceCreating(true);try{await createOrganization(newWorkspaceName.trim());setNewWorkspaceName("");setWorkspaceMenuOpen(false);setMobileMenu(false);setActive("Overview");setNotice("Your new workspace is ready.");}catch(error){setNotice(error instanceof Error?error.message:"Could not create workspace.");}finally{setWorkspaceCreating(false)}}}>{workspaceCreating?"Creating…":"＋ Create workspace"}</button></div>{["OWNER","ADMIN"].includes(activeOrganization?.role ?? "")&&<button type="button" className="workspace-settings-link" onClick={()=>{setActive("Settings");setSettingsTab("general");setWorkspaceMenuOpen(false);setMobileMenu(false)}}><Settings2 size={15}/> Workspace settings <ArrowUpRight size={14}/></button>}</div>}</div>
       <p className="nav-caption">WORKSPACE</p>
-      <nav aria-label="Workspace navigation">{navigation.filter(({name}) => (activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Offboarding", "Payroll", "Audit log"].includes(name)) && (name !== "Assets" || activeOrganization?.role !== "EMPLOYEE") && (name !== "Documents" || canManageAccounts || activeOrganization?.role === "EMPLOYEE") && (name !== "Payroll" || canManageAccounts) && (name !== "Audit log" || canManageAccounts)).map(({name,icon:Icon})=><button type="button" key={name} className={`nav-item ${active===name?"active":""}`} aria-current={active===name?"page":undefined} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
+      <nav aria-label="Workspace navigation">{navigation.filter(({name}) => (activeOrganization?.role !== "EMPLOYEE" || !["Departments", "Offboarding", "Payroll", "Audit log"].includes(name)) && (name !== "Assets" || activeOrganization?.role !== "EMPLOYEE") && (name !== "Documents" || canManageAccounts || activeOrganization?.role === "EMPLOYEE") && (name !== "Payroll" || canManageAccounts) && (name !== "Audit log" || canManageAccounts) && (name !== "Subscription" || ["OWNER", "ADMIN"].includes(activeOrganization?.role ?? ""))).map(({name,icon:Icon})=><button type="button" key={name} className={`nav-item ${active===name?"active":""}`} aria-current={active===name?"page":undefined} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <p className="nav-caption preferences">PREFERENCES</p>
       {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button type="button" className={`nav-item ${active==="Settings"?"active":""}`} aria-current={active==="Settings"?"page":undefined} onClick={()=>{setActive("Settings");setMobileMenu(false)}}><Settings2 size={18}/><span>Settings</span></button>}
       <button type="button" className="nav-item" onClick={()=>{setHelpOpen(true);setMobileMenu(false)}}><CircleHelp size={18}/><span>Help & support</span></button>
