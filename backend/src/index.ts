@@ -3139,6 +3139,164 @@ app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOr
   return res.json({ success: true, application });
 }));
 
+
+const canManageShifts = (role?: MembershipRole) => Boolean(role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role));
+const shiftTemplateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  startTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+  endTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+  breakMinutes: z.number().int().min(0).max(240).default(0),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#2563eb"),
+});
+const workShiftSchema = z.object({
+  employeeId: z.string().min(1),
+  templateId: z.string().min(1).nullable().optional(),
+  shiftDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+  breakMinutes: z.number().int().min(0).max(240).default(0),
+  notes: z.string().trim().max(1000).default(""),
+});
+const dateOnly = (value: Date) => new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+
+app.get("/api/shifts/templates", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to manage shift templates." });
+  const templates = await prisma.shiftTemplate.findMany({ where: { organizationId: req.organizationId! }, orderBy: { name: "asc" } });
+  return res.json({ success: true, templates });
+}));
+
+app.post("/api/shifts/templates", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can create shift templates." });
+  const parsed = shiftTemplateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the template name, times, break and working days." });
+  if (parsed.data.endTime <= parsed.data.startTime) return res.status(400).json({ success: false, message: "Shift template end time must be later than its start time. Overnight templates are not supported yet." });
+  try {
+    const template = await prisma.shiftTemplate.create({ data: { ...parsed.data, organizationId: req.organizationId!, createdById: req.userId! } });
+    await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_TEMPLATE_CREATED", entityType: "ShiftTemplate", entityId: template.id } });
+    return res.status(201).json({ success: true, template });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "A shift template with this name already exists." });
+    throw error;
+  }
+}));
+
+app.get("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  const from = parseAttendanceDate(req.query.from);
+  const to = parseAttendanceDate(req.query.to);
+  if (!from || !to || to < from || (to.getTime() - from.getTime()) / 86400000 > 62) return res.status(400).json({ success: false, message: "Choose a valid shift date range of up to 63 days." });
+  const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const shifts = await prisma.workShift.findMany({
+    where: { organizationId: req.organizationId!, shiftDate: { gte: from, lte: to }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } }, template: { select: { id: true, name: true, color: true } } },
+    orderBy: [{ shiftDate: "asc" }, { startAt: "asc" }], take: 1000,
+  });
+  return res.json({ success: true, shifts });
+}));
+
+app.post("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can assign shifts." });
+  const parsed = workShiftSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the employee, date, start time and end time." });
+  const shiftDate = parseAttendanceDate(parsed.data.shiftDate);
+  const startAt = new Date(parsed.data.startAt);
+  const endAt = new Date(parsed.data.endAt);
+  if (!shiftDate || endAt <= startAt || endAt.getTime() - startAt.getTime() > 18 * 60 * 60 * 1000) return res.status(400).json({ success: false, message: "Enter a valid shift. Shifts must be no longer than 18 hours." });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (parsed.data.templateId) {
+    const template = await prisma.shiftTemplate.findFirst({ where: { id: parsed.data.templateId, organizationId: req.organizationId! }, select: { id: true } });
+    if (!template) return res.status(404).json({ success: false, message: "Shift template not found in this workspace." });
+  }
+  const overlap = await prisma.workShift.findFirst({ where: { organizationId: req.organizationId!, employeeId: employee.id, status: { not: "CANCELLED" }, startAt: { lt: endAt }, endAt: { gt: startAt } }, select: { id: true } });
+  if (overlap) return res.status(409).json({ success: false, message: "This assignment overlaps another scheduled shift for the employee." });
+  const shift = await prisma.workShift.create({
+    data: { organizationId: req.organizationId!, employeeId: employee.id, templateId: parsed.data.templateId ?? null, shiftDate, startAt, endAt, breakMinutes: parsed.data.breakMinutes, notes: parsed.data.notes, createdById: req.userId! },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } }, template: { select: { id: true, name: true, color: true } } },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_ASSIGNED", entityType: "WorkShift", entityId: shift.id, metadata: { employeeId: employee.id, shiftDate: parsed.data.shiftDate } } });
+  return res.status(201).json({ success: true, shift });
+}));
+
+app.patch("/api/shifts/:shiftId/status", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can update shift status." });
+  const parsed = z.object({ status: z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid shift status." });
+  const existing = await prisma.workShift.findFirst({ where: { id: req.params.shiftId, organizationId: req.organizationId! }, select: { id: true, status: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Shift not found in this workspace." });
+  const shift = await prisma.workShift.update({ where: { id: existing.id }, data: { status: parsed.data.status }, include: { employee: { select: { id: true, name: true, department: true } }, template: { select: { id: true, name: true, color: true } } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_STATUS_UPDATED", entityType: "WorkShift", entityId: shift.id, metadata: { from: existing.status, to: shift.status } } });
+  return res.json({ success: true, shift });
+}));
+
+app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const timesheets = await prisma.timesheet.findMany({
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } } },
+    orderBy: [{ periodStart: "desc" }, { createdAt: "desc" }], take: 500,
+  });
+  return res.json({ success: true, timesheets });
+}));
+
+app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can generate timesheets." });
+  const parsed = z.object({ employeeId: z.string().min(1), periodStart: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose an employee and a valid week starting date." });
+  const periodStart = parseAttendanceDate(parsed.data.periodStart);
+  if (!periodStart) return res.status(400).json({ success: false, message: "Enter a valid week starting date." });
+  const periodEnd = new Date(periodStart.getTime() + 6 * 86400000);
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  const attendance = await prisma.attendance.findMany({ where: { organizationId: req.organizationId!, employeeId: employee.id, date: { gte: periodStart, lte: periodEnd } }, select: { checkInAt: true, checkOutAt: true } });
+  let workedMinutes = 0;
+  let overtimeMinutes = 0;
+  let missingCheckoutDays = 0;
+  for (const record of attendance) {
+    if (!record.checkInAt || !record.checkOutAt) { if (record.checkInAt && !record.checkOutAt) missingCheckoutDays++; continue; }
+    const minutes = Math.max(0, Math.floor((record.checkOutAt.getTime() - record.checkInAt.getTime()) / 60000));
+    workedMinutes += minutes;
+    overtimeMinutes += Math.max(0, minutes - 480);
+  }
+  const regularMinutes = workedMinutes - overtimeMinutes;
+  if (workedMinutes === 0 && missingCheckoutDays === 0) return res.status(409).json({ success: false, message: "No complete attendance records were found for this week." });
+  const existing = await prisma.timesheet.findUnique({ where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } }, select: { id: true, status: true } });
+  if (existing && existing.status !== "DRAFT" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "This timesheet has already been submitted or approved and cannot be regenerated." });
+  const timesheet = await prisma.timesheet.upsert({
+    where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } },
+    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, missingCheckoutDays },
+    update: { periodEnd, regularMinutes, overtimeMinutes, missingCheckoutDays, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } } },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_GENERATED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: employee.id, periodStart: parsed.data.periodStart, workedMinutes } } });
+  return res.status(201).json({ success: true, timesheet });
+}));
+
+app.post("/api/timesheets/:timesheetId/submit", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  const employee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: employee?.id ?? "__none__" } : {}) }, select: { id: true, status: true, employeeId: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
+  if (req.role !== "EMPLOYEE" && !canManageShifts(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to submit this timesheet." });
+  if (!["DRAFT", "REJECTED"].includes(existing.status)) return res.status(409).json({ success: false, message: "Only draft or returned timesheets can be submitted." });
+  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: "SUBMITTED", submittedAt: new Date(), reviewNote: "", reviewedAt: null, reviewedById: null }, include: { employee: { select: { id: true, name: true } } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_SUBMITTED", entityType: "Timesheet", entityId: timesheet.id } });
+  return res.json({ success: true, timesheet });
+}));
+
+app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can review timesheets." });
+  const parsed = z.object({ status: z.enum(["APPROVED", "REJECTED"]), reviewNote: z.string().trim().max(1000).default("") }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or return and provide a valid note." });
+  if (parsed.data.status === "REJECTED" && !parsed.data.reviewNote.trim()) return res.status(400).json({ success: false, message: "Add a reason when returning a timesheet." });
+  const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
+  if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
+  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true } } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
+  return res.json({ success: true, timesheet });
+}));
+
+
 app.get("/api/audit-logs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view workspace audit logs." });
