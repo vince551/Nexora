@@ -6,7 +6,7 @@ import "./index.css";
 const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
 if (faviconLink) {
   faviconLink.type = "image/svg+xml";
-  faviconLink.href = "/favicon.svg";
+  faviconLink.href = "/favicon.svg?v=2";
 }
 const appleTouchIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
 if (appleTouchIconLink) appleTouchIconLink.href = "/logo.jpg";
