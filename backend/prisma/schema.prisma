@@ -163,6 +163,7 @@ model Employee {
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
+  @@unique([id, organizationId])
   @@index([organizationId, createdAt])
 }
 
@@ -840,7 +841,7 @@ model WorkShift {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee       @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Cascade)
   template       ShiftTemplate? @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@index([organizationId, shiftDate, status])
