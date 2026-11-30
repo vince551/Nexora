@@ -93,6 +93,32 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantASubscription.data.usage.employeeLimit, 5);
   assert.equal(tenantASubscription.data.usage.employees, 0);
 
+  const freePerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freePerformance.response.status, 403);
+  assert.equal(freePerformance.data.code, "FEATURE_NOT_AVAILABLE");
+  assert.equal(freePerformance.data.feature, "performance");
+
+  const freePayroll = await api("/api/payroll-runs", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freePayroll.response.status, 200, "The Free plan includes basic manual payroll.");
+
+  const freeEntitlements = await api("/api/entitlements", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freeEntitlements.response.status, 200);
+  assert.equal(freeEntitlements.data.featureAccess.performance, false);
+  assert.equal(freeEntitlements.data.featureAccess.payroll, true);
+
+  const starterPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" } });
+  assert.ok(starterPlan);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: starterPlan.id },
+  });
+  const starterPerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(starterPerformance.response.status, 200, "Starter unlocks basic performance management.");
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: "plan_free" },
+  });
+
   const originalSubscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: tenantA.organizationId },
   });
