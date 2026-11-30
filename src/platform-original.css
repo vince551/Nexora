@@ -52,3 +52,5 @@
 .platform-prices strong{color:#2563eb}
 .platform-prices span{color:#8c95a8}
 .platform-footer{color:#a2a9b7}
+
+.platform-org-action{border:1px solid #e5e8f0;border-radius:8px;padding:7px 11px;background:#fff;color:#39445e;font-size:12px;font-weight:650;cursor:pointer}.platform-org-action.suspend{border-color:#f2c9c9;color:#b42318;background:#fff8f8}.platform-org-action.reactivate{border-color:#bfe6d4;color:#18794e;background:#f3fbf6}.platform-org-action:disabled{opacity:.55;cursor:wait}.platform-suspension-reason{max-width:240px;white-space:normal;color:#b42318!important}.platform-action-alert{margin:12px 0}.platform-table td small{display:block;margin-top:3px}
