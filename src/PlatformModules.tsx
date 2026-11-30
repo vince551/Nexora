@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, CreditCard, RefreshCw, Server } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
-type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; organization:{name:string;slug:string}; plan:{name:string} };
+type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; organization:{name:string;slug:string}; plan:{id:string;name:string} };
 type Plan = {id:string;code:string;name:string};
 type Analytics = { generatedAt:string; totals:{newOrganizations:number;newUsers:number;suspendedOrganizations:number;suspendedUsers:number}; subscriptionsByStatus:Array<{status:string;count:number}>; subscriptionsByPlan:Array<{plan:string;code:string;count:number}> };
 type Health = {status:string;checkedAt:string;uptimeSeconds:number;database:string;api:string};
