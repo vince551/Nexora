@@ -1,0 +1,130 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Activity, ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, XCircle } from "lucide-react";
+import nexoraLogo from "../logo.jpg";
+import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./lib/api";
+
+type User = { id: string; name: string; email: string };
+type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; subscribers: number }>; recentOrganizations: Organization[] };
+type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string };
+type LoginResponse = { accessToken: string; user: User };
+
+export default function PlatformPortal() {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [search, setSearch] = useState("");
+
+  async function loadPortal() {
+    const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
+    if (!access.isPlatformAdmin) {
+      setUser(null);
+      setError("This account does not have Nexora platform administrator privileges.");
+      return;
+    }
+    const [summary, customers] = await Promise.all([
+      apiRequest<Overview>("/api/platform/overview"),
+      apiRequest<{ organizations: Organization[] }>("/api/platform/organizations"),
+    ]);
+    setOverview(summary);
+    setOrganizations(customers.organizations);
+  }
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const token = await refreshAccessToken();
+        if (!token || !alive) return;
+        const session = await apiRequest<{ user: User }>("/api/auth/me");
+        if (!alive) return;
+        setUser(session.user);
+        await loadPortal();
+      } catch (cause) {
+        if (alive) {
+          setAccessToken(null);
+          setError(cause instanceof Error && !/authentication required|session expired/i.test(cause.message) ? cause.message : "");
+        }
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const session = await authRequest<LoginResponse>("/api/auth/login", { email: email.trim(), password });
+      setAccessToken(session.accessToken);
+      setUser(session.user);
+      await loadPortal();
+    } catch (cause) {
+      setUser(null);
+      setOverview(null);
+      setOrganizations([]);
+      setError(cause instanceof Error ? cause.message : "Sign in failed. Please try again.");
+    } finally {
+      setBusy(false);
+      setPassword("");
+    }
+  }
+
+  async function signOut() {
+    try { await authRequest("/api/auth/logout"); } catch { /* Clear the local session even if the network is unavailable. */ }
+    setAccessToken(null);
+    setUser(null);
+    setOverview(null);
+    setOrganizations([]);
+    setError("");
+  }
+
+  const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus].some(value => value.toLowerCase().includes(search.toLowerCase())));
+
+  if (loading) return <main className="platform-screen"><div className="platform-loading"><LoaderCircle className="spin" size={24}/> Checking secure platform session…</div></main>;
+
+  if (!user || !overview) return <main className="platform-screen"><section className="platform-auth-card">
+    <a className="platform-back" href="/"><ArrowLeft size={15}/> Back to Nexora</a>
+    <div className="platform-brand"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></div>
+    <div className="platform-shield"><ShieldCheck size={25}/></div>
+    <p className="platform-eyebrow">RESTRICTED ADMINISTRATOR ACCESS</p>
+    <h1>Platform sign in</h1>
+    <p className="platform-muted">Sign in with your Nexora account. Access is granted only when the account has an active platform administrator record.</p>
+    {error && <div className="platform-alert"><XCircle size={17}/><span>{error}</span></div>}
+    <form onSubmit={signIn} className="platform-login-form">
+      <label>Email address<input type="email" value={email} onChange={event=>setEmail(event.target.value)} autoComplete="username" placeholder="admin@example.com" required/></label>
+      <label>Password<span className="platform-password"><input type={showPassword?"text":"password"} value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your password" required/><button type="button" onClick={()=>setShowPassword(value=>!value)} aria-label={showPassword?"Hide password":"Show password"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></span></label>
+      <button className="platform-primary" type="submit" disabled={busy}>{busy?<LoaderCircle className="spin" size={17}/>:<ShieldCheck size={17}/>} {busy?"Verifying access…":"Sign in to platform"}</button>
+    </form>
+    <div className="platform-security-note"><CheckCircle2 size={15}/> Protected by Nexora platform-level authorization</div>
+  </section></main>;
+
+  return <main className="platform-console">
+    <header className="platform-topbar"><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><span>{user.name}</span><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>
+    <div className="platform-content">
+      <div className="platform-heading"><div><p className="platform-eyebrow">NEXORA / PLATFORM ADMINISTRATION</p><h1>Platform overview</h1><p className="platform-muted">A central view of customer workspaces and platform adoption.</p></div><span className="platform-admin-pill"><ShieldCheck size={15}/> Platform administrator</span></div>
+      <section className="platform-metrics">
+        <Metric icon={<Building2 size={19}/>} label="Organizations" value={overview.metrics.organizations}/>
+        <Metric icon={<Users size={19}/>} label="Registered users" value={overview.metrics.users}/>
+        <Metric icon={<UserRound size={19}/>} label="Employees" value={overview.metrics.employees}/>
+        <Metric icon={<Activity size={19}/>} label="Active subscriptions" value={overview.metrics.activeSubscriptions}/>
+      </section>
+      <section className="platform-section"><div className="platform-section-head"><div><h2>Customer organizations</h2><p>Search and review registered Nexora workspaces.</p></div><label className="platform-search"><Search size={17}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search organizations…"/>{search&&<button onClick={()=>setSearch("")} aria-label="Clear search"><X size={15}/></button>}</label></div>
+        <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Subscription</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><strong>{org.name}</strong><small>{org.slug}</small></td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.subscriptionStatus.toLowerCase()}`}>{org.subscriptionStatus.replace("_"," ")}</span></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={5} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div>
+      </section>
+      <section className="platform-section"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan configuration and current subscriber counts. Billing is not connected yet.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div></article>)}</div></section>
+      <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
+    </div>
+  </main>;
+}
+
+function Metric({icon,label,value}:{icon:React.ReactNode;label:string;value:number}) {
+  return <article className="platform-metric"><span className="platform-metric-icon">{icon}</span><span className="platform-metric-label">{label}</span><strong>{value.toLocaleString()}</strong></article>;
+}
