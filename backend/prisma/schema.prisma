@@ -207,6 +207,7 @@ model Attendance {
   checkInAt      DateTime?
   checkOutAt     DateTime?
   note           String       @default("")
+  workShiftId    String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -856,6 +857,8 @@ model Timesheet {
   periodEnd      DateTime       @db.Date
   regularMinutes Int            @default(0)
   overtimeMinutes Int           @default(0)
+  lateMinutes     Int            @default(0)
+  earlyDepartureMinutes Int      @default(0)
   missingCheckoutDays Int       @default(0)
   status         TimesheetStatus @default(DRAFT)
   submittedAt    DateTime?
@@ -870,4 +873,30 @@ model Timesheet {
   @@unique([organizationId, employeeId, periodStart])
   @@index([organizationId, status, periodStart])
   @@index([employeeId, periodStart])
+}
+
+
+enum ShiftSwapStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model ShiftSwapRequest {
+  id                  String          @id @default(cuid())
+  organizationId      String
+  shiftId             String
+  requesterEmployeeId String
+  targetEmployeeId    String?
+  note                String          @default("") @db.Text
+  status              ShiftSwapStatus @default(PENDING)
+  reviewedById        String?
+  reviewedAt          DateTime?
+  reviewNote          String          @default("") @db.Text
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([organizationId, status, createdAt])
+  @@index([requesterEmployeeId, status])
 }
