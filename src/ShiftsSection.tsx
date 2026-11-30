@@ -28,7 +28,9 @@ export default function ShiftsSection({ organizationId, role }: Props) {
   const [employees,setEmployees] = useState<Employee[]>([]);
   const [templates,setTemplates] = useState<Template[]>([]);
   const [shifts,setShifts] = useState<Shift[]>([]);
-  const [timesheets,setTimesheets] = useState<Timesheet[]>([]);\n  const [swapRequests,setSwapRequests] = useState<SwapRequest[]>([]);\n  const [swapTargets,setSwapTargets] = useState<Record<string,string>>({});
+  const [timesheets,setTimesheets] = useState<Timesheet[]>([]);
+  const [swapRequests,setSwapRequests] = useState<SwapRequest[]>([]);
+  const [swapTargets,setSwapTargets] = useState<Record<string,string>>({});
   const [from,setFrom] = useState(weekStart());
   const [employeeId,setEmployeeId] = useState("");
   const [shiftDate,setShiftDate] = useState(dateInput(new Date()));
@@ -53,11 +55,13 @@ export default function ShiftsSection({ organizationId, role }: Props) {
         apiRequest<{employees:Employee[]}>("/api/employees",{},organizationId),
         apiRequest<{shifts:Shift[]}>(`/api/shifts?from=${from}&to=${addDays(from,13)}`,{},organizationId),
         apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
-        manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),\n        apiRequest<{requests:SwapRequest[]}>("/api/shift-swaps",{},organizationId),
+        manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
+        apiRequest<{requests:SwapRequest[]}>("/api/shift-swaps",{},organizationId),
       ]);
       setEmployees(peopleResult.employees.filter(p=>p.status==="ACTIVE"));
       setShifts(shiftResult.shifts);
-      setTimesheets(sheetResult.timesheets);\n      setSwapRequests(swapResult.requests);
+      setTimesheets(sheetResult.timesheets);
+      setSwapRequests(swapResult.requests);
       setTemplates(templateResult.templates);
       setEmployeeId(current=>current || peopleResult.employees[0]?.id || "");
     } catch(error) { setNotice(error instanceof Error ? error.message : "Could not load shift records."); }
