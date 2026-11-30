@@ -773,8 +773,12 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") return res.status(409).json({ success: false, message: "An invoice cannot be generated for a canceled or expired subscription." });
   const amount = subscription.billingInterval === "YEARLY" ? subscription.plan.yearlyPrice : subscription.plan.monthlyPrice;
   if (!amount || Number(amount) <= 0) return res.status(400).json({ success: false, message: "The current plan does not require a paid invoice." });
-  const periodStart = subscription.currentPeriodStart;
-  const periodEnd = subscription.currentPeriodEnd ?? new Date(periodStart.getTime() + (subscription.billingInterval === "YEARLY" ? 365 : 30) * 24 * 60 * 60 * 1000);
+  const now = new Date();
+  const cycleDays = subscription.billingInterval === "YEARLY" ? 365 : 30;
+  const periodStart = subscription.currentPeriodEnd
+    ? (subscription.currentPeriodEnd > now ? subscription.currentPeriodEnd : now)
+    : subscription.currentPeriodStart;
+  const periodEnd = new Date(periodStart.getTime() + cycleDays * 24 * 60 * 60 * 1000);
   const existing = await prisma.invoice.findUnique({
     where: { organizationId_periodStart_periodEnd: { organizationId: req.organizationId!, periodStart, periodEnd } },
     include: { payments: true },
@@ -833,6 +837,10 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
       providerReference: parsed.data.providerReference, notes: parsed.data.notes, recordedByAdminId: req.userId!,
     } });
     await tx.invoice.update({ where: { id: invoice.id }, data: { status: "PAID", paidAt: new Date() } });
+    await tx.organizationSubscription.update({
+      where: { id: invoice.subscriptionId },
+      data: { status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
+    });
     await tx.platformAuditLog.create({ data: {
       actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
       entityId: invoice.id, reason: parsed.data.notes || "Manual payment verified by platform administrator.",
