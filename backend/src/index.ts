@@ -380,7 +380,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
     orderBy: { createdAt: "desc" },
     take: 100,
     select: {
-      id: true, name: true, slug: true, createdAt: true,
+      id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
       _count: { select: { employees: true, memberships: true } },
       subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
     },
@@ -389,6 +389,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
     success: true,
     organizations: organizations.map(org => ({
       id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
       plan: org.subscription?.plan.name ?? "Unassigned",
       planCode: org.subscription?.plan.code ?? null,
