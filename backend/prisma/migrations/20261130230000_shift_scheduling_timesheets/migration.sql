@@ -37,7 +37,7 @@ CREATE TABLE "WorkShift" (
   CONSTRAINT "WorkShift_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "WorkShift_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "WorkShift_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "WorkShift_templateId_organizationId_fkey" FOREIGN KEY ("templateId", "organizationId") REFERENCES "ShiftTemplate"("id", "organizationId") ON DELETE SET NULL ON UPDATE CASCADE
+  CONSTRAINT "WorkShift_templateId_organizationId_fkey" FOREIGN KEY ("templateId", "organizationId") REFERENCES "ShiftTemplate"("id", "organizationId") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 CREATE INDEX "WorkShift_organizationId_shiftDate_status_idx" ON "WorkShift"("organizationId", "shiftDate", "status");
 CREATE INDEX "WorkShift_employeeId_shiftDate_startAt_idx" ON "WorkShift"("employeeId", "shiftDate", "startAt");
