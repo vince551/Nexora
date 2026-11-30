@@ -6,7 +6,7 @@ import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./l
 
 type User = { id: string; name: string; email: string };
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; subscribers: number }>; recentOrganizations: Organization[] };
-type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string };
+type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
 type LoginResponse = { accessToken: string; user: User };
 
 export default function PlatformPortal() {
@@ -20,6 +20,8 @@ export default function PlatformPortal() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [search, setSearch] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
 
   async function loadPortal() {
     const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
@@ -87,7 +89,20 @@ export default function PlatformPortal() {
     setError("");
   }
 
-  const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus].some(value => value.toLowerCase().includes(search.toLowerCase())));
+  const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus, org.isSuspended ? "suspended" : "active"].some(value => value.toLowerCase().includes(search.toLowerCase())));
+
+  async function changeOrganizationStatus(org: Organization) {
+    const suspend = !org.isSuspended;
+    const reason = window.prompt(suspend ? `Reason for suspending ${org.name} (minimum 5 characters):` : `Reason for reactivating ${org.name} (minimum 5 characters):`);
+    if (reason === null) return;
+    if (reason.trim().length < 5) { setActionError("Please provide a reason of at least 5 characters."); return; }
+    setActionBusy(org.id); setActionError("");
+    try {
+      await apiRequest(`/api/platform/organizations/${org.id}/status`, { method: "PATCH", body: JSON.stringify({ action: suspend ? "SUSPEND" : "REACTIVATE", reason: reason.trim() }) });
+      await loadPortal();
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update organization status."); }
+    finally { setActionBusy(null); }
+  }
 
   if (loading) return <main className="platform-screen"><div className="platform-loading"><LoaderCircle className="spin" size={24}/> Checking secure platform session…</div></main>;
 
@@ -118,7 +133,7 @@ export default function PlatformPortal() {
         <Metric icon={<Activity size={19}/>} label="Active subscriptions" value={overview.metrics.activeSubscriptions}/>
       </section>
       <section className="platform-section"><div className="platform-section-head"><div><h2>Customer organizations</h2><p>Search and review registered Nexora workspaces.</p></div><label className="platform-search"><Search size={17}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search organizations…"/>{search&&<button onClick={()=>setSearch("")} aria-label="Clear search"><X size={15}/></button>}</label></div>
-        <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Subscription</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><strong>{org.name}</strong><small>{org.slug}</small></td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.subscriptionStatus.toLowerCase()}`}>{org.subscriptionStatus.replace("_"," ")}</span></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={5} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div>
+        <>{actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}<div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><strong>{org.name}</strong><small>{org.slug}</small>{org.isSuspended&&org.suspensionReason&&<small className="platform-suspension-reason">Reason: {org.suspensionReason}</small>}</td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.isSuspended?"inactive":"active"}`}>{org.isSuspended?"Suspended":"Active"}</span><small>{org.subscriptionStatus.replace("_"," ")}</small></td><td><button className={`platform-org-action ${org.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===org.id} onClick={()=>void changeOrganizationStatus(org)}>{actionBusy===org.id?"Saving…":org.isSuspended?"Reactivate":"Suspend"}</button></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={6} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div></>
       </section>
       <section className="platform-section"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan configuration and current subscriber counts. Billing is not connected yet.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div></article>)}</div></section>
       <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
