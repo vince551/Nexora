@@ -388,6 +388,39 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(acceptedInvitation.response.status, 201, JSON.stringify(acceptedInvitation.data));
 
+  const sharedAccountEmployee = await api("/api/employees", {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+    body: { name: "Employee A in Tenant B", email: "employee-a@nexora.test", jobTitle: "Analyst", department: "Operations" },
+  });
+  assert.equal(sharedAccountEmployee.response.status, 201, JSON.stringify(sharedAccountEmployee.data));
+  const secondCompanyInvite = await api(`/api/employees/${sharedAccountEmployee.data.employee.id}/invite`, {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+  });
+  assert.equal(secondCompanyInvite.response.status, 201, JSON.stringify(secondCompanyInvite.data));
+  const secondCompanyInviteToken = new URL(secondCompanyInvite.data.invitation.url).searchParams.get("token");
+  const existingAccountAcceptance = await api("/api/invitations/accept", {
+    token: acceptedInvitation.data.accessToken,
+    method: "POST",
+    body: { token: secondCompanyInviteToken },
+  });
+  assert.equal(existingAccountAcceptance.response.status, 200, JSON.stringify(existingAccountAcceptance.data));
+  const employeeInSecondCompany = await api("/api/my-employee", {
+    token: acceptedInvitation.data.accessToken,
+    organizationId: tenantB.organizationId,
+  });
+  assert.equal(employeeInSecondCompany.response.status, 200, JSON.stringify(employeeInSecondCompany.data));
+  assert.equal(employeeInSecondCompany.data.employee.email, "employee-a@nexora.test");
+  const employeeMemberships = await api("/api/auth/me", { token: acceptedInvitation.data.accessToken });
+  assert.deepEqual(
+    employeeMemberships.data.organizations.map(org => org.id).sort(),
+    [tenantA.organizationId, tenantB.organizationId].sort(),
+    "An existing account joins another company only after accepting that company's invitation.",
+  );
+
   const replayedInvitation = await api("/api/auth/accept-invitation", {
     method: "POST",
     body: { token: invitationToken, name: "Replay Attempt", password: "Nexora-Employee-Password-123!" },
