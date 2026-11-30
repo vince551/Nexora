@@ -3,13 +3,13 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import AuthGate from "./AuthGate";
 import "./index.css";
-import nexoraFavicon from "../favicon.jpg";
-import nexoraAppLogo from "../logo.jpg";
-
 const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-if (faviconLink) faviconLink.href = nexoraFavicon;
+if (faviconLink) {
+  faviconLink.type = "image/svg+xml";
+  faviconLink.href = "/favicon.svg";
+}
 const appleTouchIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
-if (appleTouchIconLink) appleTouchIconLink.href = nexoraAppLogo;
+if (appleTouchIconLink) appleTouchIconLink.href = "/logo.jpg";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode><AuthGate><App /></AuthGate></React.StrictMode>,
