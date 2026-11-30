@@ -37,12 +37,12 @@ export default function PlatformPortal() {
       setError("This account does not have Nexora platform administrator privileges.");
       return;
     }
-    const [summary, customers, accounts, billing] = await Promise.all([
+    const [summary, customers, accounts] = await Promise.all([
       apiRequest<Overview>("/api/platform/overview"),
       apiRequest<{ organizations: Organization[] }>("/api/platform/organizations"),
       apiRequest<{ users: PlatformUser[] }>("/api/platform/users?limit=100"),
-      apiRequest<{ invoices: PlatformInvoice[] }>("/api/platform/billing/invoices"),
     ]);
+    const billing = await apiRequest<{ invoices: PlatformInvoice[] }>("/api/platform/billing/invoices").catch(() => ({ invoices: [] }));
     setOverview(summary);
     setOrganizations(customers.organizations);
     setPlatformUsers(accounts.users);
@@ -98,6 +98,7 @@ export default function PlatformPortal() {
     setOverview(null);
     setOrganizations([]);
     setPlatformUsers([]);
+    setBillingInvoices([]);
     setExpandedUserId(null);
     setError("");
   }
