@@ -20,6 +20,8 @@ CREATE TABLE "JobOpening" (
   CONSTRAINT "JobOpening_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE UNIQUE INDEX "JobOpening_id_organizationId_key" ON "JobOpening"("id", "organizationId");
+
 CREATE TABLE "JobApplication" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
@@ -38,7 +40,6 @@ CREATE TABLE "JobApplication" (
   CONSTRAINT "JobApplication_jobId_organizationId_fkey" FOREIGN KEY ("jobId", "organizationId") REFERENCES "JobOpening"("id", "organizationId") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE UNIQUE INDEX "JobOpening_id_organizationId_key" ON "JobOpening"("id", "organizationId");
 CREATE INDEX "JobOpening_organizationId_status_createdAt_idx" ON "JobOpening"("organizationId", "status", "createdAt");
 CREATE UNIQUE INDEX "JobApplication_jobId_email_key" ON "JobApplication"("jobId", "email");
 CREATE INDEX "JobApplication_organizationId_stage_createdAt_idx" ON "JobApplication"("organizationId", "stage", "createdAt");
