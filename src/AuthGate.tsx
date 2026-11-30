@@ -2,6 +2,7 @@ import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck, Users } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { apiRequest } from "./lib/api";
 
 type Props = { children: ReactNode };
 export default function AuthGate({ children }: Props) {
@@ -25,7 +26,18 @@ function AuthScreen({ children }: Props) {
     try {
       if (mode === "invite") { await acceptInvitation(invitationToken, name.trim(), password); window.history.replaceState({}, "", window.location.pathname); }
       else if (mode === "signup") await register(name.trim(), email.trim(), password, organizationName.trim());
-      else await login(email.trim(), password);
+      else {
+        await login(email.trim(), password);
+        try {
+          const platform = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
+          if (platform.isPlatformAdmin) {
+            window.location.assign("/platform");
+            return;
+          }
+        } catch {
+          // Platform detection must never block an ordinary organization sign-in.
+        }
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Please try again.");
     } finally { setBusy(false); }
@@ -54,7 +66,6 @@ function AuthScreen({ children }: Props) {
     {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
     {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
-    {mode === "signin" && <a className="platform-entry-link" href="/platform"><ShieldCheck size={14}/> Platform administrator sign in</a>}
   </section></main>;
 }
 
