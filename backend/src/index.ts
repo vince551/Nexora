@@ -2352,13 +2352,14 @@ app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRout
   const now = new Date();
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
+  const assignedShift = await prisma.workShift.findFirst({ where: { organizationId: req.organizationId!, employeeId: employee.id, shiftDate: date, status: "SCHEDULED" }, orderBy: { startAt: "asc" }, select: { id: true, startAt: true } });
   const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
   if (existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
   const record = existing
-    ? await prisma.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note } })
-    : await prisma.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note } });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
-  return res.status(201).json({ success: true, record });
+    ? await prisma.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } })
+    : await prisma.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id, workShiftId: assignedShift?.id ?? null } } });
+  return res.status(201).json({ success: true, record, assignedShiftId: assignedShift?.id ?? null, scheduledStartAt: assignedShift?.startAt ?? null });
 }));
 
 app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -2379,6 +2380,7 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   if (existing.checkOutAt) return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
   const now = new Date();
   const record = await prisma.attendance.update({ where: { id: existing.id }, data: { checkOutAt: now, ...(parsed.data.note ? { note: parsed.data.note } : {}) } });
+  if (existing.workShiftId) await prisma.workShift.updateMany({ where: { id: existing.workShiftId, organizationId: req.organizationId!, status: "SCHEDULED" }, data: { status: "COMPLETED" } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_OUT", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
   return res.json({ success: true, record });
 }));
@@ -3229,6 +3231,64 @@ app.patch("/api/shifts/:shiftId/status", requireAuth, requireOrganization, requi
   return res.json({ success: true, shift });
 }));
 
+
+const shiftSwapSchema = z.object({ shiftId: z.string().min(1), note: z.string().trim().max(1000).default("") });
+app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  const own = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const requests = await prisma.shiftSwapRequest.findMany({
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { OR: [{ requesterEmployeeId: own?.id ?? "__none__" }, { targetEmployeeId: own?.id ?? "__none__" }] } : {}) },
+    orderBy: { createdAt: "desc" }, take: 200,
+  });
+  const enriched = await Promise.all(requests.map(async request => {
+    const [shift, requester, target] = await Promise.all([
+      prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId! }, select: { id: true, shiftDate: true, startAt: true, endAt: true, status: true } }),
+      prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, department: true } }),
+      request.targetEmployeeId ? prisma.employee.findFirst({ where: { id: request.targetEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, department: true } }) : null,
+    ]);
+    return { ...request, shift, requester, target };
+  }));
+  return res.json({ success: true, requests: enriched });
+}));
+app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "Only employees can request a shift swap." });
+  const parsed = shiftSwapSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a shift and provide a valid note." });
+  const employee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+  if (!employee) return res.status(404).json({ success: false, message: "Your employee profile is not linked to this account." });
+  const shift = await prisma.workShift.findFirst({ where: { id: parsed.data.shiftId, organizationId: req.organizationId!, employeeId: employee.id, status: "SCHEDULED" }, select: { id: true, shiftDate: true } });
+  if (!shift) return res.status(404).json({ success: false, message: "This scheduled shift was not found on your employee record." });
+  if (shift.shiftDate < dateOnly(new Date())) return res.status(409).json({ success: false, message: "Past shifts cannot be swapped." });
+  const pending = await prisma.shiftSwapRequest.findFirst({ where: { organizationId: req.organizationId!, shiftId: shift.id, status: "PENDING" }, select: { id: true } });
+  if (pending) return res.status(409).json({ success: false, message: "A swap request is already pending for this shift." });
+  const request = await prisma.shiftSwapRequest.create({ data: { organizationId: req.organizationId!, shiftId: shift.id, requesterEmployeeId: employee.id, note: parsed.data.note } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_SWAP_REQUESTED", entityType: "ShiftSwapRequest", entityId: request.id } });
+  return res.status(201).json({ success: true, request });
+}));
+app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can review shift swap requests." });
+  const parsed = z.object({ status: z.enum(["APPROVED", "REJECTED"]), targetEmployeeId: z.string().min(1).optional(), reviewNote: z.string().trim().max(1000).default("") }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and provide valid review details." });
+  const request = await prisma.shiftSwapRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING" } });
+  if (!request) return res.status(404).json({ success: false, message: "Pending shift swap request not found." });
+  if (parsed.data.status === "APPROVED") {
+    if (!parsed.data.targetEmployeeId) return res.status(400).json({ success: false, message: "Select the employee who will take this shift." });
+    const target = await prisma.employee.findFirst({ where: { id: parsed.data.targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+    if (!target || target.id === request.requesterEmployeeId) return res.status(400).json({ success: false, message: "Choose a different active employee in this workspace." });
+    const shift = await prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId!, status: "SCHEDULED" } });
+    if (!shift) return res.status(409).json({ success: false, message: "The shift is no longer available to swap." });
+    const overlap = await prisma.workShift.findFirst({ where: { organizationId: req.organizationId!, employeeId: target.id, status: { not: "CANCELLED" }, startAt: { lt: shift.endAt }, endAt: { gt: shift.startAt } }, select: { id: true } });
+    if (overlap) return res.status(409).json({ success: false, message: "The selected employee already has an overlapping shift." });
+    await prisma.$transaction([
+      prisma.workShift.update({ where: { id: shift.id }, data: { employeeId: target.id } }),
+      prisma.shiftSwapRequest.update({ where: { id: request.id }, data: { status: "APPROVED", targetEmployeeId: target.id, reviewedById: req.userId!, reviewedAt: new Date(), reviewNote: parsed.data.reviewNote } }),
+    ]);
+  } else {
+    await prisma.shiftSwapRequest.update({ where: { id: request.id }, data: { status: "REJECTED", reviewedById: req.userId!, reviewedAt: new Date(), reviewNote: parsed.data.reviewNote } });
+  }
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "SHIFT_SWAP_APPROVED" : "SHIFT_SWAP_REJECTED", entityType: "ShiftSwapRequest", entityId: request.id, metadata: { targetEmployeeId: parsed.data.targetEmployeeId ?? null } } });
+  return res.json({ success: true });
+}));
+
 app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const timesheets = await prisma.timesheet.findMany({
@@ -3248,15 +3308,27 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   const periodEnd = new Date(periodStart.getTime() + 6 * 86400000);
   const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
-  const attendance = await prisma.attendance.findMany({ where: { organizationId: req.organizationId!, employeeId: employee.id, date: { gte: periodStart, lte: periodEnd } }, select: { checkInAt: true, checkOutAt: true } });
+  const attendance = await prisma.attendance.findMany({ where: { organizationId: req.organizationId!, employeeId: employee.id, date: { gte: periodStart, lte: periodEnd } }, select: { date: true, checkInAt: true, checkOutAt: true, workShiftId: true } });
+  const assignedShifts = await prisma.workShift.findMany({ where: { organizationId: req.organizationId!, employeeId: employee.id, shiftDate: { gte: periodStart, lte: periodEnd }, status: { not: "CANCELLED" } }, select: { id: true, shiftDate: true, startAt: true, endAt: true, breakMinutes: true } });
+  const shiftsById = new Map(assignedShifts.map(shift => [shift.id, shift]));
+  const shiftsByDate = new Map(assignedShifts.map(shift => [shift.shiftDate.toISOString().slice(0, 10), shift]));
   let workedMinutes = 0;
   let overtimeMinutes = 0;
+  let lateMinutes = 0;
+  let earlyDepartureMinutes = 0;
   let missingCheckoutDays = 0;
   for (const record of attendance) {
     if (!record.checkInAt || !record.checkOutAt) { if (record.checkInAt && !record.checkOutAt) missingCheckoutDays++; continue; }
-    const minutes = Math.max(0, Math.floor((record.checkOutAt.getTime() - record.checkInAt.getTime()) / 60000));
+    const rawMinutes = Math.max(0, Math.floor((record.checkOutAt.getTime() - record.checkInAt.getTime()) / 60000));
+    const shift = (record.workShiftId ? shiftsById.get(record.workShiftId) : undefined) ?? shiftsByDate.get(record.date.toISOString().slice(0, 10));
+    const minutes = Math.max(0, rawMinutes - (shift?.breakMinutes ?? 0));
     workedMinutes += minutes;
-    overtimeMinutes += Math.max(0, minutes - 480);
+    if (shift) {
+      const plannedMinutes = Math.max(0, Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60000) - shift.breakMinutes);
+      overtimeMinutes += Math.max(0, minutes - plannedMinutes);
+      lateMinutes += Math.max(0, Math.floor((record.checkInAt.getTime() - shift.startAt.getTime()) / 60000));
+      earlyDepartureMinutes += Math.max(0, Math.floor((shift.endAt.getTime() - record.checkOutAt.getTime()) / 60000));
+    } else overtimeMinutes += Math.max(0, minutes - 480);
   }
   const regularMinutes = workedMinutes - overtimeMinutes;
   if (workedMinutes === 0 && missingCheckoutDays === 0) return res.status(409).json({ success: false, message: "No complete attendance records were found for this week." });
@@ -3264,11 +3336,11 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   if (existing && existing.status !== "DRAFT" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "This timesheet has already been submitted or approved and cannot be regenerated." });
   const timesheet = await prisma.timesheet.upsert({
     where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } },
-    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, missingCheckoutDays },
-    update: { periodEnd, regularMinutes, overtimeMinutes, missingCheckoutDays, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
+    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays },
+    update: { periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
     include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } } },
   });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_GENERATED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: employee.id, periodStart: parsed.data.periodStart, workedMinutes } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_GENERATED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: employee.id, periodStart: parsed.data.periodStart, workedMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes } } });
   return res.status(201).json({ success: true, timesheet });
 }));
 
