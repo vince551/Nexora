@@ -59,6 +59,10 @@ model Organization {
   name        String
   slug        String       @unique
   logoData    String?      @db.Text
+  isSuspended Boolean      @default(false)
+  suspendedAt DateTime?
+  suspensionReason String? @db.Text
+  suspendedByAdminId String?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   timezone    String       @default("UTC")
@@ -602,4 +606,19 @@ model PlatformAdmin {
   userId    String   @unique
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+
+model PlatformAuditLog {
+  id             String   @id @default(cuid())
+  actorUserId    String
+  action         String
+  entityType     String
+  entityId       String
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId, createdAt])
 }
