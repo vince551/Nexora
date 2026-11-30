@@ -38,11 +38,11 @@ The API health check is available at `/health`.
 
 ## SaaS foundation
 
-- Four seeded plans: Free, Starter, Business, and Enterprise. Paid plan prices remain unconfigured until a payment provider and commercial pricing are selected.
+- Four launch plans in KES: Free (KES 0), Starter (KES 1,499/month or KES 15,290/year), Professional (KES 4,999/month or KES 50,990/year), and Enterprise (from KES 14,999/month; negotiated annual contracts). The annual Starter and Professional prices reflect a 15% discount.
 - Every newly registered workspace receives an active Free subscription.
 - Existing workspaces are migrated to Free as grandfathered subscriptions so current employee and document usage is not unexpectedly restricted.
-- Subscription and usage details are available to workspace owners and administrators. Free-plan employee and document-storage limits are enforced by the API for new workspaces.
-- Checkout, payment collection, and paid-plan activation are not yet enabled; paid plans are catalogue entries only until billing integration is completed.
+- Subscription and usage details are available to workspace owners and administrators. Employee and document-storage limits are enforced by the API for non-grandfathered subscriptions. Existing workspaces retain grandfathered protection.
+- Prices are published in the plan catalogue, but checkout, payment collection, subscription upgrades, and paid-plan activation are not yet enabled. The plan catalogue is not a payment processor.
 
 ## Current implementation status
 
