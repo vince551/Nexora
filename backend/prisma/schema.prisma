@@ -92,6 +92,8 @@ model Organization {
   billingProfile BillingProfile?
   invoices Invoice[]
   paymentRecords PaymentRecord[]
+  jobOpenings JobOpening[]
+  jobApplications JobApplication[]
 }
 
 model User {
@@ -714,4 +716,72 @@ model PaymentRecord {
 
   @@index([organizationId, createdAt])
   @@index([invoiceId, status])
+}
+
+
+enum JobOpeningStatus {
+  DRAFT
+  OPEN
+  ON_HOLD
+  CLOSED
+}
+
+enum JobEmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+  TEMPORARY
+}
+
+enum ApplicationStage {
+  NEW
+  SCREENING
+  INTERVIEW
+  OFFER
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+model JobOpening {
+  id             String           @id @default(cuid())
+  organizationId String
+  title          String
+  department     String           @default("Unassigned")
+  employmentType JobEmploymentType @default(FULL_TIME)
+  location       String           @default("")
+  description    String           @db.Text
+  requirements   String           @default("") @db.Text
+  status         JobOpeningStatus @default(DRAFT)
+  closingDate    DateTime?        @db.Date
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applications   JobApplication[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status, createdAt])
+}
+
+model JobApplication {
+  id             String           @id @default(cuid())
+  organizationId String
+  jobId          String
+  fullName       String
+  email          String
+  phone          String           @default("")
+  source         String           @default("DIRECT")
+  resumeUrl      String           @default("")
+  notes          String           @default("") @db.Text
+  stage          ApplicationStage @default(NEW)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  job            JobOpening       @relation(fields: [jobId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([jobId, email])
+  @@index([organizationId, stage, createdAt])
+  @@index([jobId, stage, createdAt])
 }
