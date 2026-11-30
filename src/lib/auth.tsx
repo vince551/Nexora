@@ -71,10 +71,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applySession(data);
   }
   async function acceptExistingInvitation(token: string) {
-    await apiRequest("/api/invitations/accept", { method: "POST", body: JSON.stringify({ token }) });
+    const accepted = await apiRequest<{ organization: { id: string } }>("/api/invitations/accept", { method: "POST", body: JSON.stringify({ token }) });
     const refreshed = await apiRequest<{ organizations: NexoraOrganization[] }>("/api/auth/me");
     setOrganizations(refreshed.organizations);
-    setActiveOrganization(current => refreshed.organizations.find(org => org.id === current?.id) ?? refreshed.organizations[0] ?? null);
+    setActiveOrganization(refreshed.organizations.find(org => org.id === accepted.organization.id) ?? refreshed.organizations[0] ?? null);
   }
   async function updateProfile(name: string, email: string) {
     const data = await apiRequest<{ user: NexoraUser }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ name, email }) });
