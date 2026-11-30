@@ -160,6 +160,44 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
   return next();
 });
 
+
+function featureValueEnabled(value: unknown, minimumLevel?: string) {
+  if (value === true) return true;
+  if (value === false || value === null || value === undefined) return false;
+  if (typeof value !== "string") return false;
+  const levels: Record<string, number> = { none: 0, basic: 1, basic_manual: 1, selected: 1, advanced: 2 };
+  const actual = levels[value];
+  if (actual === undefined || actual === 0) return false;
+  if (!minimumLevel) return true;
+  return actual >= (levels[minimumLevel] ?? 1);
+}
+
+const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(async (req, res, next) => {
+  if (!req.organizationId) return res.status(400).json({ success: false, message: "Select an organization workspace." });
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: req.organizationId },
+    include: { plan: { select: { code: true, name: true, features: true } } },
+  });
+  if (!subscription) {
+    return res.status(503).json({ success: false, code: "SUBSCRIPTION_UNVERIFIED", message: "Feature access could not be verified. Changes are temporarily disabled." });
+  }
+  // Grandfathered workspaces retain access to existing modules while new plans use
+  // the centrally managed feature catalogue.
+  if (subscription.isGrandfathered) return next();
+  const features = subscription.plan.features as Record<string, unknown>;
+  if (!featureValueEnabled(features[feature], minimumLevel)) {
+    return res.status(403).json({
+      success: false,
+      code: "FEATURE_NOT_AVAILABLE",
+      feature,
+      planCode: subscription.plan.code,
+      planName: subscription.plan.name,
+      message: `The ${feature} feature is not included in your current plan. Upgrade your Nexora plan to unlock it.`,
+    });
+  }
+  return next();
+});
+
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
@@ -691,6 +729,17 @@ app.get("/api/plans", asyncRoute(async (_req, res) => {
   });
 }));
 
+app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: req.organizationId! },
+    include: { plan: { select: { code: true, name: true, features: true, maxEmployees: true, maxStorageMb: true } } },
+  });
+  if (!subscription) return res.status(503).json({ success: false, code: "SUBSCRIPTION_UNVERIFIED", message: "This workspace does not have a subscription record." });
+  const features = subscription.plan.features as Record<string, unknown>;
+  const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, subscription.isGrandfathered || featureValueEnabled(value)]));
+  return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
+}));
+
 app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view subscription and usage details." });
@@ -1019,7 +1068,7 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
   }
 }));
 
-app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/my-employee", requireAuth, requireOrganization, requireFeature("employeeSelfService"), asyncRoute(async (req, res) => {
   if (req.role !== "EMPLOYEE") {
     return res.status(403).json({ success: false, message: "This endpoint is for employee self-service accounts." });
   }
@@ -1057,7 +1106,7 @@ app.get("/api/my-employee", requireAuth, requireOrganization, asyncRoute(async (
   });
 }));
 
-app.get("/api/performance-reviews", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/performance-reviews", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   const reviews = await prisma.performanceReview.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
@@ -1066,7 +1115,7 @@ app.get("/api/performance-reviews", requireAuth, requireOrganization, asyncRoute
   return res.json({ success: true, reviews });
 }));
 
-app.post("/api/performance-reviews", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/performance-reviews", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only managers and HR can publish performance reviews." });
   }
@@ -1379,7 +1428,7 @@ app.delete("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, as
   return res.json({ success: true });
 }));
 
-app.get("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/performance-goals", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   const goals = await prisma.performanceGoal.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
@@ -1388,7 +1437,7 @@ app.get("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(a
   return res.json({ success: true, goals });
 }));
 
-app.post("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/performance-goals", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   const parsed = performanceGoalSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the goal details.", errors: parsed.error.flatten() });
   const canAssign = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "");
@@ -1415,7 +1464,7 @@ app.post("/api/performance-goals", requireAuth, requireOrganization, asyncRoute(
   return res.status(201).json({ success: true, goal });
 }));
 
-app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   const parsed = performanceGoalUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the goal update.", errors: parsed.error.flatten() });
   const existing = await prisma.performanceGoal.findFirst({
@@ -1886,7 +1935,7 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
   return res.json({ success: true, date: date.toISOString().slice(0, 10), today: today.toISOString().slice(0, 10), totalEmployees, records });
 }));
 
-app.get("/api/my-attendance-history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/my-attendance-history", requireAuth, requireOrganization, requireFeature("employeeSelfService"), asyncRoute(async (req, res) => {
   if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "This endpoint is for employee self-service accounts." });
   const employee = await prisma.employee.findFirst({
     where: { organizationId: req.organizationId!, userId: req.userId! },
@@ -1951,7 +2000,7 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   return res.json({ success: true, record });
 }));
 
-app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, requireFeature("advancedAttendance"), asyncRoute(async (req, res) => {
   if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can correct attendance records." });
   const parsed = z.object({
     checkInAt: z.string().datetime().nullable(),
@@ -2370,7 +2419,7 @@ app.get("/api/leave-balances", requireAuth, requireOrganization, asyncRoute(asyn
 }));
 
 
-app.get("/api/my-payroll-statements", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/my-payroll-statements", requireAuth, requireOrganization, requireFeature("employeeSelfService"), requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "This endpoint is for employee self-service accounts." });
   const employee = await prisma.employee.findFirst({
     where: { organizationId: req.organizationId!, userId: req.userId! },
@@ -2394,7 +2443,7 @@ app.get("/api/my-payroll-statements", requireAuth, requireOrganization, asyncRou
   return res.json({ success: true, statements });
 }));
 
-app.get("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view payroll runs." });
   }
@@ -2406,7 +2455,7 @@ app.get("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async 
   return res.json({ success: true, runs });
 }));
 
-app.post("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to create payroll runs." });
   }
@@ -2433,7 +2482,7 @@ app.post("/api/payroll-runs", requireAuth, requireOrganization, asyncRoute(async
   }
 }));
 
-app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to edit payroll items." });
   }
@@ -2470,7 +2519,7 @@ app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, asy
   return res.status(201).json({ success: true, item: outcome.item });
 }));
 
-app.delete("/api/payroll-runs/:runId/items/:itemId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.delete("/api/payroll-runs/:runId/items/:itemId", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to remove payroll items." });
   }
@@ -2508,7 +2557,7 @@ app.delete("/api/payroll-runs/:runId/items/:itemId", requireAuth, requireOrganiz
   return res.json({ success: true });
 }));
 
-app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can approve payroll runs." });
   }
@@ -2549,7 +2598,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   return res.json({ success: true, run: outcome.run });
 }));
 
-app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/compensation", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view compensation records." });
   }
@@ -2562,7 +2611,7 @@ app.get("/api/compensation", requireAuth, requireOrganization, asyncRoute(async 
 }));
 
 
-app.get("/api/compensation/:employeeId/history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/compensation/:employeeId/history", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view compensation history." });
   }
@@ -2578,7 +2627,7 @@ app.get("/api/compensation/:employeeId/history", requireAuth, requireOrganizatio
   return res.json({ success: true, history });
 }));
 
-app.post("/api/compensation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/compensation", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to manage compensation." });
   }
