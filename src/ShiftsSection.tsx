@@ -148,7 +148,8 @@ export default function ShiftsSection({ organizationId, role }: Props) {
   }
 
   const scheduledHours=shifts.filter(s=>s.status!=="CANCELLED").reduce((sum,s)=>sum+Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60),0);
-  const pendingSheets=timesheets.filter(t=>t.status==="SUBMITTED").length;\n  const pendingApprovals=pendingSheets+swapRequests.filter(request=>request.status==="PENDING").length;
+  const pendingSheets=timesheets.filter(t=>t.status==="SUBMITTED").length;
+  const pendingApprovals=pendingSheets+swapRequests.filter(request=>request.status==="PENDING").length;
 
   return <section className="workspace-view shifts-view">
     <div className="view-intro"><div><span className="shifts-eyebrow"><CalendarClock size={14}/> WORKFORCE OPERATIONS</span><h2>Shifts & Timesheets</h2><p>Plan employee coverage, assign shifts and approve hours recorded through attendance.</p></div><button className="btn secondary" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
