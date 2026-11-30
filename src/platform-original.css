@@ -1,0 +1,54 @@
+/* Keep the platform portal aligned with Nexora's original blue, white and slate visual system. */
+.platform-screen{background:#f7f8fc;color:#18223b}
+.platform-loading{color:#687188}
+.platform-auth-card{border:1px solid #edf0f6;border-radius:18px;background:#fff;color:#18223b;box-shadow:0 20px 60px rgba(17,28,55,.12)}
+.platform-back{color:#687188}
+.platform-back:hover{color:#2563eb}
+.platform-brand{color:#26304a;letter-spacing:.12em}
+.platform-brand img{border-radius:8px}
+.platform-shield{border-color:#dce9fb;background:#e8f1ff;color:#2563eb}
+.platform-eyebrow{color:#2563eb}
+.platform-auth-card h1,.platform-heading h1{color:#18223b}
+.platform-muted{color:#8c95a8}
+.platform-login-form label{color:#4b5670}
+.platform-login-form input{border-color:#e5e8f0;border-radius:9px;background:#fff;color:#26304a}
+.platform-login-form input:focus{border-color:#2563eb;box-shadow:0 0 0 3px #2563eb1c}
+.platform-password button{color:#858da1}
+.platform-primary{border-radius:9px;background:#2563eb;color:#fff}
+.platform-primary:hover{background:#1d4ed8}
+.platform-alert{border-color:#fecaca;background:#fef2f2;color:#b42318}
+.platform-security-note{color:#8c95a8}
+.platform-entry-link{color:#2563eb}
+.platform-entry-link:hover{color:#1d4ed8}
+.platform-console{background:#f7f8fc;color:#18223b}
+.platform-topbar{border-bottom:1px solid #edf0f6;background:rgba(255,255,255,.94);backdrop-filter:blur(14px)}
+.platform-session{color:#687188}
+.platform-session-dot{background:#22a06b;box-shadow:0 0 0 3px rgba(34,160,107,.12)}
+.platform-session button{border:1px solid #e7eaf1;border-radius:9px;background:#fff;color:#687188}
+.platform-session button:hover{background:#f5f8ff;color:#2563eb}
+.platform-admin-pill{border-color:#dce9fb;background:#eaf4ff;color:#2563eb}
+.platform-metric{border:1px solid #edf0f6;border-radius:12px;background:#fff;box-shadow:0 2px 5px #1a2a4b03}
+.platform-metric-icon{border-radius:9px;background:#e8f1ff;color:#2563eb}
+.platform-metric-label{color:#8c95a8}
+.platform-metric strong{color:#202a44}
+.platform-section{border:1px solid #edf0f6;border-radius:12px;background:#fff;box-shadow:0 2px 5px #1a2a4b03}
+.platform-section-head h2{color:#26304a}
+.platform-section-head p{color:#9ba2b2}
+.platform-search{border-color:#e7eaf1;border-radius:9px;background:#fff;color:#8c95a8}
+.platform-search input{color:#26304a}
+.platform-search button{color:#858da1}
+.platform-table th{color:#a1a8b7;border-bottom-color:#edf0f6;background:#fafbfe}
+.platform-table td{color:#737e94;border-bottom-color:#f1f2f7}
+.platform-table td strong{color:#38435d}
+.platform-table td small{color:#a0a7b6}
+.platform-status{background:#f4f5f8;color:#788298}
+.platform-status.active{background:#eaf8f2;color:#359b7d}
+.platform-status.inactive,.platform-status.canceled,.platform-status.expired{background:#fff0f0;color:#c24141}
+.platform-empty{color:#858ea2!important}
+.platform-plan{border:1px solid #edf0f6;border-radius:12px;background:#fff}
+.platform-plan-code{color:#2563eb}
+.platform-plan h3{color:#26304a}
+.platform-plan p{color:#8c95a8}
+.platform-prices strong{color:#2563eb}
+.platform-prices span{color:#8c95a8}
+.platform-footer{color:#a2a9b7}
