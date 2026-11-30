@@ -4,6 +4,7 @@ import { app, prisma } from "../dist/index.js";
 
 let server;
 let baseUrl;
+let billingInvoiceId = null;
 
 async function api(path, { token, organizationId, cookie, method = "GET", body } = {}) {
   const response = await fetch(baseUrl + path, {
@@ -112,6 +113,35 @@ test("health check, request protections, tenant isolation, asset custody and rol
     where: { organizationId: tenantA.organizationId },
     data: { planId: starterPlan.id },
   });
+
+  const billingProfile = await api("/api/billing/profile", {
+    token: tenantA.token, organizationId: tenantA.organizationId,
+    method: "PUT",
+    body: { legalName: "CI Workspace Tenant A Ltd", billingEmail: "accounts-tenant-a@nexora.test", billingPhone: "+254700000001", address: "Nairobi, Kenya", taxPin: "P000000000X", billingContactName: "Finance Test" },
+  });
+  assert.equal(billingProfile.response.status, 200, JSON.stringify(billingProfile.data));
+  assert.equal(billingProfile.data.profile.legalName, "CI Workspace Tenant A Ltd");
+
+  const requestedInvoice = await api("/api/billing/invoices", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(requestedInvoice.response.status, 201, JSON.stringify(requestedInvoice.data));
+  assert.equal(requestedInvoice.data.invoice.status, "OPEN");
+  assert.equal(requestedInvoice.data.invoice.currency, "KES");
+  assert.equal(Number(requestedInvoice.data.invoice.total), 2499);
+  billingInvoiceId = requestedInvoice.data.invoice.id;
+
+  const duplicateInvoice = await api("/api/billing/invoices", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(duplicateInvoice.response.status, 200);
+  assert.equal(duplicateInvoice.data.existing, true);
+  assert.equal(duplicateInvoice.data.invoice.id, billingInvoiceId);
+
+  const tenantInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(tenantInvoices.response.status, 200);
+  assert.equal(tenantInvoices.data.invoices.length, 1);
+  assert.equal(tenantInvoices.data.invoices[0].invoiceNumber, requestedInvoice.data.invoice.invoiceNumber);
   const starterPerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterPerformance.response.status, 200, "Starter unlocks basic performance management.");
   await prisma.organizationSubscription.update({
@@ -179,6 +209,19 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const platformAccess = await api("/api/platform/me", { token: tenantA.token });
   assert.equal(platformAccess.data.isPlatformAdmin, true);
   assert.equal(platformAccess.data.canBootstrap, false);
+
+  const platformInvoices = await api("/api/platform/billing/invoices", { token: tenantA.token });
+  assert.equal(platformInvoices.response.status, 200, JSON.stringify(platformInvoices.data));
+  assert.ok(platformInvoices.data.invoices.some(invoice => invoice.id === billingInvoiceId));
+
+  const recordedPayment = await api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
+    token: tenantA.token, method: "POST",
+    body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
+  });
+  assert.equal(recordedPayment.response.status, 201, JSON.stringify(recordedPayment.data));
+  const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(paidInvoices.data.invoices[0].status, "PAID");
+  assert.equal(paidInvoices.data.invoices[0].payments.length, 1);
 
   const platformOverview = await api("/api/platform/overview", { token: tenantA.token });
   assert.equal(platformOverview.response.status, 200, JSON.stringify(platformOverview.data));
