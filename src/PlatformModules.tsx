@@ -1,0 +1,79 @@
+import { useEffect, useMemo, useState } from "react";
+import { Activity, CreditCard, RefreshCw, Server } from "lucide-react";
+import { apiRequest } from "./lib/api";
+
+type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; organization:{name:string;slug:string}; plan:{name:string} };
+type Analytics = { generatedAt:string; totals:{newOrganizations:number;newUsers:number;suspendedOrganizations:number;suspendedUsers:number}; subscriptionsByStatus:Array<{status:string;count:number}>; subscriptionsByPlan:Array<{plan:string;code:string;count:number}> };
+type Health = {status:string;checkedAt:string;uptimeSeconds:number;database:string;api:string};
+type Audit = {id:string;actorUserId:string;action:string;entityType:string;entityId:string;reason:string|null;createdAt:string};
+
+export default function PlatformModules() {
+  const [subscriptions,setSubscriptions]=useState<Subscription[]>([]);
+  const [analytics,setAnalytics]=useState<Analytics|null>(null);
+  const [health,setHealth]=useState<Health|null>(null);
+  const [logs,setLogs]=useState<Audit[]>([]);
+  const [search,setSearch]=useState("");
+  const [auditSearch,setAuditSearch]=useState("");
+  const [entity,setEntity]=useState("");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState("");
+
+  async function load() {
+    const [s,a,l]=await Promise.all([
+      apiRequest<{subscriptions:Subscription[]}>("/api/platform/subscriptions"),
+      apiRequest<Analytics>("/api/platform/analytics"),
+      apiRequest<{logs:Audit[]}>("/api/platform/audit-logs")
+    ]);
+    setSubscriptions(s.subscriptions);setAnalytics(a);setLogs(l.logs);
+    try { setHealth(await apiRequest<Health>("/api/platform/health")); }
+    catch { setHealth({status:"degraded",checkedAt:new Date().toISOString(),uptimeSeconds:0,database:"unavailable",api:"online"}); }
+  }
+  useEffect(()=>{void load().catch(e=>setError(e instanceof Error?e.message:"Could not load platform controls."));},[]);
+
+  async function changeStatus(item:Subscription,status:string) {
+    const reason=window.prompt("Reason for this subscription change (minimum 5 characters):");
+    if(reason===null)return;
+    if(reason.trim().length<5){setError("A reason of at least 5 characters is required.");return;}
+    setBusy(item.id);setError("");
+    try { await apiRequest("/api/platform/subscriptions/"+item.id,{method:"PATCH",body:JSON.stringify({status,reason:reason.trim()})});await load(); }
+    catch(e){setError(e instanceof Error?e.message:"Subscription update failed.");}
+    finally{setBusy("");}
+  }
+  const visibleSubscriptions=useMemo(()=>subscriptions.filter(s=>[s.organization.name,s.organization.slug,s.plan.name,s.status].some(v=>v.toLowerCase().includes(search.toLowerCase()))),[subscriptions,search]);
+  const visibleLogs=useMemo(()=>logs.filter(l=>(!entity||l.entityType===entity)&&[l.action,l.entityType,l.entityId,l.actorUserId,l.reason||""].some(v=>v.toLowerCase().includes(auditSearch.toLowerCase()))),[logs,entity,auditSearch]);
+
+  return <>
+    {error&&<div className="platform-alert platform-action-alert">{error}</div>}
+    <section className="platform-section">
+      <div className="platform-section-head"><div><h2>Subscription management</h2><p>Manage subscription lifecycle. Payment processing is not connected.</p></div><label className="platform-search"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search subscriptions…"/></label></div>
+      <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Workspace</th><th>Plan</th><th>Status</th><th>Billing</th><th>Trial ends</th><th>Update status</th></tr></thead><tbody>
+        {visibleSubscriptions.map(item=><tr key={item.id}><td><strong>{item.organization.name}</strong><small>{item.organization.slug}</small></td><td>{item.plan.name}</td><td>{item.status.replaceAll("_"," ")}</td><td>{item.billingInterval}</td><td>{item.trialEndsAt?new Date(item.trialEndsAt).toLocaleDateString():"—"}</td><td><select value={item.status} disabled={busy===item.id} onChange={e=>void changeStatus(item,e.target.value)}>{["ACTIVE","TRIALING","PAST_DUE","CANCELED","EXPIRED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></td></tr>)}
+        {!visibleSubscriptions.length&&<tr><td colSpan={6} className="platform-empty">No subscriptions found.</td></tr>}
+      </tbody></table></div>
+    </section>
+    <section className="platform-section">
+      <div className="platform-section-head"><div><h2>Platform analytics</h2><p>New account growth over the last 30 days and subscription distribution.</p></div></div>
+      {analytics&&<>
+        <div className="platform-analytics-grid">
+          <article className="platform-metric"><span className="platform-metric-label">New workspaces · 30d</span><strong>{analytics.totals.newOrganizations}</strong></article>
+          <article className="platform-metric"><span className="platform-metric-label">New users · 30d</span><strong>{analytics.totals.newUsers}</strong></article>
+          <article className="platform-metric"><span className="platform-metric-label">Suspended workspaces</span><strong>{analytics.totals.suspendedOrganizations}</strong></article>
+          <article className="platform-metric"><span className="platform-metric-label">Suspended users</span><strong>{analytics.totals.suspendedUsers}</strong></article>
+        </div>
+        <div className="platform-breakdown"><div><h3>Subscriptions by status</h3>{analytics.subscriptionsByStatus.map(x=><p key={x.status}><span>{x.status.replaceAll("_"," ")}</span><strong>{x.count}</strong></p>)}</div><div><h3>Subscriptions by plan</h3>{analytics.subscriptionsByPlan.map(x=><p key={x.code}><span>{x.plan}</span><strong>{x.count}</strong></p>)}</div></div>
+      </>}
+    </section>
+    <section className="platform-section">
+      <div className="platform-section-head"><div><h2>System health</h2><p>Point-in-time checks, not historical uptime monitoring.</p></div><span className={"platform-status "+(health?.status==="operational"?"active":"inactive")}>{health?.status??"Checking"}</span></div>
+      <div className="platform-health-grid"><div><Server size={18}/><span>API</span><strong>{health?.api??"—"}</strong></div><div><CreditCard size={18}/><span>Database</span><strong>{health?.database??"—"}</strong></div><div><Activity size={18}/><span>Process uptime</span><strong>{health?Math.floor(health.uptimeSeconds/3600)+"h "+Math.floor(health.uptimeSeconds%3600/60)+"m":"—"}</strong></div><div><RefreshCw size={18}/><span>Last check</span><strong>{health?new Date(health.checkedAt).toLocaleTimeString():"—"}</strong></div></div>
+    </section>
+    <section className="platform-section">
+      <div className="platform-section-head"><div><h2>Platform audit trail</h2><p>Latest administrative actions recorded by the API.</p></div><label className="platform-search"><input value={auditSearch} onChange={e=>setAuditSearch(e.target.value)} placeholder="Search audit trail…"/></label></div>
+      <div className="platform-audit-filter"><select value={entity} onChange={e=>setEntity(e.target.value)}><option value="">All entity types</option><option value="ORGANIZATION">Organizations</option><option value="USER">Users</option><option value="SUBSCRIPTION">Subscriptions</option></select></div>
+      <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Action</th><th>Entity</th><th>Entity ID</th><th>Reason</th><th>Administrator ID</th><th>Date</th></tr></thead><tbody>
+        {visibleLogs.map(log=><tr key={log.id}><td><strong>{log.action.replaceAll("_"," ")}</strong></td><td>{log.entityType}</td><td><small>{log.entityId}</small></td><td>{log.reason||"—"}</td><td><small>{log.actorUserId}</small></td><td>{new Date(log.createdAt).toLocaleString()}</td></tr>)}
+        {!visibleLogs.length&&<tr><td colSpan={6} className="platform-empty">No audit records match these filters.</td></tr>}
+      </tbody></table></div>
+    </section>
+  </>;
+}
