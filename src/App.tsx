@@ -143,10 +143,6 @@ export default function App() {
   const [compensationHistoryEmployee, setCompensationHistoryEmployee] = useState<CompensationRecord["employee"] | null>(null);
   const [compensationHistoryLoading, setCompensationHistoryLoading] = useState(false);
   const [payrollRuns, setPayrollRuns] = useState<PayrollRun[]>([]);
-  const [myPayrollStatements, setMyPayrollStatements] = useState<MyPayrollStatement[]>([]);
-  const [myEmployeeProfile, setMyEmployeeProfile] = useState<MyEmployeeProfile | null>(null);
-  const [myEmployeeLoading, setMyEmployeeLoading] = useState(false);
-  const [myPayrollLoading, setMyPayrollLoading] = useState(false);
   const [payrollRunsLoading, setPayrollRunsLoading] = useState(false);
   const [payrollRunSaving, setPayrollRunSaving] = useState(false);
   const [payrollRunStart, setPayrollRunStart] = useState(new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
