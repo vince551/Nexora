@@ -645,6 +645,7 @@ enum PaymentProvider {
 }
 
 enum PaymentStatus {
+  PENDING
   SUCCEEDED
   FAILED
   REFUNDED
