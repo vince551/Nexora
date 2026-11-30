@@ -307,6 +307,22 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(employeeB.response.status, 201, JSON.stringify(employeeB.data));
 
   const employeeBEmployeeId = employeeB.data.employee.id;
+
+  const suspendedWorkspaceInvite = await api(`/api/employees/${employeeBEmployeeId}/invite`, {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+  });
+  assert.equal(suspendedWorkspaceInvite.response.status, 201, JSON.stringify(suspendedWorkspaceInvite.data));
+  const suspendedInviteToken = new URL(suspendedWorkspaceInvite.data.invitation.url).searchParams.get("token");
+  await prisma.organization.update({ where: { id: tenantB.organizationId }, data: { isSuspended: true } });
+  const suspendedWorkspaceAcceptance = await api("/api/auth/accept-invitation", {
+    method: "POST",
+    body: { token: suspendedInviteToken, name: "Suspended Employee", password: "Nexora-Suspended-Employee-123!" },
+  });
+  assert.equal(suspendedWorkspaceAcceptance.response.status, 403, "Invitations cannot create employee accounts in suspended workspaces.");
+  assert.equal(suspendedWorkspaceAcceptance.data.code, "ORGANIZATION_SUSPENDED");
+  await prisma.organization.update({ where: { id: tenantB.organizationId }, data: { isSuspended: false } });
   await assert.rejects(
     prisma.attendance.create({
       data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, date: new Date("2026-11-29") },
