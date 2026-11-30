@@ -513,8 +513,116 @@ app.patch("/api/platform/users/:id/status", requireAuth, requirePlatformAdmin, a
   return res.json({ success: true, user: updated });
 }));
 
-app.get("/api/platform/audit-logs", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
-  const logs = await prisma.platformAuditLog.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
+const platformSubscriptionUpdateSchema = z.object({
+  planId: z.string().trim().min(1).optional(),
+  status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "CANCELED", "EXPIRED"]).optional(),
+  billingInterval: z.enum(["MONTHLY", "YEARLY"]).optional(),
+  trialEndsAt: z.string().datetime().nullable().optional(),
+  reason: z.string().trim().min(5).max(1000),
+}).refine(data => Object.keys(data).some(key => key !== "reason"), { message: "Provide at least one subscription field to update." });
+
+app.get("/api/platform/subscriptions", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+  const subscriptions = await prisma.organizationSubscription.findMany({
+    where: search ? { organization: { OR: [
+      { name: { contains: search, mode: "insensitive" } },
+      { slug: { contains: search, mode: "insensitive" } },
+    ] } } : undefined,
+    orderBy: { updatedAt: "desc" }, take: 100,
+    select: {
+      id: true, status: true, billingInterval: true, isGrandfathered: true, startedAt: true,
+      currentPeriodStart: true, currentPeriodEnd: true, trialEndsAt: true, canceledAt: true, updatedAt: true,
+      organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
+      plan: { select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, currency: true } },
+    },
+  });
+  return res.json({ success: true, subscriptions: subscriptions.map(item => ({
+    ...item, plan: { ...item.plan, monthlyPrice: item.plan.monthlyPrice?.toString() ?? null, yearlyPrice: item.plan.yearlyPrice?.toString() ?? null },
+  })) });
+}));
+
+app.patch("/api/platform/subscriptions/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = platformSubscriptionUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid subscription update and a reason of at least 5 characters." });
+  const { reason, ...changes } = parsed.data;
+  const existing = await prisma.organizationSubscription.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, organizationId: true, status: true, billingInterval: true, planId: true, trialEndsAt: true, plan: { select: { code: true } }, organization: { select: { name: true } } },
+  });
+  if (!existing) return res.status(404).json({ success: false, message: "Subscription not found." });
+  if (changes.planId) {
+    const plan = await prisma.subscriptionPlan.findUnique({ where: { id: changes.planId }, select: { id: true, isActive: true } });
+    if (!plan) return res.status(404).json({ success: false, message: "Selected plan was not found." });
+    if (!plan.isActive) return res.status(400).json({ success: false, message: "An inactive plan cannot be assigned." });
+  }
+  const updated = await prisma.$transaction(async tx => {
+    const subscription = await tx.organizationSubscription.update({
+      where: { id: existing.id },
+      data: {
+        ...(changes.planId ? { planId: changes.planId } : {}),
+        ...(changes.status ? { status: changes.status, canceledAt: changes.status === "CANCELED" ? new Date() : null } : {}),
+        ...(changes.billingInterval ? { billingInterval: changes.billingInterval } : {}),
+        ...(changes.trialEndsAt !== undefined ? { trialEndsAt: changes.trialEndsAt ? new Date(changes.trialEndsAt) : null } : {}),
+      },
+      select: { id: true, status: true, billingInterval: true, planId: true, trialEndsAt: true, organization: { select: { name: true } }, plan: { select: { code: true, name: true } } },
+    });
+    await tx.platformAuditLog.create({ data: {
+      actorUserId: req.userId!, action: "SUBSCRIPTION_UPDATED", entityType: "SUBSCRIPTION",
+      entityId: existing.id, reason,
+      metadata: {
+        organizationId: existing.organizationId, organizationName: existing.organization.name,
+        before: { status: existing.status, billingInterval: existing.billingInterval, planCode: existing.plan.code, trialEndsAt: existing.trialEndsAt },
+        after: { status: subscription.status, billingInterval: subscription.billingInterval, planCode: subscription.plan.code, trialEndsAt: subscription.trialEndsAt },
+      },
+    } });
+    return subscription;
+  });
+  return res.json({ success: true, subscription: updated });
+}));
+
+app.get("/api/platform/analytics", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const [organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers, subscriptionGroups, planGroups] = await Promise.all([
+    prisma.organization.count(), prisma.user.count(), prisma.employee.count(),
+    prisma.organization.count({ where: { isSuspended: true } }), prisma.user.count({ where: { isSuspended: true } }),
+    prisma.organization.count({ where: { createdAt: { gte: since } } }), prisma.user.count({ where: { createdAt: { gte: since } } }),
+    prisma.organizationSubscription.groupBy({ by: ["status"], _count: { _all: true } }),
+    prisma.organizationSubscription.groupBy({ by: ["planId"], _count: { _all: true } }),
+  ]);
+  const plans = await prisma.subscriptionPlan.findMany({ select: { id: true, code: true, name: true } });
+  return res.json({ success: true, generatedAt: new Date(), periodDays: 30,
+    totals: { organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers },
+    subscriptionsByStatus: subscriptionGroups.map(item => ({ status: item.status, count: item._count._all })),
+    subscriptionsByPlan: planGroups.map(item => ({ plan: plans.find(plan => plan.id === item.planId)?.name ?? "Unknown plan", code: plans.find(plan => plan.id === item.planId)?.code ?? "unknown", count: item._count._all })),
+  });
+}));
+
+app.get("/api/platform/health", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const checkedAt = new Date();
+  let database: "connected" | "unavailable" = "connected";
+  try { await prisma.$queryRaw\`SELECT 1\`; } catch { database = "unavailable"; }
+  const healthy = database === "connected";
+  return res.status(healthy ? 200 : 503).json({ success: healthy, status: healthy ? "operational" : "degraded",
+    checkedAt, uptimeSeconds: Math.floor(process.uptime()), database, api: "online", node: process.version,
+  });
+}));
+
+app.get("/api/platform/audit-logs", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const entityType = typeof req.query.entityType === "string" ? req.query.entityType.trim().toUpperCase().slice(0, 40) : "";
+  const action = typeof req.query.action === "string" ? req.query.action.trim().toUpperCase().slice(0, 60) : "";
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+  const logs = await prisma.platformAuditLog.findMany({
+    where: {
+      ...(entityType ? { entityType } : {}),
+      ...(action ? { action: { contains: action, mode: "insensitive" as const } } : {}),
+      ...(search ? { OR: [
+        { entityId: { contains: search, mode: "insensitive" as const } },
+        { reason: { contains: search, mode: "insensitive" as const } },
+        { actorUserId: { contains: search, mode: "insensitive" as const } },
+      ] } : {}),
+    },
+    orderBy: { createdAt: "desc" }, take: 100,
+  });
   return res.json({ success: true, logs });
 }));
 
