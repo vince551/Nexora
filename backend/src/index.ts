@@ -786,7 +786,7 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   if (existing) return res.json({ success: true, invoice: { ...existing, subtotal: existing.subtotal.toString(), taxAmount: existing.taxAmount.toString(), total: existing.total.toString() }, existing: true });
   const invoice = await prisma.invoice.create({
     data: {
-      organizationId: req.organizationId!, subscriptionId: subscription.id,
+      organizationId: req.organizationId!, subscriptionId: subscription.id, planId: subscription.planId, billingInterval: subscription.billingInterval,
       invoiceNumber: `NX-${now.toISOString().slice(0,10).replace(/-/g,"")}-${randomUUID().slice(0,8).toUpperCase()}`,
       currency: subscription.plan.currency, subtotal: amount, taxAmount: 0, total: amount,
       description: `${subscription.plan.name} ${subscription.billingInterval.toLowerCase()} subscription`,
@@ -838,7 +838,7 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
     await tx.invoice.update({ where: { id: invoice.id }, data: { status: "PAID", paidAt: new Date() } });
     await tx.organizationSubscription.update({
       where: { id: invoice.subscriptionId },
-      data: { status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
+      data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
     });
     await tx.platformAuditLog.create({ data: {
       actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
