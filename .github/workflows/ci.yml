@@ -15,6 +15,7 @@ jobs:
       - run: npm install
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
   api:
     runs-on: ubuntu-latest
