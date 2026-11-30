@@ -518,3 +518,39 @@ html,body,#root{width:100%;min-width:320px;min-height:100%;overflow-x:hidden}
     justify-self:stretch;
   }
 }
+
+
+/* Compact premium navigation rail */
+@media(min-width:851px){
+  .sidebar{width:218px;padding:22px 13px 13px}
+  .main-area{margin-left:218px}
+  .sidebar .brand{gap:9px;padding:0 5px 22px}
+  .brand-mark{width:36px;height:36px}
+  .brand-mark img{width:32px;height:32px}
+  .brand-word{font-size:21px}
+  .workspace{min-height:52px;padding:8px 9px;gap:8px;margin-bottom:20px}
+  .workspace-icon{width:29px;height:29px}
+  .workspace strong{font-size:11px}
+  .workspace small{font-size:9px}
+  .nav-caption{font-size:8px;letter-spacing:1.15px;padding:0 9px 8px}
+  .sidebar nav{gap:3px}
+  .sidebar nav .nav-item,.sidebar>.nav-item{height:39px;min-height:39px;padding:0 10px;gap:10px;font-size:11px;border-radius:8px}
+  .sidebar nav .nav-item svg,.sidebar>.nav-item svg{width:16px;height:16px;flex:none}
+  .nav-item.active:before{height:18px}
+  .preferences{margin-top:20px}
+  .sidebar-bottom .upgrade{padding:11px;margin-bottom:10px}
+  .sidebar-bottom .upgrade p{font-size:9px;margin:4px 0 9px}
+  .account{padding-top:10px;gap:7px}
+}
+@media(min-width:851px) and (max-width:1150px){
+  .sidebar{width:205px;padding-left:11px;padding-right:11px}
+  .main-area{margin-left:205px}
+}
+@media(max-width:850px){
+  .sidebar{width:min(276px,82vw);padding-left:13px;padding-right:13px}
+  .sidebar.sidebar-open{width:min(276px,82vw)}
+}
+@media(max-width:620px){
+  .sidebar,.sidebar.sidebar-open{width:min(270px,84vw);padding-left:12px;padding-right:12px}
+  .sidebar nav .nav-item,.sidebar>.nav-item{min-height:43px;height:43px;font-size:12px}
+}
