@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Activity, ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
+import "./platform-original.css";
 import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./lib/api";
 
 type User = { id: string; name: string; email: string };
