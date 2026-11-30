@@ -118,7 +118,8 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     select: { status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true },
   });
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
-  if (isWriteRequest) {
+  const isBillingRecoveryRequest = req.path.startsWith("/api/billing/invoices/") && req.path.endsWith("/pay/mpesa");
+  if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
         success: false,
@@ -800,6 +801,220 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
     entityType: "Invoice", entityId: invoice.id, metadata: { invoiceNumber: invoice.invoiceNumber, total: invoice.total.toString(), currency: invoice.currency },
   } });
   return res.status(201).json({ success: true, invoice: { ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString() } });
+}));
+
+
+const intasendMpesaSchema = z.object({
+  phoneNumber: z.string().trim().regex(/^(?:254[17]\d{8}|0[17]\d{8})$/, "Enter a valid Kenyan M-Pesa number, e.g. 0712345678 or 254712345678."),
+});
+
+function normalizeKenyanPhone(phone: string) {
+  const digits = phone.replace(/\D/g, "");
+  return digits.startsWith("0") ? "254" + digits.slice(1) : digits;
+}
+
+function decimalToCents(value: unknown) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(amount * 100) : NaN;
+}
+
+app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
+  const parsed = intasendMpesaSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
+
+  const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
+  if (!secretKey.startsWith("ISSecretKey_test_")) {
+    return res.status(503).json({ success: false, code: "INTASEND_SANDBOX_NOT_CONFIGURED", message: "Nexora sandbox payment credentials are not configured. Please try again later." });
+  }
+
+  const invoice = await prisma.invoice.findFirst({
+    where: { id: req.params.id, organizationId: req.organizationId! },
+    include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
+  });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "This invoice is already settled or void." });
+  if (invoice.currency !== "KES") return res.status(400).json({ success: false, message: "M-Pesa payments are currently available for KES invoices only." });
+
+  const amount = Number(invoice.total);
+  if (!Number.isSafeInteger(amount) || amount < 1) {
+    return res.status(400).json({ success: false, message: "This invoice amount cannot be collected through M-Pesa STK Push. Contact Nexora support." });
+  }
+
+  const phoneNumber = normalizeKenyanPhone(parsed.data.phoneNumber);
+  const apiRef = "NEXORA-" + invoice.id + "-" + randomUUID().replace(/-/g, "").slice(0, 12);
+  let providerResponse: any;
+  try {
+    const response = await fetch("https://api.intasend.com/api/v1/payment/mpesa-stk-push/", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ amount, phone_number: phoneNumber, api_ref: apiRef }),
+      signal: AbortSignal.timeout(20000),
+    });
+    providerResponse = await response.json().catch(() => null);
+    if (!response.ok || typeof providerResponse?.invoice?.invoice_id !== "string") {
+      console.error("IntaSend STK request failed", { status: response.status, providerCode: providerResponse?.code ?? null });
+      return res.status(502).json({ success: false, message: "IntaSend could not start the M-Pesa request. Check the phone number and try again." });
+    }
+  } catch (error) {
+    console.error("IntaSend STK request error", error);
+    return res.status(502).json({ success: false, message: "The payment provider could not be reached. No payment was confirmed; please try again." });
+  }
+
+  const providerInvoiceId = providerResponse.invoice.invoice_id as string;
+  try {
+    const payment = await prisma.$transaction(async tx => {
+      const created = await tx.paymentRecord.create({
+        data: {
+          organizationId: invoice.organizationId,
+          invoiceId: invoice.id,
+          provider: "MPESA",
+          status: "PENDING",
+          amount: invoice.total,
+          currency: invoice.currency,
+          providerReference: providerInvoiceId,
+          notes: "IntaSend M-Pesa STK Push initiated.",
+          metadata: {
+            api_ref: apiRef,
+            provider_state: String(providerResponse.invoice.state ?? "PENDING"),
+            phone_last4: phoneNumber.slice(-4),
+          },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId: invoice.organizationId,
+          userId: req.userId!,
+          action: "INTASEND_MPESA_PAYMENT_INITIATED",
+          entityType: "Invoice",
+          entityId: invoice.id,
+          metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: created.id, providerInvoiceId },
+        },
+      });
+      return created;
+    });
+    return res.status(201).json({
+      success: true,
+      message: "M-Pesa payment prompt sent. Complete the request on your phone; Nexora will update the invoice after provider confirmation.",
+      payment: { id: payment.id, status: payment.status, provider: payment.provider, phoneLast4: phoneNumber.slice(-4) },
+    });
+  } catch (error) {
+    console.error("Unable to persist IntaSend payment attempt", error);
+    return res.status(502).json({ success: false, message: "The payment request was created but Nexora could not safely record it. Contact support before retrying." });
+  }
+}));
+
+app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
+  const expectedChallenge = process.env.INTASEND_WEBHOOK_CHALLENGE ?? "";
+  const suppliedChallenge = typeof req.body?.challenge === "string" ? req.body.challenge : "";
+  if (expectedChallenge.length < 32 || suppliedChallenge.length !== expectedChallenge.length) {
+    return res.status(401).json({ success: false, message: "Invalid webhook challenge." });
+  }
+  const expected = Buffer.from(expectedChallenge);
+  const supplied = Buffer.from(suppliedChallenge);
+  if (!timingSafeEqual(expected, supplied)) return res.status(401).json({ success: false, message: "Invalid webhook challenge." });
+
+  const event = req.body as Record<string, unknown>;
+  if (event.topic !== "collection_event") return res.status(200).json({ success: true, ignored: true });
+  const providerInvoiceId = typeof event.invoice_id === "string" ? event.invoice_id : "";
+  const apiRef = typeof event.api_ref === "string" ? event.api_ref : "";
+  const state = typeof event.state === "string" ? event.state.toUpperCase() : "";
+  if (!providerInvoiceId || !apiRef || !state) return res.status(400).json({ success: false, message: "Incomplete collection event." });
+
+  const payment = await prisma.paymentRecord.findFirst({
+    where: { provider: "MPESA", providerReference: providerInvoiceId },
+    include: { invoice: true },
+  });
+  if (!payment) return res.status(200).json({ success: true, ignored: true });
+  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  if (metadata.api_ref !== apiRef) return res.status(401).json({ success: false, message: "Payment reference mismatch." });
+
+  if (event.currency !== payment.currency || decimalToCents(event.value) !== decimalToCents(payment.amount)) {
+    await prisma.auditLog.create({
+      data: {
+        organizationId: payment.organizationId,
+        action: "INTASEND_PAYMENT_VALIDATION_FAILED",
+        entityType: "PaymentRecord",
+        entityId: payment.id,
+        metadata: { reason: "AMOUNT_OR_CURRENCY_MISMATCH", receivedCurrency: event.currency ?? null, receivedValue: String(event.value ?? "") },
+      },
+    });
+    return res.status(409).json({ success: false, message: "Payment amount or currency did not match the invoice." });
+  }
+
+  const safeMetadata = {
+    api_ref: apiRef,
+    provider_state: state,
+    provider_ref: typeof event.provider_ref === "string" ? event.provider_ref : null,
+    mpesa_reference: typeof event.mpesa_reference === "string" ? event.mpesa_reference : null,
+    failed_reason: typeof event.failed_reason === "string" ? event.failed_reason.slice(0, 300) : null,
+  };
+
+  if (state === "COMPLETE") {
+    if (payment.status === "SUCCEEDED") return res.status(200).json({ success: true, duplicate: true });
+    await prisma.$transaction(async tx => {
+      await tx.paymentRecord.update({
+        where: { id: payment.id },
+        data: {
+          status: "SUCCEEDED",
+          notes: "IntaSend confirmed payment completion.",
+          metadata: safeMetadata,
+        },
+      });
+      const invoiceClaim = await tx.invoice.updateMany({
+        where: { id: payment.invoiceId, status: "OPEN" },
+        data: { status: "PAID", paidAt: new Date() },
+      });
+      if (invoiceClaim.count === 1) {
+        await tx.organizationSubscription.update({
+          where: { id: payment.invoice.subscriptionId },
+          data: {
+            planId: payment.invoice.planId,
+            billingInterval: payment.invoice.billingInterval,
+            status: "ACTIVE",
+            currentPeriodStart: payment.invoice.periodStart,
+            currentPeriodEnd: payment.invoice.periodEnd,
+            canceledAt: null,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: payment.organizationId,
+            action: "INTASEND_PAYMENT_CONFIRMED",
+            entityType: "Invoice",
+            entityId: payment.invoiceId,
+            metadata: { paymentId: payment.id, invoiceNumber: payment.invoice.invoiceNumber, providerInvoiceId, providerReference: safeMetadata.provider_ref },
+          },
+        });
+      } else {
+        await tx.auditLog.create({
+          data: {
+            organizationId: payment.organizationId,
+            action: "INTASEND_OVERPAYMENT_REQUIRES_REVIEW",
+            entityType: "Invoice",
+            entityId: payment.invoiceId,
+            metadata: { paymentId: payment.id, invoiceNumber: payment.invoice.invoiceNumber, providerInvoiceId },
+          },
+        });
+      }
+    });
+    return res.status(200).json({ success: true, confirmed: true });
+  }
+
+  if (state === "FAILED" || state === "CANCELED") {
+    if (payment.status !== "SUCCEEDED") {
+      await prisma.paymentRecord.update({
+        where: { id: payment.id },
+        data: { status: "FAILED", notes: "IntaSend payment " + state.toLowerCase() + ".", metadata: safeMetadata },
+      });
+    }
+    return res.status(200).json({ success: true, failed: true });
+  }
+
+  if (payment.status !== "SUCCEEDED") {
+    await prisma.paymentRecord.update({ where: { id: payment.id }, data: { metadata: safeMetadata } });
+  }
+  return res.status(200).json({ success: true, pending: true });
 }));
 
 app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
