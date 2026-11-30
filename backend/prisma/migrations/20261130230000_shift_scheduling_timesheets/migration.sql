@@ -20,6 +20,8 @@ CREATE UNIQUE INDEX "ShiftTemplate_id_organizationId_key" ON "ShiftTemplate"("id
 CREATE UNIQUE INDEX "ShiftTemplate_organizationId_name_key" ON "ShiftTemplate"("organizationId", "name");
 CREATE INDEX "ShiftTemplate_organizationId_createdAt_idx" ON "ShiftTemplate"("organizationId", "createdAt");
 
+CREATE UNIQUE INDEX "Employee_id_organizationId_key" ON "Employee"("id", "organizationId");
+
 CREATE TABLE "WorkShift" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
@@ -36,7 +38,7 @@ CREATE TABLE "WorkShift" (
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "WorkShift_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "WorkShift_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "WorkShift_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "WorkShift_employeeId_organizationId_fkey" FOREIGN KEY ("employeeId", "organizationId") REFERENCES "Employee"("id", "organizationId") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "WorkShift_templateId_organizationId_fkey" FOREIGN KEY ("templateId", "organizationId") REFERENCES "ShiftTemplate"("id", "organizationId") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 CREATE INDEX "WorkShift_organizationId_shiftDate_status_idx" ON "WorkShift"("organizationId", "shiftDate", "status");
@@ -60,7 +62,7 @@ CREATE TABLE "Timesheet" (
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "Timesheet_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "Timesheet_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "Timesheet_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  CONSTRAINT "Timesheet_employeeId_organizationId_fkey" FOREIGN KEY ("employeeId", "organizationId") REFERENCES "Employee"("id", "organizationId") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE UNIQUE INDEX "Timesheet_organizationId_employeeId_periodStart_key" ON "Timesheet"("organizationId", "employeeId", "periodStart");
 CREATE INDEX "Timesheet_organizationId_status_periodStart_idx" ON "Timesheet"("organizationId", "status", "periodStart");
