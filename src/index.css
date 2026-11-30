@@ -504,3 +504,17 @@ html,body,#root{width:100%;min-width:320px;min-height:100%;overflow-x:hidden}
   .metric-value{font-size:22px}
   .panel{padding-left:12px;padding-right:12px}
 }
+
+
+/* Prevent the mobile welcome CTA from inheriting the old desktop offset */
+@media(max-width:620px){
+  .callout>button{
+    margin-left:0;
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    box-sizing:border-box;
+    grid-column:1/-1;
+    justify-self:stretch;
+  }
+}
