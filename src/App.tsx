@@ -159,6 +159,7 @@ export default function App() {
   const [publicHolidays, setPublicHolidays] = useState<PublicHoliday[]>([]);
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
   const [leaveYear, setLeaveYear] = useState(new Date().getFullYear());
+  const [leaveCalendarMonth, setLeaveCalendarMonth] = useState(new Date().toISOString().slice(0, 7));
   const [leavePolicyType, setLeavePolicyType] = useState("ANNUAL");
   const [leaveEntitlement, setLeaveEntitlement] = useState("21");
   const [leaveCarryForward, setLeaveCarryForward] = useState("0");
@@ -1639,11 +1640,42 @@ export default function App() {
       if (!canReviewLeave && !isEmployee) return <section className="workspace-view"><div className="view-intro"><div><h2>Leave management</h2><p>Leave request access is managed by your workspace HR team.</p></div></div><div className="panel simple-panel"><h2>Leave access unavailable</h2><p>Your workspace role does not have access to leave management.</p></div></section>;
       const pendingLeave = leaveRequests.filter(request => request.status === "PENDING");
       const approvedLeave = leaveRequests.filter(request => request.status === "APPROVED");
+      const calendarDate = new Date(leaveCalendarMonth + "-01T12:00:00");
+      const calendarMonthLabel = calendarDate.toLocaleDateString([], { month: "long", year: "numeric" });
+      const calendarFirstDay = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1);
+      const calendarGridStart = new Date(calendarFirstDay);
+      calendarGridStart.setDate(calendarFirstDay.getDate() - ((calendarFirstDay.getDay() + 6) % 7));
+      const calendarDays = Array.from({ length: 42 }, (_, index) => {
+        const day = new Date(calendarGridStart);
+        day.setDate(calendarGridStart.getDate() + index);
+        const key = day.getFullYear() + "-" + String(day.getMonth()+1).padStart(2,"0") + "-" + String(day.getDate()).padStart(2,"0");
+        return { date: day, key, inMonth: day.getMonth() === calendarDate.getMonth() };
+      });
+      const moveLeaveCalendar = (offset: number) => {
+        const next = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + offset, 1);
+        setLeaveCalendarMonth(next.getFullYear() + "-" + String(next.getMonth()+1).padStart(2,"0"));
+        setLeaveYear(next.getFullYear());
+      };
       const leaveTypeLabel = (type: string) => ({ ANNUAL: "Annual", SICK: "Sick", PERSONAL: "Personal", MATERNITY: "Maternity", PATERNITY: "Paternity", UNPAID: "Unpaid", OTHER: "Other" }[type] ?? type);
       const dateLabel = (value: string) => new Date(value).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
       return <section className="workspace-view">
         <div className="view-intro"><div><h2>{isEmployee ? "My leave" : "Leave management"}</h2><p>{isEmployee ? "Submit time-off requests and track their approval status." : "Submit employee leave requests and manage approval decisions."}</p></div><span className="demo-tag">{isEmployee ? "MY REQUESTS" : "WORKSPACE RECORDS"}</span></div>
         <div className="view-summary"><div><span>Total requests</span><strong>{leaveRequests.length}</strong></div><div><span>Awaiting review</span><strong>{pendingLeave.length}</strong></div><div><span>Approved</span><strong>{approvedLeave.length}</strong></div></div>
+        <div className="panel simple-panel leave-calendar-panel">
+          <div className="panel-title"><div><h2>{isEmployee ? "My leave calendar" : "Team leave calendar"}</h2><p>Approved leave and workspace public holidays for the selected month.</p></div><div className="leave-calendar-controls"><button className="btn secondary" onClick={()=>moveLeaveCalendar(-1)} aria-label="Previous month">‹</button><strong>{calendarMonthLabel}</strong><button className="btn secondary" onClick={()=>moveLeaveCalendar(1)} aria-label="Next month">›</button><button className="btn secondary" onClick={()=>{const now=new Date();setLeaveCalendarMonth(now.toISOString().slice(0,7));setLeaveYear(now.getFullYear());}}>Today</button></div></div>
+          <div className="leave-calendar-grid leave-calendar-weekdays">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day=><div key={day}>{day}</div>)}</div>
+          <div className="leave-calendar-grid">{calendarDays.map(day=>{
+            const dayRequests=approvedLeave.filter(request=>request.startDate.slice(0,10)<=day.key&&request.endDate.slice(0,10)>=day.key);
+            const dayHolidays=publicHolidays.filter(holiday=>holiday.date.slice(0,10)===day.key);
+            return <div key={day.key} className={"leave-calendar-day"+(!day.inMonth?" outside":"")+(day.key===new Date().toISOString().slice(0,10)?" today":"")}>
+              <span className="leave-calendar-date">{day.date.getDate()}</span>
+              {dayHolidays.map(holiday=><span key={holiday.id} className="leave-calendar-event holiday" title={holiday.name}>{holiday.name}</span>)}
+              {dayRequests.slice(0,2).map(request=><span key={request.id} className="leave-calendar-event approved" title={request.employee.name + " — " + leaveTypeLabel(request.type)}>{request.employee.name.split(" ")[0]}{!isEmployee&&request.employee.department?" · "+request.employee.department:""}</span>)}
+              {dayRequests.length>2&&<small className="leave-calendar-more">+{dayRequests.length-2} more</small>}
+            </div>;
+          })}</div>
+          <div className="leave-calendar-legend"><span><i className="holiday-dot"/> Public holiday</span><span><i className="approved-dot"/> Approved leave</span></div>
+        </div>
         <div className="panel simple-panel">
           <div className="panel-title"><div><h2>{isEmployee ? "My leave balance" : "Leave balances"}</h2><p>Approved working days used exclude weekends and the workspace holiday calendar. Pending requests are shown separately.</p></div><label>Year<select value={leaveYear} onChange={event=>setLeaveYear(Number(event.target.value))}>{[new Date().getFullYear()-1,new Date().getFullYear(),new Date().getFullYear()+1].map(year=><option key={year} value={year}>{year}</option>)}</select></label></div>
           {leaveBalances.length===0?<div className="empty">No active employee leave balances or leave policies are configured for {leaveYear}.</div>:leaveBalances.map(balance=><div key={balance.employee.id} className="leave-balance-person"><h3>{isEmployee ? "Your entitlement" : balance.employee.name}</h3><div className="table-scroll"><table><thead><tr><th>LEAVE TYPE</th><th>ENTITLEMENT</th><th>APPROVED USED</th><th>PENDING</th><th>REMAINING</th><th>PAID</th></tr></thead><tbody>{balance.leaveTypes.map(item=><tr key={item.type}><td>{leaveTypeLabel(item.type)}</td><td>{item.entitlement}</td><td>{item.usedDays}</td><td>{item.pendingDays}</td><td><strong>{item.remainingDays}</strong></td><td>{item.isPaid?"Yes":"No"}</td></tr>)}</tbody></table>{balance.leaveTypes.length===0&&<div className="empty">No leave policies have been configured yet.</div>}</div></div>)}
