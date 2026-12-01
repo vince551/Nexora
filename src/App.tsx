@@ -8,6 +8,12 @@ import ShiftsSection from "./ShiftsSection";
 import EmployeePortal from "./EmployeePortal";
 import { useAuth } from "./lib/auth";
 
+function urlBase64ToUint8Array(value: string): Uint8Array {
+  const padding = "=".repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+}
+
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; accountLinked?: boolean; accountRole?: string };
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type OffboardingCase = { id: string; lastWorkingDay: string; reason: string; notes: string; status: "OPEN" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string }; tasks: Array<{ id: string; title: string; description: string; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null }> };
@@ -62,6 +68,9 @@ export default function App() {
   const [workspaceCreating, setWorkspaceCreating] = useState(false);
   const [workspaceLogoSaving, setWorkspaceLogoSaving] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushSupported, setPushSupported] = useState(typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
@@ -1063,6 +1072,73 @@ export default function App() {
     } finally { setSettingsLoading(false); }
   }
 
+  async function refreshBrowserPushStatus() {
+    if (!activeOrganization?.id || !("serviceWorker" in navigator)) { setPushEnabled(false); return; }
+    try {
+      const result = await apiRequest<{ subscribed: boolean }>("/api/push/status", {}, activeOrganization.id);
+      setPushEnabled(result.subscribed);
+    } catch { setPushEnabled(false); }
+  }
+
+  async function enableBrowserPush() {
+    if (!activeOrganization?.id) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setNotice("This browser does not support push notifications. Try a current version of Chrome, Edge or Firefox.");
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error(permission === "denied" ? "Notifications are blocked in this browser's site settings." : "Notification permission was not granted.");
+      const keyResult = await apiRequest<{ publicKey: string }>("/api/push/public-key", {}, activeOrganization.id);
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyResult.publicKey) as BufferSource,
+        });
+      }
+      await apiRequest("/api/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify(subscription.toJSON()),
+      }, activeOrganization.id);
+      setPushEnabled(true);
+      setNotice("Browser push notifications enabled on this device.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not enable browser notifications.");
+    } finally { setPushBusy(false); }
+  }
+
+  async function disableBrowserPush() {
+    if (!activeOrganization?.id || !("serviceWorker" in navigator)) return;
+    setPushBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription) {
+        await apiRequest("/api/push/subscribe", { method: "DELETE", body: JSON.stringify({ endpoint: subscription.endpoint }) }, activeOrganization.id);
+        await subscription.unsubscribe();
+      }
+      setPushEnabled(false);
+      setNotice("Browser push notifications disabled on this device.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not disable browser notifications.");
+    } finally { setPushBusy(false); }
+  }
+
+  async function sendBrowserPushTest() {
+    if (!activeOrganization?.id) return;
+    setPushBusy(true);
+    try {
+      const result = await apiRequest<{ message: string }>("/api/push/test", { method: "POST" }, activeOrganization.id);
+      setNotice(result.message);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not send a test notification.");
+    } finally { setPushBusy(false); }
+  }
+
   async function saveWorkspaceSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!activeOrganization?.id) return;
@@ -1847,7 +1923,7 @@ export default function App() {
     </aside>
     {mobileMenu&&<button className="scrim" aria-label="Close menu" onClick={()=>setMobileMenu(false)}/>}
     <main className="main-area">
-      <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className={`search ${searchOpen ? "search-open" : ""}`} onClick={() => setSearchOpen(true)}><Search size={16}/><input ref={searchInput} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd>{searchOpen&&<button type="button" className="search-clear" aria-label="Close search" onClick={e=>{e.preventDefault();e.stopPropagation();setSearchOpen(false);setSearch("")}}><X size={14}/></button>}</label><div className="notification-wrap"><button type="button" className="icon-btn notification" aria-label="Notifications" aria-expanded={notificationOpen} onClick={()=>{setNotificationOpen(open=>!open);setWorkspaceMenuOpen(false);if(!notificationOpen)void loadNotifications()}}><Bell size={18}/>{notificationUnreadCount>0&&<i/>}</button>{notificationOpen&&<><button type="button" className="notification-dismiss" aria-label="Close notifications" onClick={()=>setNotificationOpen(false)}/><div className="notification-menu"><div className="notification-menu-head"><div><strong>Notifications</strong><small>{notificationUnreadCount?`${notificationUnreadCount} unread update${notificationUnreadCount===1?"":"s"}`:"Your latest workspace activity"}</small></div><div className="notification-head-actions">{notificationUnreadCount>0&&<button type="button" onClick={()=>void markAllNotificationsRead()}>Mark all read</button>}<button type="button" className="notification-close" onClick={()=>setNotificationOpen(false)} aria-label="Close"><X size={16}/></button></div></div>{notificationLoading?<div className="notification-empty">Loading notifications…</div>:notifications.length===0?<div className="notification-empty"><span className="notification-empty-icon"><Bell size={20}/></span><strong>You’re all caught up</strong><small>New workspace updates will appear here.</small></div>:<div className="notification-list">{notifications.map(notification=><button type="button" key={notification.id} className={"notification-item "+(!notification.readAt?"unread":"")} onClick={()=>void markNotificationRead(notification)}><span className="notification-dot"/><span className="notification-copy"><strong>{notification.title}</strong><small>{notification.message}</small><time>{new Date(notification.createdAt).toLocaleString([], {dateStyle:"short",timeStyle:"short"})}</time></span></button>)}</div>}</div></>}</div><span className="top-divider"/><span className="avatar avatar-lilac">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span></div></header>
+      <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className={`search ${searchOpen ? "search-open" : ""}`} onClick={() => setSearchOpen(true)}><Search size={16}/><input ref={searchInput} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd>{searchOpen&&<button type="button" className="search-clear" aria-label="Close search" onClick={e=>{e.preventDefault();e.stopPropagation();setSearchOpen(false);setSearch("")}}><X size={14}/></button>}</label><div className="notification-wrap"><button type="button" className="icon-btn notification" aria-label="Notifications" aria-expanded={notificationOpen} onClick={()=>{setNotificationOpen(open=>!open);setWorkspaceMenuOpen(false);if(!notificationOpen)void loadNotifications()}}><Bell size={18}/>{notificationUnreadCount>0&&<i/>}</button>{notificationOpen&&<><button type="button" className="notification-dismiss" aria-label="Close notifications" onClick={()=>setNotificationOpen(false)}/><div className="notification-menu"><div className="notification-menu-head"><div><strong>Notifications</strong><small>{notificationUnreadCount?`${notificationUnreadCount} unread update${notificationUnreadCount===1?"":"s"}`:"Your latest workspace activity"}</small></div><div className="notification-head-actions">{notificationUnreadCount>0&&<button type="button" onClick={()=>void markAllNotificationsRead()}>Mark all read</button>}<button type="button" className="notification-close" onClick={()=>setNotificationOpen(false)} aria-label="Close"><X size={16}/></button></div></div><div className="push-notification-controls">{!pushSupported?<small>Browser push is not supported on this device.</small>:<><span><strong>Browser alerts</strong><small>{pushEnabled?"Enabled on this device":"Get alerts when Nexora is not open"}</small></span>{pushEnabled?<><button type="button" disabled={pushBusy} onClick={()=>void sendBrowserPushTest()}>{pushBusy?"Working…":"Send test"}</button><button type="button" disabled={pushBusy} onClick={()=>void disableBrowserPush()}>Disable</button></>:<button type="button" disabled={pushBusy} onClick={()=>void enableBrowserPush()}>{pushBusy?"Enabling…":"Enable"}</button>}</>}</div>{notificationLoading?<div className="notification-empty">Loading notifications…</div>:notifications.length===0?<div className="notification-empty"><span className="notification-empty-icon"><Bell size={20}/></span><strong>You’re all caught up</strong><small>New workspace updates will appear here.</small></div>:<div className="notification-list">{notifications.map(notification=><button type="button" key={notification.id} className={"notification-item "+(!notification.readAt?"unread":"")} onClick={()=>void markNotificationRead(notification)}><span className="notification-dot"/><span className="notification-copy"><strong>{notification.title}</strong><small>{notification.message}</small><time>{new Date(notification.createdAt).toLocaleString([], {dateStyle:"short",timeStyle:"short"})}</time></span></button>)}</div>}</div></>}</div><span className="top-divider"/><span className="avatar avatar-lilac">{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span></div></header>
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> {active==="Super Admin"?"NEXORA PLATFORM CONTROL":active==="Platform setup"?"SECURE PLATFORM INITIALIZATION":"YOUR PEOPLE, AT A GLANCE"}</div><h1>{active==="Overview"?`Good morning, ${user?.name?.split(" ")[0] ?? "there"}`:active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons">{active!=="Super Admin"&&active!=="Platform setup"&&<button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>}{active!=="Super Admin"&&active!=="Platform setup"&&canManageAccounts&&<button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
