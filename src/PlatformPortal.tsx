@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Activity, Building2, CheckCircle2, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle } from "lucide-react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Activity, Building2, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import "./platform-original.css";
 import PlatformModules from "./PlatformModules";
@@ -14,7 +14,6 @@ type PlatformInvoice = { id: string; invoiceNumber: string; status: string; curr
 export default function PlatformPortal() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
@@ -80,7 +79,6 @@ export default function PlatformPortal() {
     setPlatformUsers([]);
     setBillingInvoices([]);
     setExpandedUserId(null);
-    setError("");
   }
 
   const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus, org.isSuspended ? "suspended" : "active"].some(value => value.toLowerCase().includes(search.toLowerCase())));
