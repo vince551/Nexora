@@ -80,3 +80,36 @@
 .platform-audit-filter{margin:0 0 12px}
 .platform-audit-filter select,.platform-user-actions select,.platform-table td select{max-width:180px;padding:7px 9px;border:1px solid #e5e8f0;border-radius:8px;background:#fff;color:#39445e;font-size:12px}
 @media(max-width:760px){.platform-analytics-grid,.platform-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.platform-breakdown{grid-template-columns:1fr}.platform-health-grid>div{min-width:0}.platform-health-grid strong{overflow-wrap:anywhere}}
+
+
+/* Platform data tables: stronger, high-contrast column headers. */
+.platform-table thead th{
+  position:relative;
+  padding:14px 16px;
+  background:linear-gradient(180deg,#243b63 0%,#192d4d 100%);
+  color:#f8fbff;
+  border-bottom:1px solid #36527e;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.095em;
+  line-height:1.35;
+  text-align:left;
+  text-transform:uppercase;
+  white-space:nowrap;
+}
+.platform-table thead th:first-child{border-top-left-radius:9px}
+.platform-table thead th:last-child{border-top-right-radius:9px}
+.platform-table thead th:not(:last-child)::after{
+  content:"";
+  position:absolute;
+  top:25%;
+  right:0;
+  width:1px;
+  height:50%;
+  background:rgba(205,220,245,.16);
+}
+.platform-table thead th:focus-visible{outline:2px solid #93c5fd;outline-offset:-3px}
+.platform-table tbody tr:hover td{background:#f7faff}
+@media(max-width:760px){
+  .platform-table thead th{padding:12px 13px;font-size:9px;letter-spacing:.075em}
+}
