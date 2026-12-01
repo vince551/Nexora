@@ -1024,7 +1024,15 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
     where: { provider: "MPESA", providerReference: providerInvoiceId },
     include: { invoice: true },
   });
-  if (!payment) return res.status(200).json({ success: true, ignored: true });
+  if (!payment) {
+    // STK Push can complete quickly enough for the webhook to arrive before the
+    // payment record is committed. Ask IntaSend to retry Nexora references so
+    // the event is reconciled after the initiating request finishes persisting.
+    if (apiRef.startsWith("NEXORA-")) {
+      return res.status(503).json({ success: false, message: "Payment attempt is still being recorded. Please retry this webhook." });
+    }
+    return res.status(200).json({ success: true, ignored: true });
+  }
   const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
   if (metadata.api_ref !== apiRef) return res.status(401).json({ success: false, message: "Payment reference mismatch." });
 
