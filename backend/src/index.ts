@@ -472,7 +472,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
     prisma.organizationSubscription.count({ where: { status: "ACTIVE" } }),
     prisma.subscriptionPlan.findMany({
       orderBy: { sortOrder: "asc" },
-      select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, isActive: true, _count: { select: { subscriptions: true } } },
+      select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, maxEmployees: true, maxStorageMb: true, features: true, isActive: true, _count: { select: { subscriptions: true } } },
     }),
   ]);
   const recentOrganizations = await prisma.organization.findMany({
@@ -491,6 +491,9 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
       id: plan.id, code: plan.code, name: plan.name, isActive: plan.isActive,
       monthlyPrice: plan.monthlyPrice?.toString() ?? null,
       yearlyPrice: plan.yearlyPrice?.toString() ?? null,
+      maxEmployees: plan.maxEmployees,
+      maxStorageMb: plan.maxStorageMb,
+      features: plan.features,
       subscribers: plan._count.subscriptions,
     })),
     recentOrganizations: recentOrganizations.map(org => ({
