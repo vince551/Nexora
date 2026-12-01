@@ -22,7 +22,8 @@
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -33,7 +34,8 @@
     "@types/node": "^22.10.5",
     "prisma": "^6.19.0",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "@types/web-push": "^3.6.4"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",
