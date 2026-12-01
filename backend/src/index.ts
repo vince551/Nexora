@@ -91,12 +91,19 @@ const requireAuth = asyncRoute(async (req, res, next) => {
   }
 });
 
+// Nexora has one designated platform owner. A database role alone is not
+// sufficient: the authenticated account must also match this allowlisted email.
+const PLATFORM_ADMIN_EMAIL = "oyugi@gmail.com";
+
 const requirePlatformAdmin = asyncRoute(async (req, res, next) => {
-  const admin = await prisma.platformAdmin.findUnique({
-    where: { userId: req.userId! },
-    select: { id: true },
-  });
-  if (!admin) return res.status(403).json({ success: false, message: "Platform administrator access is required." });
+  const [account, admin] = await Promise.all([
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { email: true } }),
+    prisma.platformAdmin.findUnique({ where: { userId: req.userId! }, select: { id: true } }),
+  ]);
+  const email = account?.email.trim().toLowerCase();
+  if (email !== PLATFORM_ADMIN_EMAIL || !admin) {
+    return res.status(403).json({ success: false, message: "Platform administrator access is restricted to the designated Nexora account." });
+  }
   return next();
 });
 
@@ -415,19 +422,25 @@ const employeeUpdateSchema = z.object({
 
 
 app.get("/api/platform/me", requireAuth, asyncRoute(async (req, res) => {
-  const [admin, adminCount] = await Promise.all([
+  const [account, admin] = await Promise.all([
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { email: true } }),
     prisma.platformAdmin.findUnique({ where: { userId: req.userId! }, select: { id: true, createdAt: true } }),
-    prisma.platformAdmin.count(),
   ]);
+  const isDesignatedAccount = account?.email.trim().toLowerCase() === PLATFORM_ADMIN_EMAIL;
+  const adminCount = await prisma.platformAdmin.count();
   return res.json({
     success: true,
-    isPlatformAdmin: Boolean(admin),
-    canBootstrap: !admin && adminCount === 0 && Boolean(process.env.PLATFORM_ADMIN_SETUP_TOKEN),
-    platformAdminSince: admin?.createdAt ?? null,
+    isPlatformAdmin: Boolean(isDesignatedAccount && admin),
+    canBootstrap: Boolean(isDesignatedAccount && !admin && adminCount === 0 && process.env.PLATFORM_ADMIN_SETUP_TOKEN),
+    platformAdminSince: isDesignatedAccount ? admin?.createdAt ?? null : null,
   });
 }));
 
 app.post("/api/platform/bootstrap", requireAuth, platformSetupLimiter, asyncRoute(async (req, res) => {
+  const account = await prisma.user.findUnique({ where: { id: req.userId! }, select: { email: true } });
+  if (account?.email.trim().toLowerCase() !== PLATFORM_ADMIN_EMAIL) {
+    return res.status(403).json({ success: false, message: "Only the designated Nexora platform owner can initialize platform access." });
+  }
   const parsed = platformBootstrapSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Enter the platform setup token provided in the API environment settings." });
   const expected = process.env.PLATFORM_ADMIN_SETUP_TOKEN ?? "";
