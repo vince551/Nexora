@@ -842,6 +842,13 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "The database must reject new items after payroll approval.",
   );
 
+  const professionalPlanForTenantB = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlanForTenantB);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantB.organizationId },
+    data: { planId: professionalPlanForTenantB.id },
+  });
+
   const sameTagInOtherTenant = await api("/api/assets", {
     token: tenantB.token,
     organizationId: tenantB.organizationId,
