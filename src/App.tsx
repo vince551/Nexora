@@ -997,7 +997,7 @@ export default function App() {
       "Payroll": "payroll",
     };
     const feature = sectionFeatures[active];
-    if (feature && entitlementInfo.featureAccess[feature] === false) {
+    if (feature && entitlementInfo.featureAccess[feature] !== true) {
       setActive("Overview");
       setNotice(`The ${feature.replace(/([A-Z])/g, " $1").toLowerCase()} module is not included in the ${entitlementInfo.plan.name} plan. Ask your workspace administrator about upgrading.`);
     }
