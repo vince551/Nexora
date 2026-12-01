@@ -3,14 +3,16 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import PlatformPortal from "./PlatformPortal";
 import AuthGate from "./AuthGate";
+import nexoraLogo from "../logo.jpg";
+import nexoraFavicon from "../favicon.jpg";
 import "./index.css";
-const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-if (faviconLink) {
-  faviconLink.type = "image/svg+xml";
-  faviconLink.href = "/favicon.svg?v=2";
-}
-const appleTouchIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
-if (appleTouchIconLink) appleTouchIconLink.href = "/logo.jpg";
+
+const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+faviconLink.type = "image/jpeg";
+faviconLink.href = nexoraFavicon;
+
+const appleTouchIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "apple-touch-icon" }));
+appleTouchIconLink.href = nexoraLogo;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>{window.location.pathname.startsWith("/platform") ? <PlatformPortal /> : <AuthGate><App /></AuthGate>}</React.StrictMode>,
