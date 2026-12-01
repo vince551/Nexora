@@ -82,6 +82,45 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const tenantA = await register("tenant-a");
   const tenantB = await register("tenant-b");
 
+  const initialWorkspaceSettings = await api("/api/settings", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(initialWorkspaceSettings.response.status, 200, JSON.stringify(initialWorkspaceSettings.data));
+  assert.equal(initialWorkspaceSettings.data.settings.inAppNotifications, true);
+  assert.equal(initialWorkspaceSettings.data.settings.notifyLeaveUpdates, true);
+  const savedWorkspaceSettings = await api("/api/settings", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: {
+      name: initialWorkspaceSettings.data.settings.name,
+      timezone: initialWorkspaceSettings.data.settings.timezone,
+      currency: initialWorkspaceSettings.data.settings.currency,
+      emailNotifications: initialWorkspaceSettings.data.settings.emailNotifications,
+      weeklySummary: initialWorkspaceSettings.data.settings.weeklySummary,
+      inAppNotifications: true,
+      notifyLeaveUpdates: false,
+      notifyShiftUpdates: true,
+      notifyDocumentUpdates: true,
+      notifyPeopleUpdates: true,
+      notifyPayrollUpdates: true,
+    },
+  });
+  assert.equal(savedWorkspaceSettings.response.status, 200, JSON.stringify(savedWorkspaceSettings.data));
+  await prisma.notification.create({
+    data: {
+      organizationId: tenantA.organizationId,
+      userId: tenantA.userId,
+      type: "LEAVE_REQUEST",
+      title: "Leave request submitted",
+      message: "A test leave request was submitted.",
+      href: "Leave",
+    },
+  });
+  const filteredNotifications = await api("/api/notifications", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(filteredNotifications.response.status, 200);
+  assert.equal(filteredNotifications.data.notifications.length, 0, "Disabled leave notifications must be excluded from the notification centre.");
+  assert.equal(filteredNotifications.data.unreadCount, 0, "Disabled notification categories must not inflate unread counts.");
+
+
   const plans = await api("/api/plans");
   assert.equal(plans.response.status, 200, JSON.stringify(plans.data));
   assert.deepEqual(plans.data.plans.map(plan => plan.code), ["free", "starter", "professional", "enterprise"]);
