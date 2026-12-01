@@ -1904,7 +1904,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
   if (expiresAt && !expiryDate) return res.status(400).json({ success: false, message: "Enter a valid document expiry date." });
   const employee = await prisma.employee.findFirst({
     where: { id: employeeId, organizationId: req.organizationId! },
-    select: { id: true, name: true },
+    select: { id: true, name: true, userId: true },
   });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
   const normalizedBase64 = fileBase64.replace(/^data:[^,]+,/, "");
@@ -1950,6 +1950,14 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     await tx.auditLog.create({
       data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_DOCUMENT_UPLOADED", entityType: "EmployeeDocument", entityId: created.id, metadata: { employeeId, employeeName: employee.name, title, category, fileName: safeFileName, sizeBytes: content.length } },
     });
+    if (employee.userId) {
+      await tx.notification.create({ data: {
+        organizationId: req.organizationId!, userId: employee.userId, type: "EMPLOYEE_DOCUMENT",
+        title: "A new document was shared with you",
+        message: "Your HR team added a document: " + created.title + ".",
+        href: "Documents",
+      } });
+    }
     return created;
   });
   return res.status(201).json({ success: true, document });
@@ -3383,11 +3391,11 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can review shift swap requests." });
   const parsed = z.object({ status: z.enum(["APPROVED", "REJECTED"]), targetEmployeeId: z.string().min(1).optional(), reviewNote: z.string().trim().max(1000).default("") }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and provide valid review details." });
-  const request = await prisma.shiftSwapRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING" } });
+  const request = await prisma.shiftSwapRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING" }, include: { requesterEmployee: { select: { id: true, name: true, userId: true } } } });
   if (!request) return res.status(404).json({ success: false, message: "Pending shift swap request not found." });
   if (parsed.data.status === "APPROVED") {
     if (!parsed.data.targetEmployeeId) return res.status(400).json({ success: false, message: "Select the employee who will take this shift." });
-    const target = await prisma.employee.findFirst({ where: { id: parsed.data.targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+    const target = await prisma.employee.findFirst({ where: { id: parsed.data.targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true, name: true, userId: true } });
     if (!target || target.id === request.requesterEmployeeId) return res.status(400).json({ success: false, message: "Choose a different active employee in this workspace." });
     const shift = await prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId!, status: "SCHEDULED" } });
     if (!shift) return res.status(409).json({ success: false, message: "The shift is no longer available to swap." });
@@ -3401,6 +3409,27 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
     await prisma.shiftSwapRequest.update({ where: { id: request.id }, data: { status: "REJECTED", reviewedById: req.userId!, reviewedAt: new Date(), reviewNote: parsed.data.reviewNote } });
   }
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "SHIFT_SWAP_APPROVED" : "SHIFT_SWAP_REJECTED", entityType: "ShiftSwapRequest", entityId: request.id, metadata: { targetEmployeeId: parsed.data.targetEmployeeId ?? null } } });
+  const shiftInfo = await prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId! }, select: { shiftDate: true } });
+  const shiftDateLabel = shiftInfo?.shiftDate.toISOString().slice(0, 10) ?? "your scheduled shift";
+  if (request.requesterEmployee.userId) {
+    await prisma.notification.create({ data: {
+      organizationId: req.organizationId!, userId: request.requesterEmployee.userId, type: "SHIFT_SWAP_REVIEW",
+      title: parsed.data.status === "APPROVED" ? "Shift swap approved" : "Shift swap declined",
+      message: "Your shift swap request for " + shiftDateLabel + " was " + parsed.data.status.toLowerCase() + ".",
+      href: "Overview",
+    } });
+  }
+  if (parsed.data.status === "APPROVED" && parsed.data.targetEmployeeId) {
+    const assignedEmployee = await prisma.employee.findFirst({ where: { id: parsed.data.targetEmployeeId, organizationId: req.organizationId! }, select: { userId: true } });
+    if (assignedEmployee?.userId) {
+      await prisma.notification.create({ data: {
+        organizationId: req.organizationId!, userId: assignedEmployee.userId, type: "SHIFT_ASSIGNED",
+        title: "A shift has been assigned to you",
+        message: "You have been assigned a shift on " + shiftDateLabel + ". Check your shift schedule for details.",
+        href: "Overview",
+      } });
+    }
+  }
   return res.json({ success: true });
 }));
 
