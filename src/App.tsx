@@ -34,7 +34,7 @@ type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | n
 type PublicHoliday = { id: string; name: string; date: string };
 type LeaveBalance = { employee: { id: string; name: string; email: string; jobTitle: string; department: string }; leaveTypes: Array<{ type: string; entitlement: number; carryForwardDays: number; usedDays: number; pendingDays: number; remainingDays: number; isPaid: boolean }> };
  type Department = { id: string; name: string; description: string; headEmployeeId: string | null; headEmployee: { id: string; name: string; jobTitle: string; email: string } | null; employeeCount: number; employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string }> };
-type SubscriptionPlan = { id: string; code: string; name: string; description: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown> };
+type SubscriptionPlan = { id: string; code: string; name: string; description: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown>; sortOrder: number };
 type EntitlementInfo = { plan: { code: string; name: string }; isGrandfathered: boolean; features: Record<string, unknown>; featureAccess: Record<string, boolean> };
 type SubscriptionInfo = { subscription: { id: string; status: string; billingInterval: string; isGrandfathered: boolean; startedAt: string; currentPeriodStart: string; currentPeriodEnd: string | null; trialEndsAt: string | null; canceledAt: string | null; plan: SubscriptionPlan }; usage: { employees: number; employeeLimit: number | null; storageBytes: number; storageLimitBytes: number | null } };
 type PlatformAccess = { isPlatformAdmin: boolean; canBootstrap: boolean; platformAdminSince: string | null };
@@ -171,6 +171,7 @@ export default function App() {
   const [subscriptionInfo, setSubscriptionInfo] = useState<SubscriptionInfo | null>(null);
   const [entitlementInfo, setEntitlementInfo] = useState<EntitlementInfo | null>(null);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
+  const [selectedBillingPlanId, setSelectedBillingPlanId] = useState("");
   const [subscriptionLoading, setSubscriptionLoading] = useState(false);
   const [subscriptionError, setSubscriptionError] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
@@ -982,6 +983,8 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : "Attendance could not be recorded.");
     } finally { setAttendanceSaving(false); }
   }
+
+  useEffect(() => { setSelectedBillingPlanId(""); }, [activeOrganization?.id]);
 
   useEffect(() => {
     setEntitlementInfo(null);
@@ -1928,11 +1931,11 @@ export default function App() {
               <div className="subscription-plan-top"><h3>{plan.name}</h3>{current&&<span className="subscription-current-label">CURRENT</span>}</div>
               <strong className="subscription-plan-price">{price}</strong>{plan.yearlyPrice !== null && plan.monthlyPrice !== "0" && <small className="subscription-plan-annual">KES {Number(plan.yearlyPrice).toLocaleString("en-KE")} / year · save 15%</small>}<p>{plan.description}</p>
               <ul><li>{plan.maxEmployees === null ? "Unlimited employee records" : `Up to ${plan.maxEmployees} active employees`}</li><li>{plan.maxStorageMb === null ? "Unlimited document storage" : `${plan.maxStorageMb >= 1024 ? `${(plan.maxStorageMb / 1024).toFixed(plan.maxStorageMb % 1024 ? 1 : 0)} GB` : `${plan.maxStorageMb} MB`} document storage`}</li>{includedPlanFeatures(plan.features).map(feature=><li key={feature}>{feature}</li>)}</ul>
-              <button className={current ? "btn secondary" : "btn primary"} disabled>{current ? "Your current plan" : "Paid upgrades coming soon"}</button>
+              <button className={current ? "btn secondary" : "btn primary"} disabled={current || plan.sortOrder < info.subscription.plan.sortOrder} onClick={()=>setSelectedBillingPlanId(plan.id)}>{current ? "Your current plan" : selectedBillingPlanId===plan.id ? "Selected for upgrade" : "Choose this plan"}</button>
             </article>;
           })}</div>
           <p className="subscription-footnote">The prices shown are Nexora’s launch pricing catalogue. Online checkout and automatic paid-plan activation will become available after payment integration is configured.</p>
-          <BillingSection canManage={["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")} />
+          <BillingSection canManage={["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")} plans={subscriptionPlans} currentPlanId={info.subscription.plan.id} selectedPlanId={selectedBillingPlanId || info.subscription.plan.id} onSelectPlan={setSelectedBillingPlanId} defaultBillingInterval={info.subscription.billingInterval as "MONTHLY" | "YEARLY"} />
         </> : <div className="panel simple-panel"><div className="empty">No subscription information is available for this workspace.</div></div>}
       </section>;
     }
