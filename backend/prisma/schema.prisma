@@ -69,6 +69,12 @@ model Organization {
   currency    String       @default("KES")
   emailNotifications Boolean @default(true)
   weeklySummary Boolean @default(false)
+  inAppNotifications Boolean @default(true)
+  notifyLeaveUpdates Boolean @default(true)
+  notifyShiftUpdates Boolean @default(true)
+  notifyDocumentUpdates Boolean @default(true)
+  notifyPeopleUpdates Boolean @default(true)
+  notifyPayrollUpdates Boolean @default(true)
   memberships Membership[]
   employees   Employee[]
   employeeInvitations EmployeeInvitation[]
