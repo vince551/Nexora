@@ -70,7 +70,7 @@ export default function App() {
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
-  const [pushSupported, setPushSupported] = useState(typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window);
+  const pushSupported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
@@ -1071,6 +1071,8 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : "Could not load workspace settings.");
     } finally { setSettingsLoading(false); }
   }
+
+  useEffect(() => { void refreshBrowserPushStatus(); }, [activeOrganization?.id]);
 
   async function refreshBrowserPushStatus() {
     if (!activeOrganization?.id || !("serviceWorker" in navigator)) { setPushEnabled(false); return; }
