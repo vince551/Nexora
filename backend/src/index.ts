@@ -815,6 +815,12 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
 
 app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can request invoices." });
+  const request = z.object({
+    planId: z.string().trim().min(1).optional(),
+    billingInterval: z.enum(["MONTHLY", "YEARLY"]).optional(),
+  }).safeParse(req.body ?? {});
+  if (!request.success) return res.status(400).json({ success: false, message: "Choose a valid subscription plan and billing interval." });
+
   const [subscription, profile] = await Promise.all([
     prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: true } }),
     prisma.billingProfile.findUnique({ where: { organizationId: req.organizationId! } }),
@@ -822,33 +828,74 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required before an invoice can be issued." });
   if (!profile) return res.status(400).json({ success: false, code: "BILLING_PROFILE_REQUIRED", message: "Save your company billing details before requesting an invoice." });
   if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") return res.status(409).json({ success: false, message: "An invoice cannot be generated for a canceled or expired subscription." });
-  const amount = subscription.billingInterval === "YEARLY" ? subscription.plan.yearlyPrice : subscription.plan.monthlyPrice;
-  if (!amount || Number(amount) <= 0) return res.status(400).json({ success: false, message: "The current plan does not require a paid invoice." });
+
+  const targetPlan = request.data.planId
+    ? await prisma.subscriptionPlan.findFirst({ where: { id: request.data.planId, isActive: true } })
+    : subscription.plan;
+  if (!targetPlan) return res.status(404).json({ success: false, message: "The selected subscription plan is unavailable." });
+  if (targetPlan.sortOrder < subscription.plan.sortOrder) {
+    return res.status(409).json({ success: false, code: "DOWNGRADE_REQUIRES_REVIEW", message: "Plan downgrades require a review by Nexora support so employee capacity and existing features are not interrupted." });
+  }
+
+  const billingInterval = request.data.billingInterval ?? subscription.billingInterval;
+  const amount = billingInterval === "YEARLY" ? targetPlan.yearlyPrice : targetPlan.monthlyPrice;
+  if (billingInterval === "YEARLY" && targetPlan.yearlyPrice === null) {
+    return res.status(400).json({ success: false, message: "Annual billing is not available for this plan. Choose monthly billing." });
+  }
+  if (!amount || Number(amount) <= 0) return res.status(400).json({ success: false, message: "The selected plan does not require a paid invoice." });
+
+  if (!subscription.isGrandfathered && targetPlan.maxEmployees !== null) {
+    const employeeCount = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+    if (employeeCount > targetPlan.maxEmployees) {
+      return res.status(409).json({
+        success: false, code: "PLAN_CAPACITY_TOO_LOW",
+        message: `This workspace has ${employeeCount} employees, which exceeds the selected plan's ${targetPlan.maxEmployees}-employee limit.`,
+      });
+    }
+  }
+
+  const openInvoice = await prisma.invoice.findFirst({
+    where: { organizationId: req.organizationId!, status: "OPEN" },
+    include: { payments: { orderBy: { createdAt: "desc" } } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (openInvoice) {
+    if (openInvoice.planId === targetPlan.id && openInvoice.billingInterval === billingInterval) {
+      return res.json({ success: true, invoice: { ...openInvoice, subtotal: openInvoice.subtotal.toString(), taxAmount: openInvoice.taxAmount.toString(), total: openInvoice.total.toString(), payments: openInvoice.payments.map(payment => ({ ...payment, amount: payment.amount.toString() })) }, existing: true });
+    }
+    return res.status(409).json({ success: false, code: "OPEN_INVOICE_EXISTS", message: "Settle or resolve the existing open invoice before requesting another plan change." });
+  }
+
   const now = new Date();
-  const cycleDays = subscription.billingInterval === "YEARLY" ? 365 : 30;
-  const periodStart = subscription.currentPeriodEnd
-    ? (subscription.currentPeriodEnd > now ? subscription.currentPeriodEnd : now)
-    : subscription.currentPeriodStart;
+  const cycleDays = billingInterval === "YEARLY" ? 365 : 30;
+  const isPlanChange = targetPlan.id !== subscription.planId;
+  const periodStart = isPlanChange
+    ? now
+    : subscription.currentPeriodEnd && subscription.currentPeriodEnd > now
+      ? subscription.currentPeriodEnd
+      : now;
   const periodEnd = new Date(periodStart.getTime() + cycleDays * 24 * 60 * 60 * 1000);
   const existing = await prisma.invoice.findUnique({
     where: { organizationId_periodStart_periodEnd: { organizationId: req.organizationId!, periodStart, periodEnd } },
     include: { payments: true },
   });
-  if (existing) return res.json({ success: true, invoice: { ...existing, subtotal: existing.subtotal.toString(), taxAmount: existing.taxAmount.toString(), total: existing.total.toString() }, existing: true });
+  if (existing) return res.json({ success: true, invoice: { ...existing, subtotal: existing.subtotal.toString(), taxAmount: existing.taxAmount.toString(), total: existing.total.toString(), payments: existing.payments.map(payment => ({ ...payment, amount: payment.amount.toString() })) }, existing: true });
+
   const invoice = await prisma.invoice.create({
     data: {
-      organizationId: req.organizationId!, subscriptionId: subscription.id, planId: subscription.planId, billingInterval: subscription.billingInterval,
+      organizationId: req.organizationId!, subscriptionId: subscription.id, planId: targetPlan.id, billingInterval,
       invoiceNumber: `NX-${now.toISOString().slice(0,10).replace(/-/g,"")}-${randomUUID().slice(0,8).toUpperCase()}`,
-      currency: subscription.plan.currency, subtotal: amount, taxAmount: 0, total: amount,
-      description: `${subscription.plan.name} ${subscription.billingInterval.toLowerCase()} subscription`,
-      lineItems: [{ description: `${subscription.plan.name} plan — ${subscription.billingInterval.toLowerCase()}`, quantity: 1, unitPrice: amount.toString(), total: amount.toString() }],
+      currency: targetPlan.currency, subtotal: amount, taxAmount: 0, total: amount,
+      description: `${targetPlan.name} ${billingInterval.toLowerCase()} subscription${isPlanChange ? " upgrade" : " renewal"}`,
+      lineItems: [{ description: `${targetPlan.name} plan — ${billingInterval.toLowerCase()}`, quantity: 1, unitPrice: amount.toString(), total: amount.toString() }],
       billingSnapshot: { legalName: profile.legalName, billingEmail: profile.billingEmail, billingPhone: profile.billingPhone, address: profile.address, taxPin: profile.taxPin, billingContactName: profile.billingContactName },
       periodStart, periodEnd, issueDate: now, dueDate: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
     },
   });
   await prisma.auditLog.create({ data: {
-    organizationId: req.organizationId!, userId: req.userId!, action: "INVOICE_ISSUED",
-    entityType: "Invoice", entityId: invoice.id, metadata: { invoiceNumber: invoice.invoiceNumber, total: invoice.total.toString(), currency: invoice.currency },
+    organizationId: req.organizationId!, userId: req.userId!, action: isPlanChange ? "PLAN_UPGRADE_INVOICE_ISSUED" : "INVOICE_ISSUED",
+    entityType: "Invoice", entityId: invoice.id,
+    metadata: { invoiceNumber: invoice.invoiceNumber, planCode: targetPlan.code, billingInterval, total: invoice.total.toString(), currency: invoice.currency },
   } });
   return res.status(201).json({ success: true, invoice: { ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString() } });
 }));
