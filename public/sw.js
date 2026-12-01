@@ -1,5 +1,5 @@
-const CACHE_NAME = "nexora-shell-v2";
-const APP_SHELL = ["/", "/favicon.svg?v=2", "/nexora-mark.svg", "/nexora-icon.svg", "/manifest.webmanifest"];
+const CACHE_NAME = "nexora-shell-v3";
+const APP_SHELL = ["/", "/favicon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
   self.skipWaiting();
@@ -30,8 +30,8 @@ self.addEventListener("push", (event) => {
   catch { data = { title: "Nexora update", body: event.data?.text() || "You have a new workspace update." }; }
   event.waitUntil(self.registration.showNotification(data.title || "Nexora Workforce", {
     body: data.body || "You have a new workspace update.",
-    icon: "/nexora-icon.svg",
-    badge: "/nexora-icon.svg",
+    icon: "/favicon.svg",
+    badge: "/favicon.svg",
     tag: data.tag || "nexora-workspace-update",
     data: { url: data.url || "/" },
     renotify: false,
