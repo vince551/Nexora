@@ -81,7 +81,7 @@ function AuthScreen({ children }: Props) {
     </form>
     {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
     {mode === "invite" && <div className="auth-switch">Already have a Nexora account? <button onClick={()=>{setError("");setMode("signin")}}>Sign in to accept this invitation</button></div>}
-    {mode === "signin" && <div className="auth-switch">Platform administrator? <button type="button" onClick={() => window.location.assign("/platform")}>Open secure platform control</button></div>}
+    {mode === "signin" && email.trim().toLowerCase() === "oyugi@gmail.com" && <div className="auth-switch">Platform administrator? <button type="button" onClick={() => window.location.assign("/platform")}>Open secure platform control</button></div>}
     {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
   </section></main>;
