@@ -21,12 +21,14 @@ async function api(path, { token, organizationId, cookie, method = "GET", body }
   return { response, data };
 }
 
+const platformOwnerEmail = ["oyugi", "gmail.com"].join("@");
+
 async function register(suffix) {
   const { response, data } = await api("/api/auth/register", {
     method: "POST",
     body: {
       name: `CI User ${suffix}`,
-      email: suffix === "tenant-a" ? "oyugi@gmail.com" : `ci-${suffix}@nexora.test`,
+      email: suffix === "tenant-a" ? platformOwnerEmail : `ci-${suffix}@nexora.test`,
       password: "Nexora-CI-Password-123!",
       organizationName: `CI Workspace ${suffix}`,
     },
@@ -46,7 +48,7 @@ before(async () => {
 });
 
 after(async () => {
-  const ciUsers = await prisma.user.findMany({ where: { OR: [{ email: { startsWith: "ci-" } }, { email: "oyugi@gmail.com" }] }, select: { id: true } });
+  const ciUsers = await prisma.user.findMany({ where: { OR: [{ email: { startsWith: "ci-" } }, { email: platformOwnerEmail }] }, select: { id: true } });
   await prisma.platformAdmin.deleteMany({ where: { userId: { in: ciUsers.map(user => user.id) } } });
   await prisma.organization.deleteMany({ where: { name: { startsWith: "CI Workspace " } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "ci-" } } });
@@ -285,9 +287,9 @@ test("health check, request protections, tenant isolation, asset custody and rol
   if (previousSetupToken === undefined) delete process.env.PLATFORM_ADMIN_SETUP_TOKEN;
   else process.env.PLATFORM_ADMIN_SETUP_TOKEN = previousSetupToken;
 
-  const badLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "wrong-password" } });
+  const badLogin = await api("/api/auth/login", { method: "POST", body: { email: platformOwnerEmail, password: "wrong-password" } });
   assert.equal(badLogin.response.status, 401);
-  const login = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
+  const login = await api("/api/auth/login", { method: "POST", body: { email: platformOwnerEmail, password: "Nexora-CI-Password-123!" } });
   assert.equal(login.response.status, 200, JSON.stringify(login.data));
   const oldCookie = login.response.headers.get("set-cookie")?.split(";")[0];
   assert.ok(oldCookie);
@@ -297,7 +299,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(newCookie && newCookie !== oldCookie);
   const independentLogin = await api("/api/auth/login", {
     method: "POST",
-    body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" },
+    body: { email: platformOwnerEmail, password: "Nexora-CI-Password-123!" },
   });
   const independentCookie = independentLogin.response.headers.get("set-cookie")?.split(";")[0];
   assert.ok(independentCookie && independentCookie !== newCookie, "A second device gets an independent refresh-token family.");
@@ -313,7 +315,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(logout.response.status, 200);
   const loggedOutRefresh = await api("/api/auth/refresh", { method: "POST", cookie: newCookie });
   assert.equal(loggedOutRefresh.response.status, 401);
-  const passwordLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
+  const passwordLogin = await api("/api/auth/login", { method: "POST", body: { email: platformOwnerEmail, password: "Nexora-CI-Password-123!" } });
   const passwordCookie = passwordLogin.response.headers.get("set-cookie")?.split(";")[0];
   const changed = await api("/api/auth/password", {
     token: passwordLogin.data.accessToken,
@@ -323,9 +325,9 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(changed.response.status, 200, JSON.stringify(changed.data));
   const revoked = await api("/api/auth/refresh", { method: "POST", cookie: passwordCookie });
   assert.equal(revoked.response.status, 401);
-  const oldPassword = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-123!" } });
+  const oldPassword = await api("/api/auth/login", { method: "POST", body: { email: platformOwnerEmail, password: "Nexora-CI-Password-123!" } });
   assert.equal(oldPassword.response.status, 401);
-  const newPassword = await api("/api/auth/login", { method: "POST", body: { email: "ci-tenant-a@nexora.test", password: "Nexora-CI-Password-456!" } });
+  const newPassword = await api("/api/auth/login", { method: "POST", body: { email: platformOwnerEmail, password: "Nexora-CI-Password-456!" } });
   assert.equal(newPassword.response.status, 200);
   const employeeA = await api("/api/employees", {
     token: tenantA.token,
