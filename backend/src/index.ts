@@ -1302,6 +1302,34 @@ const vapidSubject = process.env.VAPID_SUBJECT || "mailto:support@nexora.app";
 const pushConfigured = Boolean(vapidPublicKey && vapidPrivateKey);
 if (pushConfigured) webpush.setVapidDetails(vapidSubject, vapidPublicKey!, vapidPrivateKey!);
 
+type PushEvent = { organizationId: string; userId: string; type: string; title: string; message: string; href?: string | null };
+
+async function sendPushToUser(event: PushEvent): Promise<void> {
+  if (!pushConfigured) return;
+  try {
+    const preferences = await prisma.organization.findUnique({ where: { id: event.organizationId }, select: { inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true } });
+    if (!preferences?.inAppNotifications) return;
+    const enabled =
+      (["LEAVE_REQUEST", "LEAVE_REVIEW"].includes(event.type) && preferences.notifyLeaveUpdates) ||
+      (["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED"].includes(event.type) && preferences.notifyShiftUpdates) ||
+      (event.type === "EMPLOYEE_DOCUMENT" && preferences.notifyDocumentUpdates) ||
+      (["PERFORMANCE_REVIEW", "ONBOARDING_TASK"].includes(event.type) && preferences.notifyPeopleUpdates) ||
+      (event.type === "PAYROLL_STATEMENT" && preferences.notifyPayrollUpdates);
+    if (!enabled) return;
+    const subscriptions = await prisma.pushSubscription.findMany({ where: { organizationId: event.organizationId, userId: event.userId } });
+    const payload = JSON.stringify({ title: event.title, body: event.message, url: "/", tag: "nexora-" + event.type.toLowerCase() });
+    await Promise.all(subscriptions.map(async (subscription) => {
+      try {
+        await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, payload);
+      } catch (error) {
+        const statusCode = typeof error === "object" && error !== null && "statusCode" in error ? Number(error.statusCode) : 0;
+        if (statusCode === 404 || statusCode === 410) await prisma.pushSubscription.deleteMany({ where: { id: subscription.id, organizationId: event.organizationId, userId: event.userId } });
+        else console.error("Workspace push delivery failed:", statusCode || error);
+      }
+    }));
+  } catch (error) { console.error("Could not dispatch workspace push notification:", error); }
+}
+
 app.get("/api/push/public-key", requireAuth, requireOrganization, asyncRoute(async (_req, res) => {
   if (!pushConfigured) return res.status(503).json({ success: false, code: "PUSH_NOT_CONFIGURED", message: "Browser push is not configured yet." });
   return res.json({ success: true, publicKey: vapidPublicKey });
@@ -1609,6 +1637,7 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, requireFe
       });
       return created;
     });
+    if (employee.userId) await sendPushToUser({ organizationId: req.organizationId!, userId: employee.userId, type: "PERFORMANCE_REVIEW", title: "Performance review published", message: "Your performance review for " + review.reviewPeriod + " is available in your Performance workspace.", href: "Performance" });
     return res.status(201).json({ success: true, review });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
@@ -1854,6 +1883,7 @@ app.post("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(a
     if (employee.userId) await tx.notification.create({ data: { organizationId: req.organizationId!, userId: employee.userId, type: "ONBOARDING_TASK", title: "New onboarding task", message: `You have a new onboarding task: ${created.title}.`, href: "Onboarding" } });
     return created;
   });
+  if (employee.userId) await sendPushToUser({ organizationId: req.organizationId!, userId: employee.userId, type: "ONBOARDING_TASK", title: "New onboarding task", message: "You have a new onboarding task: " + task.title + ".", href: "Onboarding" });
   return res.status(201).json({ success: true, task });
 }));
 
@@ -2048,6 +2078,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
     }
     return created;
   });
+  if (employee.userId) await sendPushToUser({ organizationId: req.organizationId!, userId: employee.userId, type: "EMPLOYEE_DOCUMENT", title: "A new document was shared with you", message: "Your HR team added a document: " + document.title + ".", href: "Documents" });
   return res.status(201).json({ success: true, document });
 }));
 
@@ -2313,9 +2344,10 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
       href: "Leave management",
     }));
     if (notificationData.length) await tx.notification.createMany({ data: notificationData });
-    return { kind: "created" as const, request: created };
+    return { kind: "created" as const, request: created, notifications: notificationData };
   });
   if (outcome.kind === "overlap") return res.status(409).json({ success: false, message: "This employee already has a pending or approved request that overlaps those dates." });
+  await Promise.all(outcome.notifications.map((notification) => sendPushToUser(notification)));
   return res.status(201).json({ success: true, request: outcome.request });
 }));
 
@@ -2394,6 +2426,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   });
   if (!outcome) return res.status(409).json({ success: false, message: "This leave request has already been reviewed." });
   if (outcome.kind === "overlap") return res.status(409).json({ success: false, message: "This approval would overlap another approved leave request for the same employee." });
+  if (existing.employee.userId) await sendPushToUser({ organizationId: req.organizationId!, userId: existing.employee.userId, type: "LEAVE_REVIEW", title: parsed.data.status === "APPROVED" ? "Leave request approved" : "Leave request declined", message: "Your leave request was " + parsed.data.status.toLowerCase() + ".", href: "Leave management" });
   return res.json({ success: true, request: outcome.request });
 }));
 
@@ -3191,6 +3224,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
   if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
   if (outcome.kind === "empty") return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
+  await Promise.all(outcome.run.items.flatMap((item) => item.employee.userId ? [sendPushToUser({ organizationId: req.organizationId!, userId: item.employee.userId, type: "PAYROLL_STATEMENT", title: "New payroll statement available", message: "Your approved payroll statement for " + outcome.run.periodStart.toISOString().slice(0, 10) + " to " + outcome.run.periodEnd.toISOString().slice(0, 10) + " is now available.", href: "Overview" })] : []));
   return res.json({ success: true, run: outcome.run });
 }));
 
@@ -3477,12 +3511,11 @@ app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("s
     where: { organizationId: req.organizationId!, role: { in: ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] }, userId: { not: req.userId! } },
     select: { userId: true },
   });
-  if (reviewers.length) await prisma.notification.createMany({ data: reviewers.map(reviewer => ({
-    organizationId: req.organizationId!, userId: reviewer.userId, type: "SHIFT_SWAP_REQUEST",
-    title: "New shift swap request",
-    message: employee.name + " requested a shift swap for " + shift.shiftDate.toISOString().slice(0, 10) + ".",
-    href: "Shifts",
-  })) });
+  if (reviewers.length) {
+    const notificationData = reviewers.map(reviewer => ({ organizationId: req.organizationId!, userId: reviewer.userId, type: "SHIFT_SWAP_REQUEST", title: "New shift swap request", message: employee.name + " requested a shift swap for " + shift.shiftDate.toISOString().slice(0, 10) + ".", href: "Shifts" }));
+    await prisma.notification.createMany({ data: notificationData });
+    await Promise.all(notificationData.map((notification) => sendPushToUser(notification)));
+  }
   return res.status(201).json({ success: true, request });
 }));
 app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
@@ -3511,22 +3544,16 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   const shiftInfo = await prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId! }, select: { shiftDate: true } });
   const shiftDateLabel = shiftInfo?.shiftDate.toISOString().slice(0, 10) ?? "your scheduled shift";
   if (requesterEmployee?.userId) {
-    await prisma.notification.create({ data: {
-      organizationId: req.organizationId!, userId: requesterEmployee.userId, type: "SHIFT_SWAP_REVIEW",
-      title: parsed.data.status === "APPROVED" ? "Shift swap approved" : "Shift swap declined",
-      message: "Your shift swap request for " + shiftDateLabel + " was " + parsed.data.status.toLowerCase() + ".",
-      href: "Overview",
-    } });
+    const notification = { organizationId: req.organizationId!, userId: requesterEmployee.userId, type: "SHIFT_SWAP_REVIEW", title: parsed.data.status === "APPROVED" ? "Shift swap approved" : "Shift swap declined", message: "Your shift swap request for " + shiftDateLabel + " was " + parsed.data.status.toLowerCase() + ".", href: "Overview" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
   }
   if (parsed.data.status === "APPROVED" && parsed.data.targetEmployeeId) {
     const assignedEmployee = await prisma.employee.findFirst({ where: { id: parsed.data.targetEmployeeId, organizationId: req.organizationId! }, select: { userId: true } });
     if (assignedEmployee?.userId) {
-      await prisma.notification.create({ data: {
-        organizationId: req.organizationId!, userId: assignedEmployee.userId, type: "SHIFT_ASSIGNED",
-        title: "A shift has been assigned to you",
-        message: "You have been assigned a shift on " + shiftDateLabel + ". Check your shift schedule for details.",
-        href: "Overview",
-      } });
+      const notification = { organizationId: req.organizationId!, userId: assignedEmployee.userId, type: "SHIFT_ASSIGNED", title: "A shift has been assigned to you", message: "You have been assigned a shift on " + shiftDateLabel + ". Check your shift schedule for details.", href: "Overview" };
+      await prisma.notification.create({ data: notification });
+      await sendPushToUser(notification);
     }
   }
   return res.json({ success: true });
