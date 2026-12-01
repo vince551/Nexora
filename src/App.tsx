@@ -37,6 +37,7 @@ type LeaveBalance = { employee: { id: string; name: string; email: string; jobTi
 type SubscriptionPlan = { id: string; code: string; name: string; description: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown>; sortOrder: number };
 type EntitlementInfo = { plan: { code: string; name: string }; isGrandfathered: boolean; features: Record<string, unknown>; featureAccess: Record<string, boolean> };
 type SubscriptionInfo = { subscription: { id: string; status: string; billingInterval: string; isGrandfathered: boolean; startedAt: string; currentPeriodStart: string; currentPeriodEnd: string | null; trialEndsAt: string | null; canceledAt: string | null; plan: SubscriptionPlan }; usage: { employees: number; employeeLimit: number | null; storageBytes: number; storageLimitBytes: number | null } };
+type PlatformAccess = { isPlatformAdmin: boolean; canBootstrap: boolean; platformAdminSince: string | null };
 type PlatformOrganization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string };
 type PlatformOverview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; subscribers: number }>; recentOrganizations: PlatformOrganization[] };
 const subscriptionFeatureLabels: Record<string, string> = {
@@ -96,6 +97,7 @@ export default function App() {
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
   const [active, setActive] = useState("Overview");
+  const [, setPlatformAccess] = useState<PlatformAccess | null>(null);
   const [platformOverview, setPlatformOverview] = useState<PlatformOverview | null>(null);
   const [platformOrganizations, setPlatformOrganizations] = useState<PlatformOrganization[]>([]);
   const [platformLoading, setPlatformLoading] = useState(false);
