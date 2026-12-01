@@ -1661,7 +1661,7 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, requireFe
 }));
 
 
-app.get("/api/assets", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/assets", requireAuth, requireOrganization, requireFeature("assets"), asyncRoute(async (req, res) => {
   if (![ "OWNER", "ADMIN", "HR_MANAGER", "MANAGER" ].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "You do not have permission to view company assets." });
   }
@@ -1673,7 +1673,7 @@ app.get("/api/assets", requireAuth, requireOrganization, asyncRoute(async (req, 
   return res.json({ success: true, assets });
 }));
 
-app.post("/api/assets", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/assets", requireAuth, requireOrganization, requireFeature("assets"), asyncRoute(async (req, res) => {
   if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can register assets." });
   const parsed = assetCreateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the asset details and try again." });
@@ -1692,7 +1692,7 @@ app.post("/api/assets", requireAuth, requireOrganization, asyncRoute(async (req,
   }
 }));
 
-app.patch("/api/assets/:assetId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/assets/:assetId", requireAuth, requireOrganization, requireFeature("assets"), asyncRoute(async (req, res) => {
   if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can update assets." });
   const parsed = assetUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the asset update." });
@@ -1721,7 +1721,7 @@ app.patch("/api/assets/:assetId", requireAuth, requireOrganization, asyncRoute(a
   }
 }));
 
-app.post("/api/assets/:assetId/assign", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/assets/:assetId/assign", requireAuth, requireOrganization, requireFeature("assets"), asyncRoute(async (req, res) => {
   if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can assign company assets." });
   const parsed = assetAssignSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose an employee and check the assignment details." });
@@ -1743,7 +1743,7 @@ app.post("/api/assets/:assetId/assign", requireAuth, requireOrganization, asyncR
   return res.status(201).json({ success: true, assignment: result });
 }));
 
-app.post("/api/assets/:assetId/return", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/assets/:assetId/return", requireAuth, requireOrganization, requireFeature("assets"), asyncRoute(async (req, res) => {
   if (!canManageEmployeeDocuments(req.role)) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can record asset returns." });
   const parsed = assetReturnSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the return condition." });
@@ -1770,7 +1770,7 @@ app.post("/api/assets/:assetId/return", requireAuth, requireOrganization, asyncR
   return res.json({ success: true, assignment: returned });
 }));
 
-app.get("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/offboarding-cases", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "Only HR and managers can view offboarding cases." });
   }
@@ -1782,7 +1782,7 @@ app.get("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(a
   return res.json({ success: true, cases });
 }));
 
-app.post("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/offboarding-cases", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "Only HR, administrators and owners can start offboarding." });
   }
@@ -1808,7 +1808,7 @@ app.post("/api/offboarding-cases", requireAuth, requireOrganization, asyncRoute(
   }
 }));
 
-app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR can update offboarding cases." });
   const parsed = offboardingCaseUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the offboarding update." });
@@ -1837,7 +1837,7 @@ app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, as
   return res.json({ success: true, offboardingCase: outcome.record });
 }));
 
-app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
   const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid task status." });
@@ -1862,7 +1862,7 @@ app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, as
   return res.json({ success: true, task: outcome.item });
 }));
 
-app.get("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/onboarding-tasks", requireAuth, requireOrganization, requireFeature("onboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "You do not have permission to view onboarding tasks." });
   }
@@ -1874,7 +1874,7 @@ app.get("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(as
   return res.json({ success: true, tasks });
 }));
 
-app.post("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/onboarding-tasks", requireAuth, requireOrganization, requireFeature("onboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "Only HR and managers can assign onboarding tasks." });
   }
@@ -1900,7 +1900,7 @@ app.post("/api/onboarding-tasks", requireAuth, requireOrganization, asyncRoute(a
   return res.status(201).json({ success: true, task });
 }));
 
-app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, requireFeature("onboarding"), asyncRoute(async (req, res) => {
   const parsed = onboardingTaskUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the onboarding task update." });
   const isEmployee = req.role === "EMPLOYEE";
@@ -1929,7 +1929,7 @@ app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, asy
   return res.json({ success: true, task: updated });
 }));
 
-app.delete("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.delete("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, requireFeature("onboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "Only HR and managers can remove onboarding tasks." });
   }
@@ -2005,7 +2005,7 @@ app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, re
   return res.json({ success: true, goal });
 }));
 
-app.get("/api/documents", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/documents", requireAuth, requireOrganization, requireFeature("documents"), asyncRoute(async (req, res) => {
   if (req.role !== "EMPLOYEE" && !canManageEmployeeDocuments(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to access employee documents." });
   }
@@ -2024,7 +2024,7 @@ app.get("/api/documents", requireAuth, requireOrganization, asyncRoute(async (re
   return res.json({ success: true, documents });
 }));
 
-app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimiter, asyncRoute(async (req, res) => {
+app.post("/api/documents", requireAuth, requireOrganization, requireFeature("documents"), documentUploadLimiter, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only HR, administrators and owners can upload employee documents." });
   }
@@ -2095,7 +2095,7 @@ app.post("/api/documents", requireAuth, requireOrganization, documentUploadLimit
   return res.status(201).json({ success: true, document });
 }));
 
-app.patch("/api/documents/:documentId/expiry", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.patch("/api/documents/:documentId/expiry", requireAuth, requireOrganization, requireFeature("documents"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only HR, administrators and owners can update document expiry dates." });
   }
@@ -2126,7 +2126,7 @@ app.patch("/api/documents/:documentId/expiry", requireAuth, requireOrganization,
   return res.json({ success: true, document: updated });
 }));
 
-app.get("/api/documents/:documentId/download", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/documents/:documentId/download", requireAuth, requireOrganization, requireFeature("documents"), asyncRoute(async (req, res) => {
   if (req.role !== "EMPLOYEE" && !canManageEmployeeDocuments(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to access employee documents." });
   }
@@ -2149,7 +2149,7 @@ app.get("/api/documents/:documentId/download", requireAuth, requireOrganization,
   });
 }));
 
-app.delete("/api/documents/:documentId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.delete("/api/documents/:documentId", requireAuth, requireOrganization, requireFeature("documents"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only HR, administrators and owners can delete employee documents." });
   }
@@ -3657,7 +3657,7 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
 }));
 
 
-app.get("/api/audit-logs", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/audit-logs", requireAuth, requireOrganization, requireFeature("auditLogs"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view workspace audit logs." });
   }
