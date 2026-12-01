@@ -423,6 +423,49 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "An existing account joins another company only after accepting that company's invitation.",
   );
 
+  const portalDate = new Date().toISOString().slice(0, 10);
+  for (const [organizationId, label] of [[tenantA.organizationId, "Company A"], [tenantB.organizationId, "Company B"]]) {
+    const checkIn = await api("/api/attendance/check-in", {
+      token: acceptedInvitation.data.accessToken,
+      organizationId,
+      method: "POST",
+      body: { note: `Portal isolation check-in for ${label}` },
+    });
+    assert.equal(checkIn.response.status, 201, JSON.stringify(checkIn.data));
+  }
+  const attendanceA = await api(`/api/my-attendance-history?from=${portalDate}&to=${portalDate}`, {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId,
+  });
+  const attendanceB = await api(`/api/my-attendance-history?from=${portalDate}&to=${portalDate}`, {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantB.organizationId,
+  });
+  assert.equal(attendanceA.response.status, 200, JSON.stringify(attendanceA.data));
+  assert.equal(attendanceB.response.status, 200, JSON.stringify(attendanceB.data));
+  assert.equal(attendanceA.data.records.length, 1, "Company A portal shows only its own attendance record.");
+  assert.equal(attendanceB.data.records.length, 1, "Company B portal shows only its own attendance record.");
+  assert.notEqual(attendanceA.data.employee.id, attendanceB.data.employee.id,
+    "The same login resolves to a distinct employee record in each company.");
+
+  const samplePdf = Buffer.from("%PDF-1.4\\nNexora employee portal isolation test\\n%%EOF").toString("base64");
+  const documentA = await api("/api/documents", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: employeeA.data.employee.id, title: "Company A private document", category: "CONTRACT", fileName: "company-a.pdf", mimeType: "application/pdf", fileBase64: samplePdf },
+  });
+  const documentB = await api("/api/documents", {
+    token: tenantB.token, organizationId: tenantB.organizationId, method: "POST",
+    body: { employeeId: sharedAccountEmployee.data.employee.id, title: "Company B private document", category: "CONTRACT", fileName: "company-b.pdf", mimeType: "application/pdf", fileBase64: samplePdf },
+  });
+  assert.equal(documentA.response.status, 201, JSON.stringify(documentA.data));
+  assert.equal(documentB.response.status, 201, JSON.stringify(documentB.data));
+  const employeeDocumentsA = await api("/api/documents", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  const employeeDocumentsB = await api("/api/documents", { token: acceptedInvitation.data.accessToken, organizationId: tenantB.organizationId });
+  assert.equal(employeeDocumentsA.response.status, 200, JSON.stringify(employeeDocumentsA.data));
+  assert.equal(employeeDocumentsB.response.status, 200, JSON.stringify(employeeDocumentsB.data));
+  assert.deepEqual(employeeDocumentsA.data.documents.map(document => document.id), [documentA.data.document.id],
+    "Company A portal must not list Company B documents.");
+  assert.deepEqual(employeeDocumentsB.data.documents.map(document => document.id), [documentB.data.document.id],
+    "Company B portal must not list Company A documents.");
+
   const replayedInvitation = await api("/api/auth/accept-invitation", {
     method: "POST",
     body: { token: invitationToken, name: "Replay Attempt", password: "Nexora-Employee-Password-123!" },
