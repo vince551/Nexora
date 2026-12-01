@@ -52,21 +52,8 @@ const subscriptionFeatureLabels: Record<string, string> = {
   recruitment: "Recruitment",
   shiftScheduling: "Shift scheduling",
   timesheets: "Timesheets",
-  benefits: "Benefits management",
-  salaryAdvances: "Salary advances",
-  training: "Staff training",
-  engagement: "Employee engagement",
-  workflowBuilder: "Workflow automation",
-  aiAssistant: "AI assistant",
-  advancedAnalytics: "Advanced analytics",
-  scheduledReports: "Scheduled reports",
   assets: "Asset management",
   auditLogs: "Audit trail",
-  apiAccess: "API access",
-  integrations: "Integrations",
-  webhooks: "Webhooks",
-  mfa: "Multi-factor authentication",
-  dataExports: "Data exports",
 };
 function includedPlanFeatures(features: Record<string, unknown>) {
   return Object.entries(features)
