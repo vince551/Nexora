@@ -1965,9 +1965,9 @@ export default function App() {
       <nav aria-label="Workspace navigation">{navigation.filter(({name}) => {
         if (activeOrganization?.role === "EMPLOYEE") return name === "Overview";
         const access = entitlementInfo?.featureAccess;
-        if (name === "Documents" && (!canManageAccounts || access?.documents === false)) return false;
-        if (name === "Payroll" && (!canManageAccounts || access?.payroll === false)) return false;
-        if (name === "Audit log" && (!canManageAccounts || access?.auditLogs === false)) return false;
+        if (name === "Documents" && (!canManageAccounts || access?.documents !== true)) return false;
+        if (name === "Payroll" && (!canManageAccounts || access?.payroll !== true)) return false;
+        if (name === "Audit log" && (!canManageAccounts || access?.auditLogs !== true)) return false;
         if (name === "Subscription" && !["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) return false;
         const featureBySection: Record<string, string> = {
           "Performance": "performance", "Recruitment": "recruitment",
@@ -1975,7 +1975,7 @@ export default function App() {
           "Offboarding": "offboarding", "Assets": "assets",
         };
         const feature = featureBySection[name];
-        return !feature || access?.[feature] !== false;
+        return !feature || access?.[feature] === true;
       }).map(({name,icon:Icon})=><button type="button" key={name} className={`nav-item ${active===name?"active":""}`} aria-current={active===name?"page":undefined} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       {(platformAccess?.isPlatformAdmin || platformAccess?.canBootstrap) && <><p className="nav-caption preferences">PLATFORM</p>{platformAccess.isPlatformAdmin?<button type="button" className={`nav-item ${active==="Super Admin"?"active":""}`} aria-current={active==="Super Admin"?"page":undefined} onClick={()=>{window.location.assign("/platform");setMobileMenu(false)}}><ShieldCheck size={18}/><span>Super Admin Console</span></button>:<button type="button" className={`nav-item ${active==="Platform setup"?"active":""}`} aria-current={active==="Platform setup"?"page":undefined} onClick={()=>{setActive("Platform setup");setMobileMenu(false)}}><ShieldCheck size={18}/><span>Platform setup</span></button>}</>}
        <p className="nav-caption preferences">PREFERENCES</p>
@@ -1989,7 +1989,7 @@ export default function App() {
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> {active==="Super Admin"?"NEXORA PLATFORM CONTROL":active==="Platform setup"?"SECURE PLATFORM INITIALIZATION":"YOUR PEOPLE, AT A GLANCE"}</div><h1>{active==="Overview"?`Good morning, ${user?.name?.split(" ")[0] ?? "there"}`:active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons">{active!=="Super Admin"&&active!=="Platform setup"&&<button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>}{active!=="Super Admin"&&active!=="Platform setup"&&canManageAccounts&&<button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
-        {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && activeOrganization.id && (entitlementInfo?.featureAccess.employeeSelfService !== false ? <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} user={user} updateProfile={updateProfile} /> : <section className="panel simple-panel"><h2>Employee self-service is not included</h2><p>Your employer's {entitlementInfo?.plan.name ?? "current"} plan does not include the employee self-service portal. Please contact your workspace administrator about upgrading.</p></section>)}
+        {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && activeOrganization.id && (entitlementInfo?.featureAccess.employeeSelfService === true ? <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} user={user} updateProfile={updateProfile} /> : <section className="panel simple-panel"><h2>{entitlementInfo ? "Employee self-service is not included" : "Workspace access could not be verified"}</h2><p>{entitlementInfo ? `Your employer's ${entitlementInfo.plan.name} plan does not include the employee self-service portal. Please contact your workspace administrator about upgrading.` : "Nexora could not verify your workspace plan. Refresh the page or contact your workspace administrator."}</p></section>)}
         {active === "Overview" && activeOrganization?.role !== "EMPLOYEE" && <><section className="metrics">
           <article className="metric"><div className="metric-top">Total employees<span className="metric-icon purple"><Users size={18}/></span></div><div className="metric-value">{customPeople.length}</div><p>Across all departments</p></article>
           <article className="metric"><div className="metric-top">Attendance<span className="metric-icon green"><Activity size={18}/></span></div><div className="metric-value">{attendanceRecords.filter(record=>record.checkInAt).length}</div><p>Employees checked in today</p></article>
