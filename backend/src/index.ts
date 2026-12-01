@@ -2869,6 +2869,119 @@ app.post("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("
   }
 }));
 
+app.post("/api/payroll-runs/:runId/generate-from-compensation", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to generate payroll." });
+  }
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "PayrollRun"
+      WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
+      FOR UPDATE
+    `;
+    if (!locked.length) return { kind: "run_missing" as const };
+
+    const run = await tx.payrollRun.findUnique({
+      where: { id: req.params.runId },
+      select: { id: true, organizationId: true, periodStart: true, periodEnd: true, currency: true, status: true },
+    });
+    if (!run || run.organizationId !== req.organizationId) return { kind: "run_missing" as const };
+    if (run.status !== "DRAFT") return { kind: "run_locked" as const };
+
+    const start = new Date(Date.UTC(run.periodStart.getUTCFullYear(), run.periodStart.getUTCMonth(), run.periodStart.getUTCDate()));
+    const end = new Date(Date.UTC(run.periodEnd.getUTCFullYear(), run.periodEnd.getUTCMonth(), run.periodEnd.getUTCDate()));
+    const calendarStart = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+    const calendarEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+    if (start.getTime() !== calendarStart.getTime() || end.getTime() !== calendarEnd.getTime()) {
+      return { kind: "full_month_required" as const };
+    }
+
+    const records = await tx.compensation.findMany({
+      where: {
+        organizationId: req.organizationId!,
+        effectiveFrom: { lte: end },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: start } }],
+        employee: { organizationId: req.organizationId!, status: "ACTIVE" },
+      },
+      include: { employee: { select: { id: true, name: true, status: true } } },
+      orderBy: [{ effectiveFrom: "desc" }, { createdAt: "desc" }],
+    });
+
+    const latestByEmployee = new Map<string, typeof records[number]>();
+    for (const record of records) {
+      if (!latestByEmployee.has(record.employeeId)) latestByEmployee.set(record.employeeId, record);
+    }
+
+    let generated = 0;
+    let skippedExisting = 0;
+    let skippedFrequency = 0;
+    let skippedCurrency = 0;
+    let skippedNoCompensation = 0;
+    const candidates = await tx.employee.findMany({
+      where: { organizationId: req.organizationId!, status: "ACTIVE" },
+      select: { id: true },
+    });
+
+    for (const employee of candidates) {
+      const existing = await tx.payrollItem.findUnique({
+        where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: employee.id } },
+        select: { id: true },
+      });
+      if (existing) {
+        skippedExisting++;
+        continue;
+      }
+      const compensation = latestByEmployee.get(employee.id);
+      if (!compensation) {
+        skippedNoCompensation++;
+        continue;
+      }
+      if (compensation.frequency !== "MONTHLY") {
+        skippedFrequency++;
+        continue;
+      }
+      if (compensation.currency !== run.currency) {
+        skippedCurrency++;
+        continue;
+      }
+
+      const grossPay = Number(compensation.amount);
+      const netPay = Math.round(grossPay * 100) / 100;
+      await tx.payrollItem.create({
+        data: {
+          payrollRunId: run.id,
+          employeeId: employee.id,
+          grossPay,
+          deductions: 0,
+          netPay,
+          notes: `Generated from monthly compensation record ${compensation.id}. No statutory deductions have been calculated.`,
+        },
+      });
+      generated++;
+    }
+
+    await tx.auditLog.create({
+      data: {
+        organizationId: req.organizationId!,
+        userId: req.userId!,
+        action: "PAYROLL_ITEMS_GENERATED_FROM_COMPENSATION",
+        entityType: "PayrollRun",
+        entityId: run.id,
+        metadata: { generated, skippedExisting, skippedFrequency, skippedCurrency, skippedNoCompensation, currency: run.currency },
+      },
+    });
+    return { kind: "generated" as const, generated, skippedExisting, skippedFrequency, skippedCurrency, skippedNoCompensation };
+  });
+
+  if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "Approved payroll runs are locked." });
+  if (outcome.kind === "full_month_required") {
+    return res.status(400).json({ success: false, message: "Automatic generation currently supports complete calendar months only. Use manual entries for partial periods." });
+  }
+  return res.json({ success: true, message: `${outcome.generated} payroll item(s) generated from monthly compensation.`, ...outcome });
+}));
+
 app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to edit payroll items." });
