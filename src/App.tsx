@@ -949,13 +949,34 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!activeOrganization?.id) { setEntitlementInfo(null); return; }
+    setEntitlementInfo(null);
+    if (!activeOrganization?.id) return;
     let cancelled = false;
     apiRequest<EntitlementInfo>("/api/entitlements", {}, activeOrganization.id)
       .then(result => { if (!cancelled) setEntitlementInfo(result); })
       .catch(() => { if (!cancelled) setEntitlementInfo(null); });
     return () => { cancelled = true; };
   }, [activeOrganization?.id]);
+
+  useEffect(() => {
+    if (!entitlementInfo) return;
+    const sectionFeatures: Record<string, string> = {
+      "Recruitment": "recruitment",
+      "Shifts & Timesheets": "shiftScheduling",
+      "Documents": "documents",
+      "Onboarding": "onboarding",
+      "Offboarding": "offboarding",
+      "Assets": "assets",
+      "Performance": "performance",
+      "Audit log": "auditLogs",
+      "Payroll": "payroll",
+    };
+    const feature = sectionFeatures[active];
+    if (feature && entitlementInfo.featureAccess[feature] === false) {
+      setActive("Overview");
+      setNotice(`The ${feature.replace(/([A-Z])/g, " $1").toLowerCase()} module is not included in the ${entitlementInfo.plan.name} plan. Ask your workspace administrator about upgrading.`);
+    }
+  }, [entitlementInfo, active]);
 
   useEffect(() => {
     if (!activeOrganization?.id) return;
@@ -1916,7 +1937,21 @@ export default function App() {
       <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src={nexoraIcon} alt="" width="29" height="29" style={{ objectFit: "contain" }} /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
       <div className="workspace-switcher"><button type="button" className="workspace" onClick={() => {setWorkspaceMenuOpen(open => !open);setNotificationOpen(false)}} aria-expanded={workspaceMenuOpen}><span className="workspace-icon">{activeOrganization?.logoData?<img src={activeOrganization.logoData} alt=""/>:<Building2 size={17}/>}</span><span><strong>{activeOrganization?.name ?? "Workspace"}</strong><small>{organizations.length} workspace{organizations.length===1?"":"s"} · {activeOrganization?.role?.replace("_"," ") ?? "Select"}</small></span><ChevronDown size={15}/></button>{workspaceMenuOpen && <div className="workspace-menu"><div className="workspace-menu-title">Switch workspace</div>{organizations.map(org => <button type="button" key={org.id} className={activeOrganization?.id === org.id ? "selected" : ""} onClick={() => { selectOrganization(org.id); setActive("Overview"); setWorkspaceMenuOpen(false); setMobileMenu(false); }}><strong>{org.name}</strong><small>{org.role.replace("_", " ")}</small></button>)}{activeOrganization?.role !== "EMPLOYEE" && <div className="workspace-create"><label htmlFor="new-workspace-name">Create a workspace</label><input id="new-workspace-name" value={newWorkspaceName} onChange={event=>setNewWorkspaceName(event.target.value)} placeholder="Company or organization name" maxLength={120}/><button type="button" disabled={workspaceCreating||newWorkspaceName.trim().length<2} onClick={async()=>{setWorkspaceCreating(true);try{await createOrganization(newWorkspaceName.trim());setNewWorkspaceName("");setWorkspaceMenuOpen(false);setMobileMenu(false);setActive("Overview");setNotice("Your new workspace is ready.");}catch(error){setNotice(error instanceof Error?error.message:"Could not create workspace.");}finally{setWorkspaceCreating(false)}}}>{workspaceCreating?"Creating…":"＋ Create workspace"}</button></div>}{["OWNER","ADMIN"].includes(activeOrganization?.role ?? "")&&<button type="button" className="workspace-settings-link" onClick={()=>{setActive("Settings");setSettingsTab("general");setWorkspaceMenuOpen(false);setMobileMenu(false)}}><Settings2 size={15}/> Workspace settings <ArrowUpRight size={14}/></button>}</div>}</div>
       <p className="nav-caption">WORKSPACE</p>
-      <nav aria-label="Workspace navigation">{navigation.filter(({name}) => (activeOrganization?.role === "EMPLOYEE" ? name === "Overview" : (name !== "Documents" || canManageAccounts) && (name !== "Payroll" || canManageAccounts) && (name !== "Audit log" || canManageAccounts) && (name !== "Subscription" || ["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) && (name !== "Performance" || entitlementInfo?.featureAccess.performance !== false) && (name !== "Recruitment" || entitlementInfo?.featureAccess.recruitment !== false) && (name !== "Shifts & Timesheets" || entitlementInfo?.featureAccess.shiftScheduling !== false))).map(({name,icon:Icon})=><button type="button" key={name} className={`nav-item ${active===name?"active":""}`} aria-current={active===name?"page":undefined} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
+      <nav aria-label="Workspace navigation">{navigation.filter(({name}) => {
+        if (activeOrganization?.role === "EMPLOYEE") return name === "Overview";
+        const access = entitlementInfo?.featureAccess;
+        if (name === "Documents" && (!canManageAccounts || access?.documents === false)) return false;
+        if (name === "Payroll" && (!canManageAccounts || access?.payroll === false)) return false;
+        if (name === "Audit log" && (!canManageAccounts || access?.auditLogs === false)) return false;
+        if (name === "Subscription" && !["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) return false;
+        const featureBySection: Record<string, string> = {
+          "Performance": "performance", "Recruitment": "recruitment",
+          "Shifts & Timesheets": "shiftScheduling", "Onboarding": "onboarding",
+          "Offboarding": "offboarding", "Assets": "assets",
+        };
+        const feature = featureBySection[name];
+        return !feature || access?.[feature] !== false;
+      }).map(({name,icon:Icon})=><button type="button" key={name} className={`nav-item ${active===name?"active":""}`} aria-current={active===name?"page":undefined} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
       {(platformAccess?.isPlatformAdmin || platformAccess?.canBootstrap) && <><p className="nav-caption preferences">PLATFORM</p>{platformAccess.isPlatformAdmin?<button type="button" className={`nav-item ${active==="Super Admin"?"active":""}`} aria-current={active==="Super Admin"?"page":undefined} onClick={()=>{window.location.assign("/platform");setMobileMenu(false)}}><ShieldCheck size={18}/><span>Super Admin Console</span></button>:<button type="button" className={`nav-item ${active==="Platform setup"?"active":""}`} aria-current={active==="Platform setup"?"page":undefined} onClick={()=>{setActive("Platform setup");setMobileMenu(false)}}><ShieldCheck size={18}/><span>Platform setup</span></button>}</>}
        <p className="nav-caption preferences">PREFERENCES</p>
       {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button type="button" className={`nav-item ${active==="Settings"?"active":""}`} aria-current={active==="Settings"?"page":undefined} onClick={()=>{setActive("Settings");setMobileMenu(false)}}><Settings2 size={18}/><span>Settings</span></button>}
@@ -1929,7 +1964,7 @@ export default function App() {
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> {active==="Super Admin"?"NEXORA PLATFORM CONTROL":active==="Platform setup"?"SECURE PLATFORM INITIALIZATION":"YOUR PEOPLE, AT A GLANCE"}</div><h1>{active==="Overview"?`Good morning, ${user?.name?.split(" ")[0] ?? "there"}`:active}<span className="wave">✳</span></h1><p>{pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons">{active!=="Super Admin"&&active!=="Platform setup"&&<button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>}{active!=="Super Admin"&&active!=="Platform setup"&&canManageAccounts&&<button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
-        {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && activeOrganization.id && <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} user={user} updateProfile={updateProfile} />}
+        {active === "Overview" && activeOrganization?.role === "EMPLOYEE" && activeOrganization.id && (entitlementInfo?.featureAccess.employeeSelfService !== false ? <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} user={user} updateProfile={updateProfile} /> : <section className="panel simple-panel"><h2>Employee self-service is not included</h2><p>Your employer's {entitlementInfo?.plan.name ?? "current"} plan does not include the employee self-service portal. Please contact your workspace administrator about upgrading.</p></section>)}
         {active === "Overview" && activeOrganization?.role !== "EMPLOYEE" && <><section className="metrics">
           <article className="metric"><div className="metric-top">Total employees<span className="metric-icon purple"><Users size={18}/></span></div><div className="metric-value">{customPeople.length}</div><p>Across all departments</p></article>
           <article className="metric"><div className="metric-top">Attendance<span className="metric-icon green"><Activity size={18}/></span></div><div className="metric-value">{attendanceRecords.filter(record=>record.checkInAt).length}</div><p>Employees checked in today</p></article>
