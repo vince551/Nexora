@@ -26,7 +26,7 @@ async function register(suffix) {
     method: "POST",
     body: {
       name: `CI User ${suffix}`,
-      email: `ci-${suffix}@nexora.test`,
+      email: suffix === "tenant-a" ? "oyugi@gmail.com" : `ci-${suffix}@nexora.test`,
       password: "Nexora-CI-Password-123!",
       organizationName: `CI Workspace ${suffix}`,
     },
@@ -46,7 +46,7 @@ before(async () => {
 });
 
 after(async () => {
-  const ciUsers = await prisma.user.findMany({ where: { email: { startsWith: "ci-" } }, select: { id: true } });
+  const ciUsers = await prisma.user.findMany({ where: { OR: [{ email: { startsWith: "ci-" } }, { email: "oyugi@gmail.com" }] }, select: { id: true } });
   await prisma.platformAdmin.deleteMany({ where: { userId: { in: ciUsers.map(user => user.id) } } });
   await prisma.organization.deleteMany({ where: { name: { startsWith: "CI Workspace " } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "ci-" } } });
@@ -281,7 +281,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const secondBootstrap = await api("/api/platform/bootstrap", {
     token: tenantB.token, method: "POST", body: { setupToken: process.env.PLATFORM_ADMIN_SETUP_TOKEN },
   });
-  assert.equal(secondBootstrap.response.status, 409, "Platform bootstrap must be one-time only.");
+  assert.equal(secondBootstrap.response.status, 403, "Only the designated platform owner can bootstrap platform access.");
   if (previousSetupToken === undefined) delete process.env.PLATFORM_ADMIN_SETUP_TOKEN;
   else process.env.PLATFORM_ADMIN_SETUP_TOKEN = previousSetupToken;
 
