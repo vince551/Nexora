@@ -130,7 +130,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantASubscription.response.status, 200, JSON.stringify(tenantASubscription.data));
   assert.equal(tenantASubscription.data.subscription.plan.code, "free");
   assert.equal(tenantASubscription.data.subscription.isGrandfathered, false);
-  assert.equal(tenantASubscription.data.usage.employeeLimit, 5);
+  assert.equal(tenantASubscription.data.usage.employeeLimit, 10);
   assert.equal(tenantASubscription.data.usage.employees, 0);
 
   const freePerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
@@ -139,12 +139,16 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(freePerformance.data.feature, "performance");
 
   const freePayroll = await api("/api/payroll-runs", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(freePayroll.response.status, 200, "The Free plan includes basic manual payroll.");
+  assert.equal(freePayroll.response.status, 403, "Payroll is a paid-plan feature.");
+  assert.equal(freePayroll.data.code, "FEATURE_NOT_AVAILABLE");
 
   const freeEntitlements = await api("/api/entitlements", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeEntitlements.response.status, 200);
   assert.equal(freeEntitlements.data.featureAccess.performance, false);
-  assert.equal(freeEntitlements.data.featureAccess.payroll, true);
+  assert.equal(freeEntitlements.data.featureAccess.payroll, false);
+  assert.equal(freeEntitlements.data.featureAccess.documents, true);
+  assert.equal(freeEntitlements.data.featureAccess.employeeSelfService, false);
+  assert.equal(freeEntitlements.data.featureAccess.assets, false);
 
   const starterPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" } });
   assert.ok(starterPlan);
