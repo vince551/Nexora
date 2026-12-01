@@ -392,6 +392,12 @@ const workspaceSettingsSchema = z.object({
   currency: z.string().trim().regex(/^[A-Z]{3}$/, "Use a three-letter currency code."),
   emailNotifications: z.boolean(),
   weeklySummary: z.boolean(),
+  inAppNotifications: z.boolean(),
+  notifyLeaveUpdates: z.boolean(),
+  notifyShiftUpdates: z.boolean(),
+  notifyDocumentUpdates: z.boolean(),
+  notifyPeopleUpdates: z.boolean(),
+  notifyPayrollUpdates: z.boolean(),
 });
 const leaveReviewSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED"]),
@@ -1172,13 +1178,23 @@ app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async 
 }));
 
 app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const preferences = await prisma.organization.findUnique({
+    where: { id: req.organizationId! },
+    select: { inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true },
+  });
+  if (!preferences?.inAppNotifications) return res.json({ success: true, notifications: [], unreadCount: 0 });
+  const enabledTypes = [
+    ...(preferences.notifyLeaveUpdates ? ["LEAVE_REQUEST", "LEAVE_REVIEW"] : []),
+    ...(preferences.notifyShiftUpdates ? ["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED"] : []),
+    ...(preferences.notifyDocumentUpdates ? ["EMPLOYEE_DOCUMENT"] : []),
+    ...(preferences.notifyPeopleUpdates ? ["PERFORMANCE_REVIEW", "ONBOARDING_TASK"] : []),
+    ...(preferences.notifyPayrollUpdates ? ["PAYROLL_STATEMENT"] : []),
+  ];
+  if (!enabledTypes.length) return res.json({ success: true, notifications: [], unreadCount: 0 });
+  const where = { organizationId: req.organizationId!, userId: req.userId!, type: { in: enabledTypes } };
   const [notifications, unreadCount] = await Promise.all([
-    prisma.notification.findMany({
-      where: { organizationId: req.organizationId!, userId: req.userId! },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-    }),
-    prisma.notification.count({ where: { organizationId: req.organizationId!, userId: req.userId!, readAt: null } }),
+    prisma.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: 30 }),
+    prisma.notification.count({ where: { ...where, readAt: null } }),
   ]);
   return res.json({ success: true, notifications, unreadCount });
 }));
@@ -1247,7 +1263,7 @@ app.get("/api/settings", requireAuth, requireOrganization, asyncRoute(async (req
   }
   const organization = await prisma.organization.findUnique({
     where: { id: req.organizationId! },
-    select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true, logoData: true },
+    select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true, inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true, logoData: true },
   });
   if (!organization) return res.status(404).json({ success: false, message: "Workspace not found." });
   return res.json({ success: true, settings: organization });
@@ -1265,7 +1281,7 @@ app.patch("/api/settings", requireAuth, requireOrganization, asyncRoute(async (r
     const organization = await tx.organization.update({
       where: { id: req.organizationId! },
       data: { ...parsed.data, currency: parsed.data.currency.toUpperCase() },
-      select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true },
+      select: { id: true, name: true, timezone: true, currency: true, emailNotifications: true, weeklySummary: true, inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "WORKSPACE_SETTINGS_UPDATED", entityType: "Organization", entityId: organization.id, metadata: { timezone: organization.timezone, currency: organization.currency } } });
     return organization;
