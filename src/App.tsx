@@ -40,6 +40,41 @@ type SubscriptionInfo = { subscription: { id: string; status: string; billingInt
 type PlatformAccess = { isPlatformAdmin: boolean; canBootstrap: boolean; platformAdminSince: string | null };
 type PlatformOrganization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string };
 type PlatformOverview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; subscribers: number }>; recentOrganizations: PlatformOrganization[] };
+const subscriptionFeatureLabels: Record<string, string> = {
+  employeeSelfService: "Employee self-service",
+  advancedAttendance: "Advanced attendance",
+  payroll: "Payroll tools",
+  payslips: "Digital payslips",
+  performance: "Performance management",
+  documents: "Employee documents",
+  onboarding: "Onboarding",
+  offboarding: "Offboarding",
+  recruitment: "Recruitment",
+  shiftScheduling: "Shift scheduling",
+  timesheets: "Timesheets",
+  benefits: "Benefits management",
+  salaryAdvances: "Salary advances",
+  training: "Staff training",
+  engagement: "Employee engagement",
+  workflowBuilder: "Workflow automation",
+  aiAssistant: "AI assistant",
+  advancedAnalytics: "Advanced analytics",
+  scheduledReports: "Scheduled reports",
+  assets: "Asset management",
+  auditLogs: "Audit trail",
+  apiAccess: "API access",
+  integrations: "Integrations",
+  webhooks: "Webhooks",
+  mfa: "Multi-factor authentication",
+  dataExports: "Data exports",
+};
+function includedPlanFeatures(features: Record<string, unknown>) {
+  return Object.entries(features)
+    .filter(([key, value]) => Boolean(subscriptionFeatureLabels[key]) && (value === true || (typeof value === "string" && value !== "none" && value !== "false")))
+    .map(([key]) => subscriptionFeatureLabels[key])
+    .slice(0, 6);
+}
+
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
@@ -1892,7 +1927,7 @@ export default function App() {
             return <article className={`panel subscription-plan-card ${current ? "current" : ""}`} key={plan.id}>
               <div className="subscription-plan-top"><h3>{plan.name}</h3>{current&&<span className="subscription-current-label">CURRENT</span>}</div>
               <strong className="subscription-plan-price">{price}</strong>{plan.yearlyPrice !== null && plan.monthlyPrice !== "0" && <small className="subscription-plan-annual">KES {Number(plan.yearlyPrice).toLocaleString("en-KE")} / year · save 15%</small>}<p>{plan.description}</p>
-              <ul><li>{plan.maxEmployees === null ? "Unlimited employee records" : `Up to ${plan.maxEmployees} active employees`}</li><li>{plan.maxStorageMb === null ? "Unlimited document storage" : `${plan.maxStorageMb >= 1024 ? `${(plan.maxStorageMb / 1024).toFixed(plan.maxStorageMb % 1024 ? 1 : 0)} GB` : `${plan.maxStorageMb} MB`} document storage`}</li><li>Organization-specific workspace</li></ul>
+              <ul><li>{plan.maxEmployees === null ? "Unlimited employee records" : `Up to ${plan.maxEmployees} active employees`}</li><li>{plan.maxStorageMb === null ? "Unlimited document storage" : `${plan.maxStorageMb >= 1024 ? `${(plan.maxStorageMb / 1024).toFixed(plan.maxStorageMb % 1024 ? 1 : 0)} GB` : `${plan.maxStorageMb} MB`} document storage`}</li>{includedPlanFeatures(plan.features).map(feature=><li key={feature}>{feature}</li>)}</ul>
               <button className={current ? "btn secondary" : "btn primary"} disabled>{current ? "Your current plan" : "Paid upgrades coming soon"}</button>
             </article>;
           })}</div>
