@@ -144,10 +144,6 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantInvoices.data.invoices[0].invoiceNumber, requestedInvoice.data.invoice.invoiceNumber);
   const starterPerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterPerformance.response.status, 200, "Starter unlocks basic performance management.");
-  await prisma.organizationSubscription.update({
-    where: { organizationId: tenantA.organizationId },
-    data: { planId: "plan_free" },
-  });
 
   const originalSubscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: tenantA.organizationId },
@@ -479,6 +475,10 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "An existing account joins another company only after accepting that company's invitation.",
   );
 
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: starterPlan.id },
+  });
   const portalDate = new Date().toISOString().slice(0, 10);
   for (const [organizationId, label] of [[tenantA.organizationId, "Company A"], [tenantB.organizationId, "Company B"]]) {
     const checkIn = await api("/api/attendance/check-in", {
