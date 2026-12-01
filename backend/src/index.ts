@@ -3424,7 +3424,7 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   const shiftDateLabel = shiftInfo?.shiftDate.toISOString().slice(0, 10) ?? "your scheduled shift";
   if (requesterEmployee?.userId) {
     await prisma.notification.create({ data: {
-      organizationId: req.organizationId!, userId: request.requesterEmployee.userId, type: "SHIFT_SWAP_REVIEW",
+      organizationId: req.organizationId!, userId: requesterEmployee.userId, type: "SHIFT_SWAP_REVIEW",
       title: parsed.data.status === "APPROVED" ? "Shift swap approved" : "Shift swap declined",
       message: "Your shift swap request for " + shiftDateLabel + " was " + parsed.data.status.toLowerCase() + ".",
       href: "Overview",
