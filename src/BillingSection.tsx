@@ -60,7 +60,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { if (canManage) void load(); }, [canManage]);
+  useEffect(() => { if (canManage && organizationId) void load(); }, [canManage, organizationId]);
   useEffect(() => {
     if (billingInterval === "YEARLY" && selectedPlan?.yearlyPrice === null) setBillingInterval("MONTHLY");
   }, [billingInterval, selectedPlan?.id, selectedPlan?.yearlyPrice]);
