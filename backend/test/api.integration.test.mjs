@@ -755,6 +755,15 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(adminCannotDemoteHr.response.status, 403, "Administrators cannot change HR manager memberships.");
 
+  const starterAssets = await api("/api/assets", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(starterAssets.response.status, 403, "Starter does not include asset management.");
+  const professionalPlanForAssets = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlanForAssets);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: professionalPlanForAssets.id },
+  });
+
   const assetBody = {
     name: "CI Laptop",
     category: "IT Equipment",
