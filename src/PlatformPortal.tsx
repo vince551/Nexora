@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Activity, ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Activity, Building2, CheckCircle2, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import "./platform-original.css";
 import PlatformModules from "./PlatformModules";
@@ -9,16 +9,11 @@ type User = { id: string; name: string; email: string };
 type PlatformUser = { id: string; name: string; email: string; createdAt: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null; isPlatformAdmin: boolean; membershipsCount: number; employeeLinksCount: number; memberships: Array<{ role: string; organization: { id: string; name: string; slug: string } }> };
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown>; subscribers: number }>; recentOrganizations: Organization[] };
 type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
-type LoginResponse = { accessToken: string; user: User };
 type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; organization: { id: string; name: string; slug: string }; payments: Array<{ id: string; amount: string; provider: string; providerReference: string | null; createdAt: string }> };
 
 export default function PlatformPortal() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -33,8 +28,9 @@ export default function PlatformPortal() {
   async function loadPortal() {
     const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
     if (!access.isPlatformAdmin) {
-      setUser(null);
-      setError("This account does not have Nexora platform administrator privileges.");
+      // Never render the platform console or a platform sign-in screen for a
+      // regular workspace account. Return the user to the normal application.
+      window.location.replace("/");
       return;
     }
     const [summary, customers, accounts] = await Promise.all([
@@ -54,15 +50,19 @@ export default function PlatformPortal() {
     (async () => {
       try {
         const token = await refreshAccessToken();
-        if (!token || !alive) return;
+        if (!alive) return;
+        if (!token) {
+          window.location.replace("/");
+          return;
+        }
         const session = await apiRequest<{ user: User }>("/api/auth/me");
         if (!alive) return;
         setUser(session.user);
         await loadPortal();
-      } catch (cause) {
+      } catch {
         if (alive) {
           setAccessToken(null);
-          setError(cause instanceof Error && !/authentication required|session expired/i.test(cause.message) ? cause.message : "");
+          window.location.replace("/");
         }
       } finally {
         if (alive) setLoading(false);
@@ -70,26 +70,6 @@ export default function PlatformPortal() {
     })();
     return () => { alive = false; };
   }, []);
-
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const session = await authRequest<LoginResponse>("/api/auth/login", { email: email.trim(), password });
-      setAccessToken(session.accessToken);
-      setUser(session.user);
-      await loadPortal();
-    } catch (cause) {
-      setUser(null);
-      setOverview(null);
-      setOrganizations([]);
-      setError(cause instanceof Error ? cause.message : "Sign in failed. Please try again.");
-    } finally {
-      setBusy(false);
-      setPassword("");
-    }
-  }
 
   async function signOut() {
     try { await authRequest("/api/auth/logout"); } catch { /* Clear the local session even if the network is unavailable. */ }
@@ -152,21 +132,7 @@ export default function PlatformPortal() {
 
   if (loading) return <main className="platform-screen"><div className="platform-loading"><LoaderCircle className="spin" size={24}/> Checking secure platform session…</div></main>;
 
-  if (!user || !overview) return <main className="platform-screen"><section className="platform-auth-card">
-    <a className="platform-back" href="/"><ArrowLeft size={15}/> Back to Nexora</a>
-    <div className="platform-brand"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></div>
-    <div className="platform-shield"><ShieldCheck size={25}/></div>
-    <p className="platform-eyebrow">RESTRICTED ADMINISTRATOR ACCESS</p>
-    <h1>Platform sign in</h1>
-    <p className="platform-muted">Sign in with your Nexora account. Access is granted only when the account has an active platform administrator record.</p>
-    {error && <div className="platform-alert"><XCircle size={17}/><span>{error}</span></div>}
-    <form onSubmit={signIn} className="platform-login-form">
-      <label>Email address<input type="email" value={email} onChange={event=>setEmail(event.target.value)} autoComplete="username" placeholder="admin@example.com" required/></label>
-      <label>Password<span className="platform-password"><input type={showPassword?"text":"password"} value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your password" required/><button type="button" onClick={()=>setShowPassword(value=>!value)} aria-label={showPassword?"Hide password":"Show password"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></span></label>
-      <button className="platform-primary" type="submit" disabled={busy}>{busy?<LoaderCircle className="spin" size={17}/>:<ShieldCheck size={17}/>} {busy?"Verifying access…":"Sign in to platform"}</button>
-    </form>
-    <div className="platform-security-note"><CheckCircle2 size={15}/> Protected by Nexora platform-level authorization</div>
-  </section></main>;
+  if (!user || !overview) return <main className="platform-screen"><div className="platform-loading"><LoaderCircle className="spin" size={24}/> Verifying platform owner access…</div></main>;
 
   return <main className="platform-console">
     <header className="platform-topbar"><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><span>{user.name}</span><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>
