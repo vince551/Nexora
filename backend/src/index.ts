@@ -3449,7 +3449,7 @@ app.post("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftS
   const startAt = new Date(parsed.data.startAt);
   const endAt = new Date(parsed.data.endAt);
   if (!shiftDate || endAt <= startAt || endAt.getTime() - startAt.getTime() > 18 * 60 * 60 * 1000) return res.status(400).json({ success: false, message: "Enter a valid shift. Shifts must be no longer than 18 hours." });
-  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
+  const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true, userId: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
   if (parsed.data.templateId) {
     const template = await prisma.shiftTemplate.findFirst({ where: { id: parsed.data.templateId, organizationId: req.organizationId! }, select: { id: true } });
@@ -3462,6 +3462,11 @@ app.post("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftS
     include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } }, template: { select: { id: true, name: true, color: true } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_ASSIGNED", entityType: "WorkShift", entityId: shift.id, metadata: { employeeId: employee.id, shiftDate: parsed.data.shiftDate } } });
+  if (employee.userId) {
+    const notification = { organizationId: req.organizationId!, userId: employee.userId, type: "SHIFT_ASSIGNED", title: "A new shift has been assigned to you", message: "You have a shift scheduled for " + parsed.data.shiftDate + ". Check your shift schedule for details.", href: "Overview" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
+  }
   return res.status(201).json({ success: true, shift });
 }));
 
