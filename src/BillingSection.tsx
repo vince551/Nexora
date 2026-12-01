@@ -60,6 +60,9 @@ export default function BillingSection({ canManage, plans, currentPlanId, select
   }
 
   useEffect(() => { if (canManage) void load(); }, [canManage]);
+  useEffect(() => {
+    if (billingInterval === "YEARLY" && selectedPlan?.yearlyPrice === null) setBillingInterval("MONTHLY");
+  }, [billingInterval, selectedPlan?.id, selectedPlan?.yearlyPrice]);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(""); setSuccess("");
