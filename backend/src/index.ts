@@ -3401,8 +3401,9 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can review shift swap requests." });
   const parsed = z.object({ status: z.enum(["APPROVED", "REJECTED"]), targetEmployeeId: z.string().min(1).optional(), reviewNote: z.string().trim().max(1000).default("") }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and provide valid review details." });
-  const request = await prisma.shiftSwapRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING" }, include: { requesterEmployee: { select: { id: true, name: true, userId: true } } } });
+  const request = await prisma.shiftSwapRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING" } });
   if (!request) return res.status(404).json({ success: false, message: "Pending shift swap request not found." });
+  const requesterEmployee = await prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { userId: true } });
   if (parsed.data.status === "APPROVED") {
     if (!parsed.data.targetEmployeeId) return res.status(400).json({ success: false, message: "Select the employee who will take this shift." });
     const target = await prisma.employee.findFirst({ where: { id: parsed.data.targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true, name: true, userId: true } });
@@ -3421,7 +3422,7 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "SHIFT_SWAP_APPROVED" : "SHIFT_SWAP_REJECTED", entityType: "ShiftSwapRequest", entityId: request.id, metadata: { targetEmployeeId: parsed.data.targetEmployeeId ?? null } } });
   const shiftInfo = await prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId! }, select: { shiftDate: true } });
   const shiftDateLabel = shiftInfo?.shiftDate.toISOString().slice(0, 10) ?? "your scheduled shift";
-  if (request.requesterEmployee.userId) {
+  if (requesterEmployee?.userId) {
     await prisma.notification.create({ data: {
       organizationId: req.organizationId!, userId: request.requesterEmployee.userId, type: "SHIFT_SWAP_REVIEW",
       title: parsed.data.status === "APPROVED" ? "Shift swap approved" : "Shift swap declined",
