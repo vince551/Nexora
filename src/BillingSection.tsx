@@ -19,8 +19,23 @@ const emptyProfile: BillingProfile = {
 };
 const money = (currency: string, value: string) => `${currency} ${Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function BillingSection({ canManage }: { canManage: boolean }) {
+type PlanOption = { id: string; code: string; name: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; sortOrder: number };
+
+export default function BillingSection({ canManage, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
+  canManage: boolean;
+  plans: PlanOption[];
+  currentPlanId: string;
+  selectedPlanId: string;
+  onSelectPlan: (planId: string) => void;
+  defaultBillingInterval: "MONTHLY" | "YEARLY";
+}) {
   const [profile, setProfile] = useState<BillingProfile>(emptyProfile);
+  const [billingInterval, setBillingInterval] = useState<"MONTHLY" | "YEARLY">(defaultBillingInterval);
+  const currentPlan = plans.find(plan => plan.id === currentPlanId);
+  const availablePlans = plans.filter(plan => !currentPlan || plan.sortOrder >= currentPlan.sortOrder);
+  const selectedPlan = plans.find(plan => plan.id === selectedPlanId) ?? currentPlan;
+  const selectedAmount = billingInterval === "YEARLY" ? selectedPlan?.yearlyPrice : selectedPlan?.monthlyPrice;
+  const canGenerateInvoice = !!selectedPlan && Number(selectedAmount) > 0;
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,7 +76,7 @@ export default function BillingSection({ canManage }: { canManage: boolean }) {
     setIssuing(true); setError(""); setSuccess("");
     try {
       const result = await apiRequest<{ invoice: Invoice; existing?: boolean }>("/api/billing/invoices", {
-        method: "POST", body: JSON.stringify({}),
+        method: "POST", body: JSON.stringify({ planId: selectedPlan?.id, billingInterval }),
       });
       setSuccess(result.existing ? "An invoice already exists for this billing period." : "Invoice generated successfully.");
       await load();
@@ -113,7 +128,12 @@ export default function BillingSection({ canManage }: { canManage: boolean }) {
         </div>
       </form>
       <div className="billing-panel">
-        <div className="billing-panel-title"><div><h3>Invoices</h3><p>Invoices are generated for paid subscription periods.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} Generate invoice</button></div>
+        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
+        <div className="billing-upgrade-controls">
+          <label>Plan<select value={selectedPlan?.id ?? ""} onChange={e=>onSelectPlan(e.target.value)}>{availablePlans.map(plan=><option key={plan.id} value={plan.id}>{plan.name} · {plan.monthlyPrice===null?"Custom":money(plan.currency,plan.monthlyPrice)+"/month"}</option>)}</select></label>
+          <label>Billing interval<select value={billingInterval} onChange={e=>setBillingInterval(e.target.value as "MONTHLY"|"YEARLY")}><option value="MONTHLY">Monthly</option><option value="YEARLY" disabled={!selectedPlan?.yearlyPrice}>Yearly</option></select></label>
+          <p>{selectedPlan?.id===currentPlanId?"Renew your current subscription.":"Upgrade to "+(selectedPlan?.name ?? "the selected plan")+"; access changes after payment is verified."}</p>
+        </div>
         {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {payment.providerReference || "No reference"} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td>{invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.currency === "KES" ? <div className="billing-pay-action"><input type="tel" inputMode="tel" autoComplete="tel" aria-label={`M-Pesa phone number for ${invoice.invoiceNumber}`} value={phoneNumbers[invoice.id] ?? ""} onChange={event=>setPhoneNumbers(current=>({...current,[invoice.id]:event.target.value}))} placeholder="07XXXXXXXX"/><button type="button" className="billing-pay-button" onClick={()=>void startMpesaPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Pay via M-Pesa</button></div> : <span className="billing-pay-settled">{invoice.status === "PAID" ? "Settled" : "Unavailable"}</span>}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
         <p className="billing-note">M-Pesa payments are being tested in IntaSend sandbox. Only use sandbox test details during this stage; do not send live money. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
