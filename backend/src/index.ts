@@ -3376,7 +3376,7 @@ app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("s
   if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "Only employees can request a shift swap." });
   const parsed = shiftSwapSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a shift and provide a valid note." });
-  const employee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+  const employee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true, name: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Your employee profile is not linked to this account." });
   const shift = await prisma.workShift.findFirst({ where: { id: parsed.data.shiftId, organizationId: req.organizationId!, employeeId: employee.id, status: "SCHEDULED" }, select: { id: true, shiftDate: true } });
   if (!shift) return res.status(404).json({ success: false, message: "This scheduled shift was not found on your employee record." });
@@ -3385,6 +3385,16 @@ app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("s
   if (pending) return res.status(409).json({ success: false, message: "A swap request is already pending for this shift." });
   const request = await prisma.shiftSwapRequest.create({ data: { organizationId: req.organizationId!, shiftId: shift.id, requesterEmployeeId: employee.id, note: parsed.data.note } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_SWAP_REQUESTED", entityType: "ShiftSwapRequest", entityId: request.id } });
+  const reviewers = await prisma.membership.findMany({
+    where: { organizationId: req.organizationId!, role: { in: ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] }, userId: { not: req.userId! } },
+    select: { userId: true },
+  });
+  if (reviewers.length) await prisma.notification.createMany({ data: reviewers.map(reviewer => ({
+    organizationId: req.organizationId!, userId: reviewer.userId, type: "SHIFT_SWAP_REQUEST",
+    title: "New shift swap request",
+    message: employee.name + " requested a shift swap for " + shift.shiftDate.toISOString().slice(0, 10) + ".",
+    href: "Shifts",
+  })) });
   return res.status(201).json({ success: true, request });
 }));
 app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
