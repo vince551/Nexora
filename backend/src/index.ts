@@ -2869,7 +2869,7 @@ app.post("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("
   }
 }));
 
-app.post("/api/payroll-runs/:runId/generate-from-compensation", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
+app.post("/api/payroll-runs/:runId/generate-from-compensation", requireAuth, requireOrganization, requireFeature("payroll", "advanced"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to generate payroll." });
   }
