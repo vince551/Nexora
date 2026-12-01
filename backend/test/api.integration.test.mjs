@@ -295,6 +295,62 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: { name: "Employee A", email: "employee-a@nexora.test", jobTitle: "Engineer", department: "Engineering" },
   });
   assert.equal(employeeA.response.status, 201, JSON.stringify(employeeA.data));
+
+  const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlan);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: professionalPlan.id },
+  });
+  const monthlyCompensation = await api("/api/compensation", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: employeeA.data.employee.id, amount: 85000, currency: "KES", frequency: "MONTHLY", effectiveFrom: "2026-01-01", notes: "Monthly base salary" },
+  });
+  assert.equal(monthlyCompensation.response.status, 201, JSON.stringify(monthlyCompensation.data));
+
+  const monthlyPayrollRun = await api("/api/payroll-runs", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { periodStart: "2026-12-01", periodEnd: "2026-12-31", currency: "KES" },
+  });
+  assert.equal(monthlyPayrollRun.response.status, 201, JSON.stringify(monthlyPayrollRun.data));
+
+  const generatedPayroll = await api(`/api/payroll-runs/${monthlyPayrollRun.data.run.id}/generate-from-compensation`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(generatedPayroll.response.status, 200, JSON.stringify(generatedPayroll.data));
+  assert.equal(generatedPayroll.data.generated, 1);
+  const generatedItem = await prisma.payrollItem.findUnique({
+    where: { payrollRunId_employeeId: { payrollRunId: monthlyPayrollRun.data.run.id, employeeId: employeeA.data.employee.id } },
+  });
+  assert.equal(Number(generatedItem.grossPay), 85000);
+  assert.equal(Number(generatedItem.deductions), 0, "Automatic generation must not invent statutory deductions.");
+
+  const generatedAgain = await api(`/api/payroll-runs/${monthlyPayrollRun.data.run.id}/generate-from-compensation`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(generatedAgain.response.status, 200);
+  assert.equal(generatedAgain.data.generated, 0);
+  assert.equal(generatedAgain.data.skippedExisting, 1, "Repeated generation must preserve the existing payroll item.");
+
+  const crossTenantPayrollGeneration = await api(`/api/payroll-runs/${monthlyPayrollRun.data.run.id}/generate-from-compensation`, {
+    token: tenantB.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(crossTenantPayrollGeneration.response.status, 403, "Payroll generation must be tenant-isolated.");
+
+  const partialPayrollRun = await api("/api/payroll-runs", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { periodStart: "2026-12-01", periodEnd: "2026-12-15", currency: "KES" },
+  });
+  assert.equal(partialPayrollRun.response.status, 201);
+  const partialGeneration = await api(`/api/payroll-runs/${partialPayrollRun.data.run.id}/generate-from-compensation`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(partialGeneration.response.status, 400, "Automatic monthly generation must reject partial calendar months.");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: "plan_free" },
+  });
   const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(updatedUsage.data.usage.employees, 1, "Subscription usage must reflect newly added employees.");
 
