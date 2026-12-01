@@ -921,8 +921,10 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
-  if (!secretKey.startsWith("ISSecretKey_test_")) {
-    return res.status(503).json({ success: false, code: "INTASEND_SANDBOX_NOT_CONFIGURED", message: "Nexora sandbox payment credentials are not configured. Please try again later." });
+  const isSandboxKey = secretKey.startsWith("ISSecretKey_test_");
+  const isLiveKey = secretKey.startsWith("ISSecretKey_live_");
+  if (!isSandboxKey && !isLiveKey) {
+    return res.status(503).json({ success: false, code: "INTASEND_NOT_CONFIGURED", message: "IntaSend payment credentials are missing or invalid. Please contact Nexora support." });
   }
 
   const invoice = await prisma.invoice.findFirst({
@@ -1049,6 +1051,50 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
 
   if (state === "COMPLETE") {
     if (payment.status === "SUCCEEDED") return res.status(200).json({ success: true, duplicate: true });
+
+    // Never activate a plan from a webhook payload alone. Reconcile the provider invoice
+    // directly with IntaSend before changing the tenant's subscription.
+    const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
+    if (!secretKey.startsWith("ISSecretKey_test_") && !secretKey.startsWith("ISSecretKey_live_")) {
+      return res.status(503).json({ success: false, message: "Payment verification is temporarily unavailable." });
+    }
+    let verifiedInvoice: any;
+    try {
+      const verificationResponse = await fetch("https://api.intasend.com/api/v1/payment/status/", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ invoice_id: providerInvoiceId }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const verificationBody = await verificationResponse.json().catch(() => null);
+      if (!verificationResponse.ok || !verificationBody?.invoice) {
+        console.error("IntaSend payment verification failed", { status: verificationResponse.status });
+        return res.status(503).json({ success: false, message: "Payment verification is temporarily unavailable. IntaSend will retry the webhook." });
+      }
+      verifiedInvoice = verificationBody.invoice;
+    } catch (error) {
+      console.error("IntaSend payment verification request failed", error);
+      return res.status(503).json({ success: false, message: "Payment verification is temporarily unavailable. IntaSend will retry the webhook." });
+    }
+    if (
+      verifiedInvoice.invoice_id !== providerInvoiceId ||
+      verifiedInvoice.api_ref !== apiRef ||
+      String(verifiedInvoice.state ?? "").toUpperCase() !== "COMPLETE" ||
+      verifiedInvoice.currency !== payment.currency ||
+      decimalToCents(verifiedInvoice.value) !== decimalToCents(payment.amount)
+    ) {
+      await prisma.auditLog.create({
+        data: {
+          organizationId: payment.organizationId,
+          action: "INTASEND_PAYMENT_PROVIDER_VERIFICATION_FAILED",
+          entityType: "PaymentRecord",
+          entityId: payment.id,
+          metadata: { providerInvoiceId, reason: "PROVIDER_STATUS_MISMATCH" },
+        },
+      });
+      return res.status(409).json({ success: false, message: "IntaSend payment status did not match the expected invoice." });
+    }
+
     await prisma.$transaction(async tx => {
       await tx.paymentRecord.update({
         where: { id: payment.id },
