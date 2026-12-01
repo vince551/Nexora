@@ -7,6 +7,7 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import webpush from "web-push";
 import { z } from "zod";
 import { PrismaClient, MembershipRole } from "@prisma/client";
 
@@ -1287,6 +1288,77 @@ app.patch("/api/settings", requireAuth, requireOrganization, asyncRoute(async (r
     return organization;
   });
   return res.json({ success: true, settings: updated });
+}));
+
+
+const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().max(4096).refine((value) => value.startsWith("https://"), "A secure push endpoint is required."),
+  keys: z.object({ p256dh: z.string().min(20).max(512), auth: z.string().min(10).max(256) }),
+});
+const pushEndpointSchema = z.object({ endpoint: z.string().url().max(4096) });
+const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
+const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
+const vapidSubject = process.env.VAPID_SUBJECT || "mailto:support@nexora.app";
+const pushConfigured = Boolean(vapidPublicKey && vapidPrivateKey);
+if (pushConfigured) webpush.setVapidDetails(vapidSubject, vapidPublicKey!, vapidPrivateKey!);
+
+app.get("/api/push/public-key", requireAuth, requireOrganization, asyncRoute(async (_req, res) => {
+  if (!pushConfigured) return res.status(503).json({ success: false, code: "PUSH_NOT_CONFIGURED", message: "Browser push is not configured yet." });
+  return res.json({ success: true, publicKey: vapidPublicKey });
+}));
+
+app.get("/api/push/status", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const count = await prisma.pushSubscription.count({ where: { organizationId: req.organizationId!, userId: req.userId! } });
+  return res.json({ success: true, configured: pushConfigured, subscribed: count > 0, devices: count });
+}));
+
+app.post("/api/push/subscribe", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!pushConfigured) return res.status(503).json({ success: false, code: "PUSH_NOT_CONFIGURED", message: "Browser push is not configured yet." });
+  const parsed = pushSubscriptionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "The browser push subscription is invalid." });
+  const subscription = parsed.data;
+  await prisma.pushSubscription.upsert({
+    where: { endpoint: subscription.endpoint },
+    create: {
+      organizationId: req.organizationId!, userId: req.userId!, endpoint: subscription.endpoint,
+      p256dh: subscription.keys.p256dh, auth: subscription.keys.auth,
+      userAgent: String(req.headers["user-agent"] || "").slice(0, 1000) || null,
+    },
+    update: {
+      organizationId: req.organizationId!, userId: req.userId!,
+      p256dh: subscription.keys.p256dh, auth: subscription.keys.auth,
+      userAgent: String(req.headers["user-agent"] || "").slice(0, 1000) || null,
+    },
+  });
+  return res.status(201).json({ success: true, message: "This browser is now subscribed to Nexora push notifications." });
+}));
+
+app.delete("/api/push/subscribe", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const parsed = pushEndpointSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "A valid push endpoint is required." });
+  await prisma.pushSubscription.deleteMany({
+    where: { endpoint: parsed.data.endpoint, organizationId: req.organizationId!, userId: req.userId! },
+  });
+  return res.json({ success: true, message: "Browser push notifications have been disabled for this device." });
+}));
+
+app.post("/api/push/test", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!pushConfigured) return res.status(503).json({ success: false, code: "PUSH_NOT_CONFIGURED", message: "Browser push is not configured yet." });
+  const subscriptions = await prisma.pushSubscription.findMany({ where: { organizationId: req.organizationId!, userId: req.userId! } });
+  if (!subscriptions.length) return res.status(404).json({ success: false, message: "This browser has not enabled push notifications." });
+  const payload = JSON.stringify({ title: "Nexora notifications are working", body: "You will receive important workspace updates on this device.", url: "/" });
+  let sent = 0;
+  for (const subscription of subscriptions) {
+    try {
+      await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, payload);
+      sent += 1;
+    } catch (error) {
+      const statusCode = typeof error === "object" && error !== null && "statusCode" in error ? Number(error.statusCode) : 0;
+      if (statusCode === 404 || statusCode === 410) await prisma.pushSubscription.deleteMany({ where: { id: subscription.id } });
+      else console.error("Push delivery failed:", statusCode || error);
+    }
+  }
+  return res.json({ success: true, sent, message: sent ? "Test push notification sent." : "No active browser subscriptions could be reached." });
 }));
 
 app.get("/health", asyncRoute(async (_req, res) => {
