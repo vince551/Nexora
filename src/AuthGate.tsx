@@ -1,4 +1,4 @@
-import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck, Users } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import { AuthProvider, useAuth } from "./lib/auth";
@@ -20,6 +20,22 @@ function AuthScreen({ children }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Platform administrators may not belong to a customer workspace. Restore their
+  // dedicated console when an existing session is resumed instead of showing
+  // the ordinary employee "no workspace" screen.
+  useEffect(() => {
+    if (!user || activeOrganization) return;
+    let current = true;
+    apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me")
+      .then(access => {
+        if (current && access.isPlatformAdmin) window.location.replace("/platform");
+      })
+      .catch(() => {
+        // A failed platform check must not interfere with the normal account flow.
+      });
+    return () => { current = false; };
+  }, [user?.id, activeOrganization?.id]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setBusy(true);
@@ -65,6 +81,7 @@ function AuthScreen({ children }: Props) {
     </form>
     {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
     {mode === "invite" && <div className="auth-switch">Already have a Nexora account? <button onClick={()=>{setError("");setMode("signin")}}>Sign in to accept this invitation</button></div>}
+    {mode === "signin" && <div className="auth-switch">Platform administrator? <button type="button" onClick={() => window.location.assign("/platform")}>Open secure platform control</button></div>}
     {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
   </section></main>;
