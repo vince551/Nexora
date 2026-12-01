@@ -1921,7 +1921,7 @@ export default function App() {
               <button className={current ? "btn secondary" : "btn primary"} disabled={current || plan.sortOrder < info.subscription.plan.sortOrder} onClick={()=>setSelectedBillingPlanId(plan.id)}>{current ? "Your current plan" : selectedBillingPlanId===plan.id ? "Selected for upgrade" : "Choose this plan"}</button>
             </article>;
           })}</div>
-          <p className="subscription-footnote">The prices shown are Nexora’s launch pricing catalogue. Online checkout and automatic paid-plan activation will become available after payment integration is configured.</p>
+          <p className="subscription-footnote">The prices shown are Nexora’s launch pricing catalogue. M-Pesa STK Push is available when payment credentials and the provider webhook are configured; a plan activates only after IntaSend confirms the payment. Other payments must be verified by Nexora platform support.</p>
           <BillingSection canManage={["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")} plans={subscriptionPlans} currentPlanId={info.subscription.plan.id} selectedPlanId={selectedBillingPlanId || info.subscription.plan.id} onSelectPlan={setSelectedBillingPlanId} defaultBillingInterval={info.subscription.billingInterval as "MONTHLY" | "YEARLY"} />
         </> : <div className="panel simple-panel"><div className="empty">No subscription information is available for this workspace.</div></div>}
       </section>;
