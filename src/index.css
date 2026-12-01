@@ -866,3 +866,25 @@ input,select,textarea{accent-color:var(--brand-blue)}
 .platform-prices strong{color:#2563eb!important}
 .platform-prices span{color:#8c95a8!important}
 .platform-footer{color:#a2a9b7!important}
+
+/* Monthly leave calendar */
+.leave-calendar-panel{overflow:hidden}
+.leave-calendar-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.leave-calendar-controls strong{min-width:145px;text-align:center;color:var(--text-primary,#1d2940)}
+.leave-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.leave-calendar-weekdays{margin:14px 0 6px}
+.leave-calendar-weekdays>div{text-align:center;padding:8px 4px;color:var(--text-muted,#8993a5);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+.leave-calendar-day{min-height:92px;min-width:0;padding:8px;border:1px solid var(--border,#e8edf4);border-radius:10px;background:var(--surface,#fff);display:flex;flex-direction:column;gap:4px}
+.leave-calendar-day.outside{background:var(--surface-muted,#f8fafc);opacity:.55}
+.leave-calendar-day.today{border-color:#3b82f6;box-shadow:inset 0 0 0 1px #3b82f6}
+.leave-calendar-date{font-size:12px;font-weight:800;color:var(--text-primary,#243149)}
+.leave-calendar-event{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 5px;border-radius:5px;font-size:10px;font-weight:650}
+.leave-calendar-event.holiday{background:#fff4df;color:#9a5b08}
+.leave-calendar-event.approved{background:#e8f3ff;color:#1d5da8}
+.leave-calendar-more{font-size:10px;color:var(--text-muted,#7d8798)}
+.leave-calendar-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;color:var(--text-muted,#7d8798);font-size:12px}
+.leave-calendar-legend span{display:flex;align-items:center;gap:7px}
+.leave-calendar-legend i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.leave-calendar-legend .holiday-dot{background:#eab45d}
+.leave-calendar-legend .approved-dot{background:#5b9de0}
+@media(max-width:700px){.leave-calendar-grid{gap:3px}.leave-calendar-day{min-height:68px;padding:5px 3px;border-radius:7px}.leave-calendar-event{font-size:8px;padding:2px 3px}.leave-calendar-weekdays>div{font-size:9px;padding:5px 0}.leave-calendar-controls{width:100%;justify-content:space-between}.leave-calendar-controls strong{min-width:0;font-size:13px}}
