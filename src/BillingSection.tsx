@@ -21,8 +21,9 @@ const money = (currency: string, value: string) => `${currency} ${Number(value).
 
 type PlanOption = { id: string; code: string; name: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; sortOrder: number };
 
-export default function BillingSection({ canManage, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
+export default function BillingSection({ canManage, organizationId, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
   canManage: boolean;
+  organizationId: string;
   plans: PlanOption[];
   currentPlanId: string;
   selectedPlanId: string;
@@ -49,8 +50,8 @@ export default function BillingSection({ canManage, plans, currentPlanId, select
     setLoading(true); setError("");
     try {
       const [profileResult, invoiceResult] = await Promise.all([
-        apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile"),
-        apiRequest<{ invoices: Invoice[] }>("/api/billing/invoices"),
+        apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile", {}, organizationId),
+        apiRequest<{ invoices: Invoice[] }>("/api/billing/invoices", {}, organizationId),
       ]);
       setProfile(profileResult.profile ?? emptyProfile);
       setInvoices(invoiceResult.invoices);
@@ -69,7 +70,7 @@ export default function BillingSection({ canManage, plans, currentPlanId, select
     try {
       const result = await apiRequest<{ profile: BillingProfile }>("/api/billing/profile", {
         method: "PUT", body: JSON.stringify(profile),
-      });
+      }, organizationId);
       setProfile(result.profile); setSuccess("Billing details saved.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save billing details."); }
     finally { setSaving(false); }
@@ -80,7 +81,7 @@ export default function BillingSection({ canManage, plans, currentPlanId, select
     try {
       const result = await apiRequest<{ invoice: Invoice; existing?: boolean }>("/api/billing/invoices", {
         method: "POST", body: JSON.stringify({ planId: selectedPlan?.id, billingInterval }),
-      });
+      }, organizationId);
       setSuccess(result.existing ? "An invoice already exists for this billing period." : "Invoice generated successfully.");
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not generate invoice."); }
@@ -94,7 +95,7 @@ export default function BillingSection({ canManage, plans, currentPlanId, select
     try {
       const result = await apiRequest<{ message: string }>(`/api/billing/invoices/${invoice.id}/pay/mpesa`, {
         method: "POST", body: JSON.stringify({ phoneNumber }),
-      });
+      }, organizationId);
       setSuccess(result.message);
       await load();
     } catch (cause) {
