@@ -901,3 +901,36 @@ table thead th,
   z-index: auto !important;
   transform: none;
 }
+
+
+/* Leave request register: clear hierarchy, balanced columns and responsive scrolling */
+.leave-requests-scroll{border:1px solid #e8eef5;border-radius:12px;background:#fff;overflow-x:auto;box-shadow:0 3px 12px #17324f08}
+.leave-requests-table{min-width:900px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.leave-requests-table thead{background:linear-gradient(180deg,#f5f9fd,#f9fbfe)}
+.leave-requests-table th{position:static!important;top:auto!important;z-index:auto!important;padding:15px 16px;color:#718198;font-size:9px;letter-spacing:.75px;border-bottom:1px solid #e8eef5;white-space:nowrap}
+.leave-requests-table th:nth-child(1){width:21%}
+.leave-requests-table th:nth-child(2){width:12%}
+.leave-requests-table th:nth-child(3){width:18%}
+.leave-requests-table th:nth-child(4){width:13%}
+.leave-requests-table th:nth-child(5){width:20%}
+.leave-requests-table th:nth-child(6){width:16%}
+.leave-requests-table td{padding:15px 16px;vertical-align:middle;border-bottom:1px solid #edf1f6;color:#52627a;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.leave-requests-table tbody tr{transition:background .16s ease}
+.leave-requests-table tbody tr:hover{background:#f7fbff}
+.leave-requests-table tbody tr:last-child td{border-bottom:0}
+.leave-requests-table .person{min-width:0;gap:9px}
+.leave-requests-table .person strong{font-size:11px;color:#263b56;white-space:normal;overflow-wrap:anywhere}
+.leave-requests-table .person small{font-size:9px;color:#8b9ab0}
+.leave-requests-table .avatar{width:34px;height:34px;border-radius:10px;font-size:10px}
+.leave-requests-table .status{font-weight:700;letter-spacing:.2px}
+.leave-requests-table .leave-date-cell{white-space:nowrap}
+.leave-requests-table .leave-date-cell span,.leave-requests-table .leave-date-cell small{display:inline-block}
+.leave-requests-table .leave-date-cell small{margin:0 5px;color:#9aa8b9;font-size:9px}
+.leave-requests-table .leave-reason-cell{color:#718198;max-width:220px}
+.leave-requests-table .leave-actions{display:flex;flex-wrap:wrap;gap:6px}
+.leave-requests-table .leave-actions .btn,.leave-requests-table td>.btn{min-height:32px;padding:0 10px;font-size:9px}
+@media(max-width:620px){
+ .leave-requests-scroll{border-radius:10px}
+ .leave-requests-table{min-width:860px}
+ .leave-requests-table th,.leave-requests-table td{padding:12px 13px}
+}
