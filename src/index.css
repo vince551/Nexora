@@ -954,4 +954,23 @@ table thead th,
 .audit-metadata-section>div span{font-size:9px;color:#929bad}
 .audit-detail-modal .audit-metadata{max-width:none;max-height:280px;overflow:auto;margin:0;padding:16px;background:#fff;border-radius:0;color:#44516a;font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .audit-modal-footer{display:flex;justify-content:flex-end;margin-top:18px}
+.audit-readable-metadata{padding:14px;background:#fff}
+.audit-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.audit-meta-card{min-width:0;padding:12px 13px;border:1px solid #edf0f6;border-radius:9px;background:#fbfcff}
+.audit-meta-label{display:block;margin-bottom:6px;color:#7d8799;font-size:10px;font-weight:700;letter-spacing:.35px}
+.audit-meta-content{min-width:0;color:#303b55;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.audit-meta-value{display:inline-block;color:#303b55;font-size:12px;overflow-wrap:anywhere}
+.audit-meta-value.muted,.audit-meta-empty{color:#929bad}
+.audit-meta-empty{margin:0;font-size:12px}
+.audit-meta-nested{display:grid;gap:8px}
+.audit-meta-row{display:grid;grid-template-columns:minmax(90px,.8fr) minmax(0,1.2fr);gap:10px;padding-top:7px;border-top:1px solid #edf0f6}
+.audit-meta-row:first-child{padding-top:0;border-top:0}
+.audit-meta-row .audit-meta-label{margin:0;font-size:10px}
+.audit-meta-list{display:grid;gap:7px}
+.audit-meta-list-item{padding:8px 10px;border:1px solid #edf0f6;border-radius:7px;background:#fff}
+.audit-raw-details{border-top:1px solid #e9edf5;background:#fafbfe}
+.audit-raw-details summary{padding:11px 14px;color:#68758c;font-size:11px;font-weight:650;cursor:pointer;list-style-position:inside}
+.audit-raw-details .audit-metadata{border-top:1px solid #e9edf5}
+@media(max-width:560px){.audit-meta-grid{grid-template-columns:1fr}.audit-meta-row{grid-template-columns:1fr;gap:3px}}
+
 @media(max-width:560px){.audit-detail-modal{padding:24px 16px}.audit-detail-grid{grid-template-columns:1fr}.audit-metadata-section>div{align-items:flex-start;flex-direction:column;gap:4px}}

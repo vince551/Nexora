@@ -25,6 +25,59 @@ type PerformanceGoal = { id: string; title: string; description: string; dueDate
 type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; expiresAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string } };
 type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
+function auditLabel(value: string): string {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim()
+    .replace(/\\b\\w/g, letter => letter.toUpperCase());
+}
+
+function auditDisplayValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "Not provided";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string") {
+    if (/^[A-Z][A-Z0-9_ -]*$/.test(value) && value.length < 60) return auditLabel(value.toLowerCase());
+    return value;
+  }
+  return String(value);
+}
+
+function AuditMetadataValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined) return <span className="audit-meta-value muted">Not provided</span>;
+  if (Array.isArray(value)) {
+    if (!value.length) return <span className="audit-meta-value muted">None</span>;
+    return <div className="audit-meta-list">{value.map((item, index) => (
+      <div className="audit-meta-list-item" key={index}><AuditMetadataValue value={item}/></div>
+    ))}</div>;
+  }
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (!entries.length) return <span className="audit-meta-value muted">No details</span>;
+    return <div className="audit-meta-nested">{entries.map(([key, item]) => (
+      <div className="audit-meta-row" key={key}>
+        <span className="audit-meta-label">{auditLabel(key)}</span>
+        <div className="audit-meta-content"><AuditMetadataValue value={item}/></div>
+      </div>
+    ))}</div>;
+  }
+  return <span className="audit-meta-value">{auditDisplayValue(value)}</span>;
+}
+
+function AuditMetadata({ metadata }: { metadata: unknown }) {
+  if (metadata === null || metadata === undefined) return <p className="audit-meta-empty">No additional details were recorded for this event.</p>;
+  if (typeof metadata !== "object" || Array.isArray(metadata)) return <AuditMetadataValue value={metadata}/>;
+  const entries = Object.entries(metadata as Record<string, unknown>);
+  if (!entries.length) return <p className="audit-meta-empty">No additional details were recorded for this event.</p>;
+  return <div className="audit-meta-grid">{entries.map(([key, value]) => (
+    <div className="audit-meta-card" key={key}>
+      <span className="audit-meta-label">{auditLabel(key)}</span>
+      <div className="audit-meta-content"><AuditMetadataValue value={value}/></div>
+    </div>
+  ))}</div>;
+}
+
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
 type WorkspaceNotificationPreferences = { inAppNotifications: boolean; notifyLeaveUpdates: boolean; notifyShiftUpdates: boolean; notifyDocumentUpdates: boolean; notifyPeopleUpdates: boolean; notifyPayrollUpdates: boolean };
 type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string } };
@@ -1857,7 +1910,7 @@ export default function App() {
             <div><span>Performed by</span><strong>{selectedAuditLog.user?.name ?? "System"}</strong><small>{selectedAuditLog.user?.email ?? "Automated system event"}</small></div>
             <div><span>Record</span><strong>{selectedAuditLog.entityType}</strong><small>{selectedAuditLog.entityId ?? "No record ID"}</small></div>
           </div>
-          <div className="audit-metadata-section"><div><strong>Event metadata</strong><span>Structured event payload</span></div><pre className="audit-metadata">{JSON.stringify(selectedAuditLog.metadata, null, 2)}</pre></div>
+          <div className="audit-metadata-section"><div><strong>Event details</strong><span>Easy-to-read information about this activity</span></div><div className="audit-readable-metadata"><AuditMetadata metadata={selectedAuditLog.metadata}/></div><details className="audit-raw-details"><summary>View technical data (raw JSON)</summary><pre className="audit-metadata">{JSON.stringify(selectedAuditLog.metadata, null, 2)}</pre></details></div>
           <div className="audit-modal-footer"><button className="btn secondary" type="button" onClick={() => setSelectedAuditLog(null)}>Close details</button></div>
         </section>
       </div>}
