@@ -19,8 +19,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
 
 ${message}`:message})});
    const ref=result.ticket.reference;setReference(ref);
-   const whatsappMessage=["NEXORA SUPPORT REQUEST",`Ticket: ${ref}`,`Name: ${name}`,`Email: ${email}`,`Category: ${categories.find(item=>item.value===category)?.label??category}`,`Subject: ${subject}`,`Message: ${message}`].join("
-");
+   const whatsappMessage=["NEXORA SUPPORT REQUEST",`Ticket: ${ref}`,`Name: ${name}`,`Email: ${email}`,`Category: ${categories.find(item=>item.value===category)?.label??category}`,`Subject: ${subject}`,`Message: ${message}`].join("\n");
    setWhatsappUrl(`https://wa.me/254718896349?text=${encodeURIComponent(whatsappMessage)}`);
   }catch(err){setError(err instanceof Error?err.message:"Your request could not be submitted. Please try again.");}
   finally{setBusy(false);}
