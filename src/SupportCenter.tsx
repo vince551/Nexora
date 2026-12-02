@@ -6,14 +6,21 @@ type Props = { onClose: () => void; userName: string; userEmail: string; organiz
 type TicketResult = { success: boolean; ticket: { reference: string; createdAt: string } };
 const categories = [{value:"ACCOUNT",label:"Account & access"},{value:"TECHNICAL",label:"Technical issue"},{value:"BILLING",label:"Subscription & billing"},{value:"ONBOARDING",label:"Getting started"},{value:"OTHER",label:"Other inquiry"}];
 
-type Ticket = { id: string; reference: string; name: string; email: string; category: string; subject: string; message: string; status: "OPEN" | "IN_PROGRESS" | "RESOLVED"; createdAt: string };\n\nexport default function SupportCenter({onClose,userName,userEmail,organizationName,isPlatformAdmin=false}:Props) {
- const [name,setName]=useState(userName),[email,setEmail]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[reference,setReference]=useState(""),[whatsappUrl,setWhatsappUrl]=useState("");
- async function loadTickets(){setInboxBusy(true);setInboxError("");try{const result=await apiRequest<{tickets:Ticket[]}>("/api/platform/support/tickets");setTickets(result.tickets);}catch(err){setInboxError(err instanceof Error?err.message:"Could not load support tickets.");}finally{setInboxBusy(false);}}\n async function updateTicket(id:string,status:Ticket["status"]){setInboxBusy(true);setInboxError("");try{await apiRequest("/api/platform/support/tickets/"+id,{method:"PATCH",body:JSON.stringify({status})});await loadTickets();}catch(err){setInboxError(err instanceof Error?err.message:"Could not update ticket.");setInboxBusy(false);}}\n async function submit(event:FormEvent<HTMLFormElement>){
+type Ticket = { id: string; reference: string; name: string; email: string; category: string; subject: string; message: string; status: "OPEN" | "IN_PROGRESS" | "RESOLVED"; createdAt: string };
+
+export default function SupportCenter({onClose,userName,userEmail,organizationName,isPlatformAdmin=false}:Props) {
+ const [name,setName]=useState(userName),[email,setEmail]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[reference,setReference]=useState(""),[whatsappUrl,setWhatsappUrl]=useState(""),[showInbox,setShowInbox]=useState(false),[tickets,setTickets]=useState<Ticket[]>([]),[inboxBusy,setInboxBusy]=useState(false),[inboxError,setInboxError]=useState("");
+ async function loadTickets(){setInboxBusy(true);setInboxError("");try{const result=await apiRequest<{tickets:Ticket[]}>("/api/platform/support/tickets");setTickets(result.tickets);}catch(err){setInboxError(err instanceof Error?err.message:"Could not load support tickets.");}finally{setInboxBusy(false);}}
+ async function updateTicket(id:string,status:Ticket["status"]){setInboxBusy(true);setInboxError("");try{await apiRequest("/api/platform/support/tickets/"+id,{method:"PATCH",body:JSON.stringify({status})});await loadTickets();}catch(err){setInboxError(err instanceof Error?err.message:"Could not update ticket.");setInboxBusy(false);}}
+ async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();setBusy(true);setError("");
   try{
-   const result=await apiRequest<TicketResult>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?`Workspace: ${organizationName}\n\n${message}`:message})});
+   const result=await apiRequest<TicketResult>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?`Workspace: ${organizationName}
+
+${message}`:message})});
    const ref=result.ticket.reference;setReference(ref);
-   const whatsappMessage=["NEXORA SUPPORT REQUEST",`Ticket: ${ref}`,`Name: ${name}`,`Email: ${email}`,`Category: ${categories.find(item=>item.value===category)?.label??category}`,`Subject: ${subject}`,`Message: ${message}`].join("\n");
+   const whatsappMessage=["NEXORA SUPPORT REQUEST",`Ticket: ${ref}`,`Name: ${name}`,`Email: ${email}`,`Category: ${categories.find(item=>item.value===category)?.label??category}`,`Subject: ${subject}`,`Message: ${message}`].join("
+");
    setWhatsappUrl(`https://wa.me/254718896349?text=${encodeURIComponent(whatsappMessage)}`);
   }catch(err){setError(err instanceof Error?err.message:"Your request could not be submitted. Please try again.");}
   finally{setBusy(false);}
