@@ -126,7 +126,10 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     select: { status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true },
   });
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
-  const isBillingRecoveryRequest = req.path.startsWith("/api/billing/invoices/") && req.path.endsWith("/pay/mpesa");
+  const isBillingRecoveryRequest =
+    (req.method === "POST" && req.path === "/api/billing/invoices") ||
+    (req.method === "PUT" && req.path === "/api/billing/profile") ||
+    (req.method === "POST" && /^\\/api\\/billing\\/invoices\\/[^/]+\\/pay\\/mpesa$/.test(req.path));
   if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
@@ -144,6 +147,8 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
       readOnlyReason = "This subscription is no longer active. Your workspace data remains available in read-only mode.";
     } else if (subscription.status === "TRIALING" && (!subscription.trialEndsAt || now > subscription.trialEndsAt)) {
       readOnlyReason = "Your trial has ended. Upgrade your plan to resume workspace changes.";
+    } else if (subscription.status === "ACTIVE" && subscription.currentPeriodEnd && now > subscription.currentPeriodEnd) {
+      readOnlyReason = "Your subscription period has ended. Renew your plan to resume workspace changes.";
     } else if (subscription.status === "PAST_DUE") {
       const graceStart = subscription.currentPeriodEnd ?? subscription.updatedAt;
       graceEndsAt = new Date(graceStart.getTime() + 7 * 24 * 60 * 60 * 1000);
