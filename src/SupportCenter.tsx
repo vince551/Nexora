@@ -36,7 +36,7 @@ ${message}`:message})});
     <label>Subject<input required minLength={4} maxLength={140} value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Briefly describe your inquiry"/></label>
     <label>Message<textarea required minLength={15} maxLength={4000} rows={5} value={message} onChange={e=>setMessage(e.target.value)} placeholder="Tell us what happened or what you need help with…"/></label>
     {error&&<p className="form-error" role="alert">{error}</p>}
-    <div className="support-contact-row"><a href="mailto:architectvince7@gmail.com?subject=Nexora%20Support%20Inquiry"><Mail size={15}/> Email support <span>architectvince7@gmail.com</span><ArrowUpRight size={13}/></a></div>
+    <div className="support-contact-row"><a href="https://whatsapp.com/channel/0029VbDkxZqCHDyeqVUgsE1q" target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> Follow Nexora on WhatsApp <span>Official channel · Updates & announcements</span><ArrowUpRight size={13}/></a><a href="mailto:architectvince7@gmail.com?subject=Nexora%20Support%20Inquiry"><Mail size={15}/> Email support <span>architectvince7@gmail.com</span><ArrowUpRight size={13}/></a></div>
     <div className="modal-actions"><button type="button" className="btn secondary" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="btn primary" disabled={busy}><MessageCircle size={15}/>{busy?"Submitting…":"Submit support request"}</button></div>
     <small className="demo-note"><ShieldCheck size={13}/> Do not include passwords, payment card details or sensitive employee records.</small>
    </form>}
