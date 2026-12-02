@@ -933,6 +933,11 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
   });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
   if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "This invoice is already settled or void." });
+  if (invoice.payments.length > 0) {
+    const pending = invoice.payments[0];
+    console.info("INTASEND_PAYMENT_DUPLICATE_BLOCKED", { invoiceId: invoice.id, paymentId: pending.id });
+    return res.status(409).json({ success: false, code: "PAYMENT_ALREADY_PENDING", message: "A M-Pesa payment request is already pending for this invoice. Check the existing prompt or contact support before trying again." });
+  }
   if (invoice.currency !== "KES") return res.status(400).json({ success: false, message: "M-Pesa payments are currently available for KES invoices only." });
 
   const amount = Number(invoice.total);
@@ -1021,7 +1026,10 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
   if (!providerInvoiceId || !apiRef || !state) return res.status(400).json({ success: false, message: "Incomplete collection event." });
 
   const payment = await prisma.paymentRecord.findFirst({
-    where: { provider: "MPESA", providerReference: providerInvoiceId },
+    where: { provider: "MPESA", OR: [
+      { providerReference: providerInvoiceId },
+      { metadata: { path: ["api_ref"], equals: apiRef } },
+    ] },
     include: { invoice: true },
   });
   if (!payment) {
@@ -1035,6 +1043,11 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
   }
   const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
   if (metadata.api_ref !== apiRef) return res.status(401).json({ success: false, message: "Payment reference mismatch." });
+  if (payment.providerReference && payment.providerReference !== providerInvoiceId) {
+    console.error("INTASEND_WEBHOOK_REFERENCE_CONFLICT", { paymentId: payment.id });
+    return res.status(409).json({ success: false, message: "Provider invoice reference did not match the recorded payment." });
+  }
+  console.info("INTASEND_WEBHOOK_RECEIVED", { paymentId: payment.id, state });
 
   if (event.currency !== payment.currency || decimalToCents(event.value) !== decimalToCents(payment.amount)) {
     await prisma.auditLog.create({
@@ -1156,14 +1169,14 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
     if (payment.status !== "SUCCEEDED") {
       await prisma.paymentRecord.update({
         where: { id: payment.id },
-        data: { status: "FAILED", notes: "IntaSend payment " + state.toLowerCase() + ".", metadata: safeMetadata },
+        data: { status: "FAILED", providerReference: providerInvoiceId, notes: "IntaSend payment " + state.toLowerCase() + ".", metadata: safeMetadata },
       });
     }
     return res.status(200).json({ success: true, failed: true });
   }
 
   if (payment.status !== "SUCCEEDED") {
-    await prisma.paymentRecord.update({ where: { id: payment.id }, data: { metadata: safeMetadata } });
+    await prisma.paymentRecord.update({ where: { id: payment.id }, data: { providerReference: providerInvoiceId, metadata: safeMetadata } });
   }
   return res.status(200).json({ success: true, pending: true });
 }));
