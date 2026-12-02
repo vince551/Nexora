@@ -943,7 +943,7 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
   // Reserve the attempt before making the external request. The transaction-level
   // advisory lock serializes concurrent requests across all API instances.
   const reservation = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id}))`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
     const existing = await tx.paymentRecord.findFirst({
       where: { invoiceId: invoice.id, provider: "MPESA", status: "PENDING" },
       orderBy: { createdAt: "desc" },
