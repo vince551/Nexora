@@ -255,6 +255,90 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(platformInvoices.response.status, 200, JSON.stringify(platformInvoices.data));
   assert.ok(platformInvoices.data.invoices.some(invoice => invoice.id === billingInvoiceId));
 
+  const priorIntasendKey = process.env.INTASEND_SECRET_KEY;
+  const priorWebhookChallenge = process.env.INTASEND_WEBHOOK_CHALLENGE;
+  const webhookChallenge = "ci-webhook-challenge-that-is-long-enough-2026";
+  process.env.INTASEND_SECRET_KEY = "ISSecretKey_test_ci_only";
+  process.env.INTASEND_WEBHOOK_CHALLENGE = webhookChallenge;
+  const failedProviderInvoiceId = "CI-INTASEND-FAILED-001";
+  const failedApiRef = `NEXORA-${billingInvoiceId}-ci-failed-001`;
+  const pendingProviderPayment = await prisma.paymentRecord.create({
+    data: {
+      organizationId: tenantA.organizationId,
+      invoiceId: billingInvoiceId,
+      provider: "MPESA",
+      status: "PENDING",
+      amount: 2499,
+      currency: "KES",
+      providerReference: failedProviderInvoiceId,
+      metadata: { api_ref: failedApiRef, provider_state: "PENDING", phone_last4: "0001" },
+    },
+  });
+
+  const duplicateStkAttempt = await api(`/api/billing/invoices/${billingInvoiceId}/pay/mpesa`, {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { phoneNumber: "254700000001" },
+  });
+  assert.equal(duplicateStkAttempt.response.status, 409);
+  assert.equal(duplicateStkAttempt.data.code, "PAYMENT_ALREADY_PENDING",
+    "A second STK prompt must be blocked while a previous payment remains pending.");
+
+  const invalidChallengeWebhook = await api("/api/webhooks/intasend", {
+    method: "POST",
+    body: {
+      challenge: "incorrect-webhook-challenge-that-is-long-enough-2026",
+      topic: "collection_event",
+      invoice_id: failedProviderInvoiceId,
+      api_ref: failedApiRef,
+      state: "FAILED",
+      currency: "KES",
+      value: "2499",
+    },
+  });
+  assert.equal(invalidChallengeWebhook.response.status, 401,
+    "Webhook challenge validation must reject unauthenticated provider events.");
+
+  const failedWebhook = await api("/api/webhooks/intasend", {
+    method: "POST",
+    body: {
+      challenge: webhookChallenge,
+      topic: "collection_event",
+      invoice_id: failedProviderInvoiceId,
+      api_ref: failedApiRef,
+      state: "FAILED",
+      currency: "KES",
+      value: "2499",
+      failed_reason: "CI simulated timeout",
+    },
+  });
+  assert.equal(failedWebhook.response.status, 200, JSON.stringify(failedWebhook.data));
+  const failedPaymentState = await prisma.paymentRecord.findUnique({ where: { id: pendingProviderPayment.id } });
+  assert.equal(failedPaymentState.status, "FAILED");
+  const invoiceAfterFailedWebhook = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
+  assert.equal(invoiceAfterFailedWebhook.status, "OPEN",
+    "A failed IntaSend event must never mark an invoice paid.");
+
+  const repeatedFailedWebhook = await api("/api/webhooks/intasend", {
+    method: "POST",
+    body: {
+      challenge: webhookChallenge,
+      topic: "collection_event",
+      invoice_id: failedProviderInvoiceId,
+      api_ref: failedApiRef,
+      state: "FAILED",
+      currency: "KES",
+      value: "2499",
+    },
+  });
+  assert.equal(repeatedFailedWebhook.response.status, 200,
+    "Repeated failure events must be acknowledged idempotently.");
+  if (priorIntasendKey === undefined) delete process.env.INTASEND_SECRET_KEY;
+  else process.env.INTASEND_SECRET_KEY = priorIntasendKey;
+  if (priorWebhookChallenge === undefined) delete process.env.INTASEND_WEBHOOK_CHALLENGE;
+  else process.env.INTASEND_WEBHOOK_CHALLENGE = priorWebhookChallenge;
+
   const recordedPayment = await api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
     token: tenantA.token, method: "POST",
     body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
@@ -262,7 +346,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(recordedPayment.response.status, 201, JSON.stringify(recordedPayment.data));
   const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
-  assert.equal(paidInvoices.data.invoices[0].payments.length, 1);
+  assert.equal(paidInvoices.data.invoices[0].payments.length, 2,
+    "The failed provider attempt and subsequent manual settlement must both remain auditable.");
   const renewedSubscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: tenantA.organizationId } });
   assert.equal(renewedSubscription.status, "ACTIVE");
   assert.equal((await prisma.subscriptionPlan.findUnique({ where: { id: renewedSubscription.planId } })).code, "starter", "Payment applies the exact plan captured by the invoice.");
