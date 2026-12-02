@@ -472,8 +472,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
       description: "CI mocked STK initiation",
       lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
       billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
-      periodStart: successPeriodStart,
-      periodEnd: successPeriodEnd,
+      periodStart: new Date("2027-02-01T00:00:00.000Z"),
+      periodEnd: new Date("2027-02-28T23:59:59.999Z"),
       dueDate: new Date("2027-01-08T00:00:00.000Z"),
     },
   });
@@ -535,8 +535,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
       description: "CI ambiguous STK response",
       lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
       billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
-      periodStart: successPeriodStart,
-      periodEnd: successPeriodEnd,
+      periodStart: new Date("2027-03-01T00:00:00.000Z"),
+      periodEnd: new Date("2027-03-31T23:59:59.999Z"),
       dueDate: new Date("2027-01-08T00:00:00.000Z"),
     },
   });
