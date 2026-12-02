@@ -1040,7 +1040,7 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
   }
 
   const linked = await prisma.paymentRecord.updateMany({
-    where: { id: reservation.paymentId, providerReference: null },
+    where: { id: reservation.paymentId, OR: [{ providerReference: null }, { providerReference: providerInvoiceId }] },
     data: {
       providerReference: providerInvoiceId,
       notes: "IntaSend M-Pesa STK Push initiated.",
@@ -1173,14 +1173,16 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
     }
 
     await prisma.$transaction(async tx => {
-      await tx.paymentRecord.update({
-        where: { id: payment.id },
+      const paymentClaim = await tx.paymentRecord.updateMany({
+        where: { id: payment.id, status: { not: "SUCCEEDED" } },
         data: {
           status: "SUCCEEDED",
+          providerReference: providerInvoiceId,
           notes: "IntaSend confirmed payment completion.",
           metadata: safeMetadata,
         },
       });
+      if (paymentClaim.count !== 1) return;
       const invoiceClaim = await tx.invoice.updateMany({
         where: { id: payment.invoiceId, status: "OPEN" },
         data: { status: "PAID", paidAt: new Date() },
@@ -1223,8 +1225,8 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
 
   if (state === "FAILED" || state === "CANCELED") {
     if (payment.status !== "SUCCEEDED") {
-      await prisma.paymentRecord.update({
-        where: { id: payment.id },
+      await prisma.paymentRecord.updateMany({
+        where: { id: payment.id, status: { not: "SUCCEEDED" } },
         data: { status: "FAILED", providerReference: providerInvoiceId, notes: "IntaSend payment " + state.toLowerCase() + ".", metadata: safeMetadata },
       });
     }
@@ -1232,7 +1234,10 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
   }
 
   if (payment.status !== "SUCCEEDED") {
-    await prisma.paymentRecord.update({ where: { id: payment.id }, data: { providerReference: providerInvoiceId, metadata: safeMetadata } });
+    await prisma.paymentRecord.updateMany({
+      where: { id: payment.id, status: { not: "SUCCEEDED" } },
+      data: { providerReference: providerInvoiceId, metadata: safeMetadata },
+    });
   }
   return res.status(200).json({ success: true, pending: true });
 }));
