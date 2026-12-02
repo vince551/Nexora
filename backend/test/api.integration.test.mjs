@@ -809,6 +809,37 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(generatedAgain.data.generated, 0);
   assert.equal(generatedAgain.data.skippedExisting, 1, "Repeated generation must preserve the existing payroll item.");
 
+
+  const crossTenantPayrollGeneration = await api(`/api/payroll-runs/${monthlyPayrollRun.data.run.id}/generate-from-compensation`, {
+    token: tenantB.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(crossTenantPayrollGeneration.response.status, 403, "Payroll generation must be tenant-isolated.");
+
+  const partialPayrollRun = await api("/api/payroll-runs", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { periodStart: "2026-12-01", periodEnd: "2026-12-15", currency: "KES" },
+  });
+  assert.equal(partialPayrollRun.response.status, 201);
+  const partialGeneration = await api(`/api/payroll-runs/${partialPayrollRun.data.run.id}/generate-from-compensation`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(partialGeneration.response.status, 400, "Automatic monthly generation must reject partial calendar months.");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: "plan_free" },
+  });
+  const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(updatedUsage.data.usage.employees, 1, "Subscription usage must reflect newly added employees.");
+
+  const employeeB = await api("/api/employees", {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+    body: { name: "Employee B", email: "employee-b@nexora.test", jobTitle: "Designer", department: "Design" },
+  });
+  assert.equal(employeeB.response.status, 201, JSON.stringify(employeeB.data));
+
   const attendanceEmployee = await prisma.employee.create({
     data: {
       organizationId: tenantA.organizationId,
@@ -861,35 +892,6 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(duplicateCheckOut.response.status, 409,
     "An employee cannot check out twice after the day's record is closed.");
 
-  const crossTenantPayrollGeneration = await api(`/api/payroll-runs/${monthlyPayrollRun.data.run.id}/generate-from-compensation`, {
-    token: tenantB.token, organizationId: tenantA.organizationId, method: "POST",
-  });
-  assert.equal(crossTenantPayrollGeneration.response.status, 403, "Payroll generation must be tenant-isolated.");
-
-  const partialPayrollRun = await api("/api/payroll-runs", {
-    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { periodStart: "2026-12-01", periodEnd: "2026-12-15", currency: "KES" },
-  });
-  assert.equal(partialPayrollRun.response.status, 201);
-  const partialGeneration = await api(`/api/payroll-runs/${partialPayrollRun.data.run.id}/generate-from-compensation`, {
-    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-  });
-  assert.equal(partialGeneration.response.status, 400, "Automatic monthly generation must reject partial calendar months.");
-
-  await prisma.organizationSubscription.update({
-    where: { organizationId: tenantA.organizationId },
-    data: { planId: "plan_free" },
-  });
-  const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(updatedUsage.data.usage.employees, 1, "Subscription usage must reflect newly added employees.");
-
-  const employeeB = await api("/api/employees", {
-    token: tenantB.token,
-    organizationId: tenantB.organizationId,
-    method: "POST",
-    body: { name: "Employee B", email: "employee-b@nexora.test", jobTitle: "Designer", department: "Design" },
-  });
-  assert.equal(employeeB.response.status, 201, JSON.stringify(employeeB.data));
 
   const employeeBEmployeeId = employeeB.data.employee.id;
 
