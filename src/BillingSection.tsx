@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, Save } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./billing.css";
@@ -46,23 +46,39 @@ export default function BillingSection({ canManage, organizationId, plans, curre
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const loadRequestId = useRef(0);
   const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
 
   async function load() {
+    const requestId = ++loadRequestId.current;
     setLoading(true); setError("");
     try {
       const [profileResult, invoiceResult] = await Promise.all([
         apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile", {}, organizationId),
         apiRequest<{ invoices: Invoice[] }>("/api/billing/invoices", {}, organizationId),
       ]);
+      if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
       setInvoices(invoiceResult.invoices);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to load billing information.");
-    } finally { setLoading(false); }
+      if (requestId === loadRequestId.current) {
+        setError(cause instanceof Error ? cause.message : "Unable to load billing information.");
+      }
+    } finally {
+      if (requestId === loadRequestId.current) setLoading(false);
+    }
   }
 
-  useEffect(() => { if (canManage && organizationId) void load(); }, [canManage, organizationId]);
+  useEffect(() => {
+    loadRequestId.current += 1;
+    setInvoices([]);
+    setProfile(emptyProfile);
+    setError("");
+    setSuccess("");
+    if (canManage && organizationId) void load();
+    else setLoading(false);
+    return () => { loadRequestId.current += 1; };
+  }, [canManage, organizationId]);
   useEffect(() => {
     if (billingInterval === "YEARLY" && selectedPlan?.yearlyPrice === null) setBillingInterval("MONTHLY");
   }, [billingInterval, selectedPlan?.id, selectedPlan?.yearlyPrice]);
