@@ -1593,5 +1593,50 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const ownerDeletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
   assert.equal(ownerDeletesTask.response.status, 200);
 
+  const documentId = documentA.data.document.id;
+  const ownerDocumentDownload = await api(`/api/documents/${documentId}/download`, { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(ownerDocumentDownload.response.status, 200);
+  assert.equal(ownerDocumentDownload.data.fileBase64, samplePdf,
+    "Document downloads must return the exact stored file bytes.");
+  const employeeDocumentDownload = await api(`/api/documents/${documentId}/download`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeeDocumentDownload.response.status, 200,
+    "An employee can download documents attached to their own employee record.");
+  const foreignDocumentDownload = await api(`/api/documents/${documentId}/download`, { token: tenantB.token, organizationId: tenantB.organizationId });
+  assert.equal(foreignDocumentDownload.response.status, 404,
+    "A different workspace cannot download another organization's document.");
+  const documentExpiryDate = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+  const documentExpiry = await api(`/api/documents/${documentId}/expiry`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { expiresAt: documentExpiryDate } });
+  assert.equal(documentExpiry.response.status, 200);
+  assert.ok(documentExpiry.data.document.expiresAt);
+  const invalidDocumentExpiry = await api(`/api/documents/${documentId}/expiry`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { expiresAt: "2026-99-99" } });
+  assert.equal(invalidDocumentExpiry.response.status, 400);
+  const employeeDocumentExpiryDenied = await api(`/api/documents/${documentId}/expiry`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PATCH", body: { expiresAt: null } });
+  assert.equal(employeeDocumentExpiryDenied.response.status, 403);
+  const clearDocumentExpiry = await api(`/api/documents/${documentId}/expiry`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { expiresAt: null } });
+  assert.equal(clearDocumentExpiry.response.status, 200);
+  const employeeDocumentDeleteDenied = await api(`/api/documents/${documentId}`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "DELETE" });
+  assert.equal(employeeDocumentDeleteDenied.response.status, 403);
+  const documentDelete = await api(`/api/documents/${documentId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
+  assert.equal(documentDelete.response.status, 200);
+  const deletedDocumentDownload = await api(`/api/documents/${documentId}/download`, { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(deletedDocumentDownload.response.status, 404);
+
+  const employeeIdentity = await prisma.employee.findFirst({ where: { id: employeeA.data.employee.id, organizationId: tenantA.organizationId }, select: { userId: true } });
+  const documentNotification = await prisma.notification.findFirst({
+    where: { organizationId: tenantA.organizationId, userId: employeeIdentity.userId, type: "EMPLOYEE_DOCUMENT" },
+    orderBy: { createdAt: "desc" },
+  });
+  assert.ok(documentNotification, "Sharing a document with an employee must create an in-app notification.");
+  const employeeNotifications = await api("/api/notifications", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeeNotifications.response.status, 200);
+  assert.ok(employeeNotifications.data.notifications.some(item => item.id === documentNotification.id));
+  const markNotificationRead = await api(`/api/notifications/${documentNotification.id}/read`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PATCH" });
+  assert.equal(markNotificationRead.response.status, 200);
+  const markForeignNotificationRead = await api(`/api/notifications/${documentNotification.id}/read`, { token: tenantB.token, organizationId: tenantB.organizationId, method: "PATCH" });
+  assert.equal(markForeignNotificationRead.response.status, 404,
+    "A notification cannot be marked read by a different workspace or user.");
+  const markAllNotificationsRead = await api("/api/notifications/read-all", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(markAllNotificationsRead.response.status, 200);
+
 
 });
