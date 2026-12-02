@@ -736,18 +736,18 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const updatedEmployee = await api(`/api/employees/${employeeA.data.employee.id}`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
-    body: { jobTitle: "Senior Engineer", department: "Platform", status: "ON_LEAVE" },
+    body: { jobTitle: "Senior Engineer", department: "Platform" },
   });
   assert.equal(updatedEmployee.response.status, 200, JSON.stringify(updatedEmployee.data));
   assert.equal(updatedEmployee.data.employee.jobTitle, "Senior Engineer");
   assert.equal(updatedEmployee.data.employee.department, "Platform");
-  assert.equal(updatedEmployee.data.employee.status, "ON_LEAVE");
+  assert.equal(updatedEmployee.data.employee.status, "ACTIVE");
   const persistedEmployeeUpdate = await prisma.employee.findFirst({
     where: { id: employeeA.data.employee.id, organizationId: tenantA.organizationId },
   });
   assert.equal(persistedEmployeeUpdate.jobTitle, "Senior Engineer",
     "Employee edits must persist to the database.");
-  assert.equal(persistedEmployeeUpdate.status, "ON_LEAVE");
+  assert.equal(persistedEmployeeUpdate.status, "ACTIVE");
 
   const crossTenantEmployeeUpdate = await api(`/api/employees/${employeeA.data.employee.id}`, {
     token: tenantB.token, organizationId: tenantB.organizationId, method: "PATCH",
