@@ -709,6 +709,17 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: { name: "Employee A", email: "employee-a@nexora.test", jobTitle: "Engineer", department: "Engineering" },
   });
   assert.equal(employeeA.response.status, 201, JSON.stringify(employeeA.data));
+  const employeeCountBeforeDuplicate = await prisma.employee.count({ where: { organizationId: tenantA.organizationId } });
+  const duplicateEmployee = await api("/api/employees", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { name: "Duplicate Employee", email: "EMPLOYEE-A@NEXORA.TEST", jobTitle: "Engineer", department: "Engineering" },
+  });
+  assert.equal(duplicateEmployee.response.status, 409, JSON.stringify(duplicateEmployee.data));
+  assert.match(duplicateEmployee.data.message, /already exists in this workspace/i);
+  const employeeCountAfterDuplicate = await prisma.employee.count({ where: { organizationId: tenantA.organizationId } });
+  assert.equal(employeeCountAfterDuplicate, employeeCountBeforeDuplicate, "A duplicate employee submission must not create another record.");
 
   const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
   assert.ok(professionalPlan);
