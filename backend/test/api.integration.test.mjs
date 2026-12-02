@@ -910,7 +910,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     await assert.rejects(write(), error => Boolean(error), `The database must reject cross-tenant ${label}.`);
   }
 
-  const invite = await api(`/api/employees/${attendanceEmployee.id}/invite`, {
+  const invite = await api(`/api/employees/${employeeA.data.employee.id}/invite`, {
     token: tenantA.token,
     organizationId: tenantA.organizationId,
     method: "POST",
