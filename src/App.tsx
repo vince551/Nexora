@@ -1910,7 +1910,7 @@ export default function App() {
             <div><span>Performed by</span><strong>{selectedAuditLog.user?.name ?? "System"}</strong><small>{selectedAuditLog.user?.email ?? "Automated system event"}</small></div>
             <div><span>Record</span><strong>{selectedAuditLog.entityType}</strong><small>{selectedAuditLog.entityId ?? "No record ID"}</small></div>
           </div>
-          <div className="audit-metadata-section"><div><strong>Event details</strong><span>Easy-to-read information about this activity</span></div><div className="audit-readable-metadata"><AuditMetadata metadata={selectedAuditLog.metadata}/></div><details className="audit-raw-details"><summary>View technical data (raw JSON)</summary><pre className="audit-metadata">{JSON.stringify(selectedAuditLog.metadata, null, 2)}</pre></details></div>
+          <div className="audit-metadata-section"><div><strong>Event details</strong><span>Easy-to-read information about this activity</span></div><div className="audit-readable-metadata"><AuditMetadata metadata={selectedAuditLog.metadata}/></div></div>
           <div className="audit-modal-footer"><button className="btn secondary" type="button" onClick={() => setSelectedAuditLog(null)}>Close details</button></div>
         </section>
       </div>}
