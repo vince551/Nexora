@@ -162,6 +162,7 @@ export default function App() {
   const [subscriptionLoading, setSubscriptionLoading] = useState(false);
   const [subscriptionError, setSubscriptionError] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLogItem | null>(null);
   const [compensationRecords, setCompensationRecords] = useState<CompensationRecord[]>([]);
   const [compensationLoading, setCompensationLoading] = useState(false);
   const [compensationSaving, setCompensationSaving] = useState(false);
@@ -1843,8 +1844,24 @@ export default function App() {
     if (active === "Audit log") return <section className="workspace-view">
       <div className="view-intro"><div><h2>Workspace audit log</h2><p>Security-relevant changes and actions recorded for this organization.</p></div><button className="btn secondary" onClick={()=>void loadAuditLogs()} disabled={auditLoading}>Refresh</button></div>
       <div className="view-summary"><div><span>Recent events</span><strong>{auditLogs.length}</strong></div><div><span>Showing</span><strong>Latest 100</strong></div><div><span>Workspace</span><strong>{activeOrganization?.name ?? "—"}</strong></div></div>
-      <div className="panel simple-panel"><div className="table-scroll">{auditLoading ? <div className="empty">Loading audit history…</div> : <table><thead><tr><th>DATE & TIME</th><th>ACTOR</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead><tbody>{auditLogs.map(log=><tr key={log.id}><td>{new Date(log.createdAt).toLocaleString()}</td><td>{log.user?.name ?? "System"}<small>{log.user?.email ?? ""}</small></td><td><span className="status active"><i/>{log.action.replaceAll("_"," ")}</span></td><td>{log.entityType}{log.entityId ? <small>{log.entityId}</small> : ""}</td><td>{log.metadata ? <details><summary>View details</summary><pre className="audit-metadata">{JSON.stringify(log.metadata,null,2)}</pre></details> : "—"}</td></tr>)}</tbody></table>}{!auditLoading&&auditLogs.length===0&&<div className="empty">No audit events have been recorded yet.</div>}</div></div>
+      <div className="panel simple-panel"><div className="table-scroll">{auditLoading ? <div className="empty">Loading audit history…</div> : <table><thead><tr><th>DATE & TIME</th><th>ACTOR</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead><tbody>{auditLogs.map(log=><tr key={log.id}><td>{new Date(log.createdAt).toLocaleString()}</td><td>{log.user?.name ?? "System"}<small>{log.user?.email ?? ""}</small></td><td><span className="status active"><i/>{log.action.replaceAll("_"," ")}</span></td><td>{log.entityType}{log.entityId ? <small>{log.entityId}</small> : ""}</td><td>{log.metadata ? <button className="audit-view-details" type="button" onClick={() => setSelectedAuditLog(log)}>View details <ArrowUpRight size={13}/></button> : "—"}</td></tr>)}</tbody></table>}{!auditLoading&&auditLogs.length===0&&<div className="empty">No audit events have been recorded yet.</div>}</div></div>
     </section>;
+      {selectedAuditLog && <div className="modal-backdrop audit-modal-backdrop" role="presentation" onClick={() => setSelectedAuditLog(null)}>
+        <section className="modal audit-detail-modal" role="dialog" aria-modal="true" aria-labelledby="audit-detail-title" onClick={event => event.stopPropagation()}>
+          <button className="icon-btn modal-close" type="button" aria-label="Close audit details" onClick={() => setSelectedAuditLog(null)}><X size={18}/></button>
+          <span className="modal-kicker">WORKSPACE SECURITY HISTORY</span>
+          <h2 id="audit-detail-title">Audit event details</h2>
+          <p>Review the actor, action, affected record and recorded metadata for this event.</p>
+          <div className="audit-detail-grid">
+            <div><span>Action</span><strong>{selectedAuditLog.action.replaceAll("_"," ")}</strong></div>
+            <div><span>Date & time</span><strong>{new Date(selectedAuditLog.createdAt).toLocaleString()}</strong></div>
+            <div><span>Performed by</span><strong>{selectedAuditLog.user?.name ?? "System"}</strong><small>{selectedAuditLog.user?.email ?? "Automated system event"}</small></div>
+            <div><span>Record</span><strong>{selectedAuditLog.entityType}</strong><small>{selectedAuditLog.entityId ?? "No record ID"}</small></div>
+          </div>
+          <div className="audit-metadata-section"><div><strong>Event metadata</strong><span>Structured event payload</span></div><pre className="audit-metadata">{JSON.stringify(selectedAuditLog.metadata, null, 2)}</pre></div>
+          <div className="audit-modal-footer"><button className="btn secondary" type="button" onClick={() => setSelectedAuditLog(null)}>Close details</button></div>
+        </section>
+      </div>}
     if (active === "Payroll") {
       if (!canManageAccounts) return <section className="workspace-view"><div className="view-intro"><div><h2>Compensation</h2><p>Compensation information is restricted to authorized HR and workspace administrators.</p></div></div><div className="panel simple-panel"><h2>Restricted information</h2><p>Ask your workspace HR team if you need help with your compensation details.</p></div></section>;
       const money = (record: CompensationRecord) => new Intl.NumberFormat(undefined, { style: "currency", currency: record.currency, maximumFractionDigits: 2 }).format(Number(record.amount));
