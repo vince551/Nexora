@@ -1915,7 +1915,7 @@ app.post("/api/assets/:assetId/return", requireAuth, requireOrganization, requir
   const returned = await prisma.$transaction(async tx => {
     const changed = await tx.assetAssignment.updateMany({
       where: { id: assignment.id, organizationId: req.organizationId!, returnedAt: null },
-      data: { returnedAt: new Date(), returnCondition: parsed.data.returnCondition, notes: parsed.data.notes ? [assignment.notes, parsed.data.notes].filter(Boolean).join("\\n") : assignment.notes },
+      data: { returnedAt: new Date(), returnCondition: parsed.data.returnCondition, notes: parsed.data.notes ? [assignment.notes, parsed.data.notes].filter(Boolean).join("\n") : assignment.notes },
     });
     if (changed.count !== 1) return null;
     const record = await tx.assetAssignment.findUnique({ where: { id: assignment.id } });
@@ -3574,8 +3574,8 @@ app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOr
 const canManageShifts = (role?: MembershipRole) => Boolean(role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role));
 const shiftTemplateSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  startTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
-  endTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   breakMinutes: z.number().int().min(0).max(240).default(0),
   daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).default([]),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#2563eb"),
@@ -3583,7 +3583,7 @@ const shiftTemplateSchema = z.object({
 const workShiftSchema = z.object({
   employeeId: z.string().min(1),
   templateId: z.string().min(1).nullable().optional(),
-  shiftDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  shiftDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startAt: z.string().datetime(),
   endAt: z.string().datetime(),
   breakMinutes: z.number().int().min(0).max(240).default(0),
@@ -3760,7 +3760,7 @@ app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shi
 
 app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can generate timesheets." });
-  const parsed = z.object({ employeeId: z.string().min(1), periodStart: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/) }).safeParse(req.body);
+  const parsed = z.object({ employeeId: z.string().min(1), periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose an employee and a valid week starting date." });
   const periodStart = parseAttendanceDate(parsed.data.periodStart);
   if (!periodStart) return res.status(400).json({ success: false, message: "Enter a valid week starting date." });
