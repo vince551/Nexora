@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, Save } from "lucide-react";
 import { apiRequest } from "./lib/api";
+import nexoraLogo from "../logo.jpg";
 import "./billing.css";
 
 type BillingProfile = {
@@ -131,7 +132,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
       @media(max-width:520px){body{padding:10px 6px}.brand{padding:24px 18px 20px}.receipt-body{padding:22px 20px 24px}.meta{gap:8px}.meta-card{padding:10px}.grand-total strong{font-size:17px}}
       @media print{body{background:#fff;padding:0}.receipt{max-width:none;border:0;border-radius:0;box-shadow:none}.brand{background:#f8fafc!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.grand-total{background:#142747!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.actions{display:none}@page{size:auto;margin:12mm}}
     </style></head><body><main class="receipt">
-      <header class="brand"><img class="logo" src="https://raw.githubusercontent.com/vince551/Nexora/main/logo.jpg" alt="Nexora logo" onerror="this.style.display='none'"><p class="brand-name">NEXORA</p><p class="brand-tag">WORKFORCE MANAGEMENT PLATFORM</p></header>
+      <header class="brand"><img class="logo" src="${nexoraLogo}" alt="Nexora logo" onerror="this.style.display='none'"><p class="brand-name">NEXORA</p><p class="brand-tag">WORKFORCE MANAGEMENT PLATFORM</p></header>
       <div class="receipt-body">
         <div class="receipt-title"><h1>INVOICE RECEIPT</h1><span class="status">${safe(invoice.status.replace(/_/g, " "))}</span><div class="invoice-number">${safe(invoice.invoiceNumber)}</div></div>
         <hr class="rule">
