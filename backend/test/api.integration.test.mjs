@@ -1673,9 +1673,11 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(duplicateInvoiceRequest.data.invoice.id, invoiceRequest.data.invoice.id,
     "Repeated invoice requests for the same open plan must return the existing invoice.");
   assert.equal(duplicateInvoiceRequest.data.existing, true);
+  const professionalPlanForBilling = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlanForBilling);
   const conflictingInvoiceRequest = await api("/api/billing/invoices", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { planId: "plan_professional", billingInterval: "MONTHLY" },
+    body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
   });
   assert.equal(conflictingInvoiceRequest.response.status, 409,
     "A workspace cannot create a second open invoice for a different plan.");
