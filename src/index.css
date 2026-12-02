@@ -974,3 +974,9 @@ table thead th,
 @media(max-width:560px){.audit-meta-grid{grid-template-columns:1fr}.audit-meta-row{grid-template-columns:1fr;gap:3px}}
 
 @media(max-width:560px){.audit-detail-modal{padding:24px 16px}.audit-detail-grid{grid-template-columns:1fr}.audit-metadata-section>div{align-items:flex-start;flex-direction:column;gap:4px}}
+
+
+/* Keep plan-restricted workspace modules discoverable without granting access. */
+.nav-item-locked{color:#8792a5;opacity:.88}
+.nav-item-locked:hover{background:#f5f7fb;color:#68758b}
+.nav-lock-label{margin-left:auto;padding:3px 6px;border:1px solid #e6eaf1;border-radius:6px;background:#f7f8fb;color:#8993a5;font-size:9px;font-weight:700;line-height:1.2;white-space:nowrap}
