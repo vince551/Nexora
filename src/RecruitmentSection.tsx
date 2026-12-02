@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { apiRequest } from "./lib/api";
 import "./recruitment.css";
 
@@ -40,23 +40,36 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
   const [source, setSource] = useState("DIRECT");
   const [resumeUrl, setResumeUrl] = useState("");
   const [applicantNotes, setApplicantNotes] = useState("");
+  const loadSequence = useRef(0);
 
-  async function loadData() {
-    if (!organizationId) return;
+  const loadData = useCallback(async () => {
+    const requestId = ++loadSequence.current;
+    if (!organizationId) {
+      setJobs([]); setApplications([]); setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [jobResult, applicationResult] = await Promise.all([
         apiRequest<{ jobs: Job[] }>("/api/recruitment/jobs", {}, organizationId),
         apiRequest<{ applications: Application[] }>("/api/recruitment/applications", {}, organizationId),
       ]);
+      if (requestId !== loadSequence.current) return;
       setJobs(jobResult.jobs);
       setApplications(applicationResult.applications);
+      setNotice("");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Recruitment data could not be loaded.");
-    } finally { setLoading(false); }
-  }
+      if (requestId === loadSequence.current) setNotice(error instanceof Error ? error.message : "Recruitment data could not be loaded.");
+    } finally {
+      if (requestId === loadSequence.current) setLoading(false);
+    }
+  }, [organizationId]);
 
-  useEffect(() => { void loadData(); }, [organizationId]);
+  useEffect(() => {
+    setJobs([]); setApplications([]); setSelectedJob("ALL"); setNotice("");
+    void loadData();
+    return () => { loadSequence.current += 1; };
+  }, [loadData]);
 
   const visibleApplications = useMemo(
     () => applications.filter(application => selectedJob === "ALL" || application.jobId === selectedJob),

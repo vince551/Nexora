@@ -2364,6 +2364,14 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
   }
   const parsed = employeeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const existingEmployee = await prisma.employee.findUnique({
+    where: { organizationId_email: { organizationId: req.organizationId!, email: normalizedEmail } },
+    select: { id: true },
+  });
+  if (existingEmployee) {
+    return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
+  }
   const subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: req.organizationId! },
     include: { plan: { select: { maxEmployees: true } } },
@@ -2382,7 +2390,7 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
   try {
     const employee = await prisma.$transaction(async (tx) => {
       const created = await tx.employee.create({
-        data: { ...parsed.data, email: parsed.data.email.toLowerCase(), organizationId: req.organizationId! },
+        data: { ...parsed.data, email: normalizedEmail, organizationId: req.organizationId! },
       });
       await tx.department.upsert({
         where: { organizationId_name: { organizationId: req.organizationId!, name: created.department } },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./employee-portal.css";
@@ -35,6 +35,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const [leaveReason, setLeaveReason] = useState("");
   const [profileName, setProfileName] = useState(user?.name ?? "");
   const [profileEmail, setProfileEmail] = useState(user?.email ?? "");
+  const portalLoadSequence = useRef(0);
 
   const today = new Date().toISOString().slice(0,10);
   const monthStart = new Date(); monthStart.setDate(1);
@@ -45,6 +46,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const money = (value: string | number, currency: string) => new Intl.NumberFormat(undefined,{style:"currency",currency,maximumFractionDigits:2}).format(Number(value));
 
   const loadPortal = useCallback(async () => {
+    const requestId = ++portalLoadSequence.current;
     setLoading(true); setError("");
     const tasks = await Promise.allSettled([
       apiRequest<{employee:Employee}>("/api/my-employee", {}, organizationId),
@@ -55,6 +57,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
       apiRequest<{statements:Statement[]}>("/api/my-payroll-statements", {}, organizationId),
       apiRequest<{balances:Array<{leaveTypes:Array<{type:string;entitlement:number;usedDays:number;pendingDays:number;remainingDays:number;isPaid:boolean}>}>}>("/api/leave-balances?year="+new Date().getFullYear(), {}, organizationId),
     ]);
+    if (requestId !== portalLoadSequence.current) return;
     if (tasks[0].status === "fulfilled") setEmployee(tasks[0].value.employee);
     else setError(tasks[0].reason instanceof Error ? tasks[0].reason.message : "Your employee profile could not be loaded.");
     if (tasks[1].status === "fulfilled") setAttendance(tasks[1].value.records);
@@ -66,7 +69,10 @@ export default function EmployeePortal({ organizationId, organizationName, user,
     setLoading(false);
   }, [organizationId, from, to, today]);
 
-  useEffect(() => { void loadPortal(); }, [loadPortal]);
+  useEffect(() => {
+    setEmployee(null); setAttendance([]); setLeave([]); setShifts([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
+  }, [organizationId]);
+  useEffect(() => { void loadPortal(); return () => { portalLoadSequence.current += 1; }; }, [loadPortal]);
   useEffect(() => { setProfileName(user?.name ?? ""); setProfileEmail(user?.email ?? ""); }, [user?.name,user?.email]);
 
   const todayRecord = attendance.find(item => item.date.slice(0,10) === today);
