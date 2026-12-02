@@ -1638,5 +1638,66 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const markAllNotificationsRead = await api("/api/notifications/read-all", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST" });
   assert.equal(markAllNotificationsRead.response.status, 200);
 
+  const billingProfileBeforeSave = await api("/api/billing/profile", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(billingProfileBeforeSave.response.status, 200);
+  const employeeBillingProfileDenied = await api("/api/billing/profile", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PUT", body: { legalName: "CI Test Company Ltd", billingEmail: "billing@nexora.test" } });
+  assert.equal(employeeBillingProfileDenied.response.status, 403);
+  const savedBillingProfile = await api("/api/billing/profile", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT",
+    body: { legalName: "CI Test Company Ltd", billingEmail: "billing@nexora.test", billingPhone: "0712345678", address: "Nairobi, Kenya", taxPin: "P000000000A", billingContactName: "CI Billing Contact" },
+  });
+  assert.equal(savedBillingProfile.response.status, 200, JSON.stringify(savedBillingProfile.data));
+  const invalidBillingProfile = await api("/api/billing/profile", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT",
+    body: { legalName: "CI Test Company Ltd", billingEmail: "not-an-email" },
+  });
+  assert.equal(invalidBillingProfile.response.status, 400);
+
+  const freePlanForBilling = await prisma.subscriptionPlan.findUnique({ where: { code: "free" } });
+  assert.ok(freePlanForBilling);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: freePlanForBilling.id, billingInterval: "MONTHLY" },
+  });
+  const invoiceRequest = await api("/api/billing/invoices", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { planId: starterPlan.id, billingInterval: "MONTHLY" },
+  });
+  assert.equal(invoiceRequest.response.status, 201, JSON.stringify(invoiceRequest.data));
+  assert.equal(invoiceRequest.data.invoice.billingSnapshot.legalName, "CI Test Company Ltd");
+  const duplicateInvoiceRequest = await api("/api/billing/invoices", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { planId: starterPlan.id, billingInterval: "MONTHLY" },
+  });
+  assert.equal(duplicateInvoiceRequest.response.status, 200);
+  assert.equal(duplicateInvoiceRequest.data.invoice.id, invoiceRequest.data.invoice.id,
+    "Repeated invoice requests for the same open plan must return the existing invoice.");
+  assert.equal(duplicateInvoiceRequest.data.existing, true);
+  const professionalPlanForBilling = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlanForBilling);
+  const conflictingInvoiceRequest = await api("/api/billing/invoices", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
+  });
+  assert.equal(conflictingInvoiceRequest.response.status, 409,
+    "A workspace cannot create a second open invoice for a different plan.");
+  const invoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(invoices.response.status, 200);
+  assert.ok(invoices.data.invoices.some(invoice => invoice.id === invoiceRequest.data.invoice.id));
+  const employeeInvoicesDenied = await api("/api/billing/invoices", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeeInvoicesDenied.response.status, 403);
+  const paymentAttemptDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/mpesa`, {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
+    body: { phoneNumber: "0712345678" },
+  });
+  assert.equal(paymentAttemptDenied.response.status, 403,
+    "Employee accounts cannot initiate subscription payments.");
+  const invalidPhonePayment = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/mpesa`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { phoneNumber: "not-a-phone" },
+  });
+  assert.equal(invalidPhonePayment.response.status, 400,
+    "Invalid phone numbers must be rejected before any payment provider request.");
+
 
 });
