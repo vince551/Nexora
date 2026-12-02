@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, LoaderCircle, MessageCircle, ShieldCheck, Users } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { apiRequest } from "./lib/api";
@@ -82,6 +82,7 @@ function AuthScreen({ children }: Props) {
     {mode !== "invite" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
     {mode === "invite" && <div className="auth-switch">Already have a Nexora account? <button onClick={()=>{setError("");setMode("signin")}}>Sign in to accept this invitation</button></div>}
     {mode === "invite" && <div className="auth-foot"><ShieldCheck size={14}/> Invitation links are single-use and expire after 7 days.</div>}
+    <a className="auth-channel-link" href="https://whatsapp.com/channel/0029VbDkxZqCHDyeqVUgsE1q" target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/><span><strong>Follow Nexora on WhatsApp</strong><small>Product news, feature releases and service updates</small></span><ArrowRight size={15}/></a>
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
   </section></main>;
 }
