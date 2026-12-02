@@ -18,7 +18,6 @@ type AuthContextValue = {
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateOrganizationName: (organizationId: string, name: string) => void;
   selectOrganization: (organizationId: string) => void;
-  createOrganization: (name: string) => Promise<void>;
   updateOrganizationLogo: (organizationId: string, logoData: string | null) => void;
 };
 
@@ -87,13 +86,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOrganizations(current => current.map(org => org.id === organizationId ? { ...org, logoData } : org));
     setActiveOrganization(current => current?.id === organizationId ? { ...current, logoData } : current);
   }
-  async function createOrganization(name: string) {
-    await apiRequest("/api/organizations", { method: "POST", body: JSON.stringify({ name }) });
-    const refreshed = await apiRequest<{ organizations: NexoraOrganization[] }>("/api/auth/me");
-    setOrganizations(refreshed.organizations);
-    const created = refreshed.organizations.find(org => !organizations.some(existing => existing.id === org.id));
-    setActiveOrganization(created ?? refreshed.organizations[refreshed.organizations.length - 1] ?? null);
-  }
   function updateOrganizationName(organizationId: string, name: string) {
     setOrganizations(current => current.map(org => org.id === organizationId ? { ...org, name } : org));
     setActiveOrganization(current => current?.id === organizationId ? { ...current, name } : current);
@@ -104,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
   const value = useMemo(() => ({
-    user, organizations, activeOrganization, loading, login, register, acceptInvitation, acceptExistingInvitation, logout, updateProfile, changePassword, updateOrganizationName, createOrganization, updateOrganizationLogo,
+    user, organizations, activeOrganization, loading, login, register, acceptInvitation, acceptExistingInvitation, logout, updateProfile, changePassword, updateOrganizationName, updateOrganizationLogo,
     selectOrganization: (id: string) => setActiveOrganization(organizations.find((org) => org.id === id) ?? null),
   }), [user, organizations, activeOrganization, loading]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
