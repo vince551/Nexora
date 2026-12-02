@@ -210,6 +210,52 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   await prisma.organizationSubscription.update({
     where: { organizationId: tenantA.organizationId },
+    data: { status: "ACTIVE", currentPeriodEnd: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000) },
+  });
+  const expiredWorkspaceRead = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId,
+  });
+  assert.equal(expiredWorkspaceRead.response.status, 200, "Expired paid workspaces retain read access.");
+  const expiredWorkspaceWrite = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(expiredWorkspaceWrite.response.status, 402);
+  assert.equal(expiredWorkspaceWrite.data.code, "SUBSCRIPTION_READ_ONLY");
+  const expiredInvoiceRecovery = await api("/api/billing/invoices", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(expiredInvoiceRecovery.response.status, 200,
+    "Expired workspaces can still access invoice generation to renew.");
+  assert.equal(expiredInvoiceRecovery.data.invoice.id, billingInvoiceId);
+  const expiredBillingProfileRecovery = await api("/api/billing/profile", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT",
+    body: { legalName: "CI Workspace Tenant A Ltd", billingEmail: "accounts-tenant-a@nexora.test", billingPhone: "+254700000001", address: "Nairobi, Kenya", taxPin: "P000000000X", billingContactName: "Finance Test" },
+  });
+  assert.equal(expiredBillingProfileRecovery.response.status, 200,
+    "Expired workspaces can still update billing details.");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "ACTIVE", currentPeriodEnd: new Date(Date.now() + 1 * 24 * 60 * 60 * 1000) },
+  });
+  const currentWorkspaceWrite = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(currentWorkspaceWrite.response.status, 400,
+    "An active subscription within its paid period must not be blocked by subscription expiry.");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "PAST_DUE", currentPeriodEnd: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000) },
+  });
+  const gracePeriodWorkspaceWrite = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(gracePeriodWorkspaceWrite.response.status, 400,
+    "Past-due workspaces retain write access during the seven-day grace period.");
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
     data: { status: "PAST_DUE", currentPeriodEnd: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) },
   });
   const overdueWorkspaceWrite = await api("/api/employees", {
