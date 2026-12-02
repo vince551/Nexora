@@ -721,6 +721,58 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const employeeCountAfterDuplicate = await prisma.employee.count({ where: { organizationId: tenantA.organizationId } });
   assert.equal(employeeCountAfterDuplicate, employeeCountBeforeDuplicate, "A duplicate employee submission must not create another record.");
 
+  const listedEmployeesA = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId,
+  });
+  assert.equal(listedEmployeesA.response.status, 200, JSON.stringify(listedEmployeesA.data));
+  assert.ok(listedEmployeesA.data.employees.some(employee => employee.id === employeeA.data.employee.id),
+    "The employee directory must return persisted records for the active workspace.");
+  const listedEmployeesB = await api("/api/employees", {
+    token: tenantB.token, organizationId: tenantB.organizationId,
+  });
+  assert.equal(listedEmployeesB.response.status, 200);
+  assert.ok(!listedEmployeesB.data.employees.some(employee => employee.id === employeeA.data.employee.id),
+    "Employee records must not appear in another organization's directory.");
+
+  const updatedEmployee = await api(`/api/employees/${employeeA.data.employee.id}`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { jobTitle: "Senior Engineer", department: "Platform", status: "ON_LEAVE" },
+  });
+  assert.equal(updatedEmployee.response.status, 200, JSON.stringify(updatedEmployee.data));
+  assert.equal(updatedEmployee.data.employee.jobTitle, "Senior Engineer");
+  assert.equal(updatedEmployee.data.employee.department, "Platform");
+  assert.equal(updatedEmployee.data.employee.status, "ON_LEAVE");
+  const persistedEmployeeUpdate = await prisma.employee.findFirst({
+    where: { id: employeeA.data.employee.id, organizationId: tenantA.organizationId },
+  });
+  assert.equal(persistedEmployeeUpdate.jobTitle, "Senior Engineer",
+    "Employee edits must persist to the database.");
+  assert.equal(persistedEmployeeUpdate.status, "ON_LEAVE");
+
+  const crossTenantEmployeeUpdate = await api(`/api/employees/${employeeA.data.employee.id}`, {
+    token: tenantB.token, organizationId: tenantB.organizationId, method: "PATCH",
+    body: { jobTitle: "Unauthorized change" },
+  });
+  assert.equal(crossTenantEmployeeUpdate.response.status, 404,
+    "A different organization must not update an employee by guessing its ID.");
+
+  const temporaryEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "CI Offboarding Employee", email: "ci-offboarding@nexora.test", jobTitle: "Assistant", department: "Operations" },
+  });
+  assert.equal(temporaryEmployee.response.status, 201, JSON.stringify(temporaryEmployee.data));
+  const terminatedEmployee = await api(`/api/employees/${temporaryEmployee.data.employee.id}`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "TERMINATED" },
+  });
+  assert.equal(terminatedEmployee.response.status, 200, JSON.stringify(terminatedEmployee.data));
+  assert.equal(terminatedEmployee.data.employee.status, "TERMINATED",
+    "Employee removal from active workforce is handled through auditable offboarding, not destructive deletion.");
+  const offboardingAudit = await prisma.auditLog.findFirst({
+    where: { organizationId: tenantA.organizationId, entityType: "Employee", entityId: temporaryEmployee.data.employee.id, action: "EMPLOYEE_UPDATED" },
+  });
+  assert.ok(offboardingAudit, "Employee status changes must be recorded in the audit log.");
+
   const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
   assert.ok(professionalPlan);
   await prisma.organizationSubscription.update({
