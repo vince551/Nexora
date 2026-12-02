@@ -397,7 +397,6 @@ const compensationSchema = z.object({
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   notes: z.string().trim().max(500).default(""),
 });
-const createOrganizationSchema = z.object({ name: z.string().trim().min(2).max(120) });
 const workspaceLogoSchema = z.object({ logoData: z.string().max(1400000).nullable() });
 const workspaceSettingsSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -1415,23 +1414,6 @@ app.post("/api/notifications/read-all", requireAuth, requireOrganization, asyncR
   return res.json({ success: true });
 }));
 
-app.post("/api/organizations", requireAuth, asyncRoute(async (req, res) => {
-  const parsed = createOrganizationSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "Workspace name must be between 2 and 120 characters." });
-  const name = parsed.data.name;
-  const baseSlug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "workspace";
-  const slug = baseSlug + "-" + randomBytes(3).toString("hex");
-  const organization = await prisma.$transaction(async (tx) => {
-    const created = await tx.organization.create({ data: { name, slug } });
-    const freePlan = await tx.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
-    if (!freePlan) throw new Error("The Free subscription plan has not been seeded.");
-    await tx.organizationSubscription.create({ data: { organizationId: created.id, planId: freePlan.id } });
-    await tx.membership.create({ data: { userId: req.userId!, organizationId: created.id, role: "OWNER" } });
-    await tx.auditLog.create({ data: { organizationId: created.id, userId: req.userId!, action: "WORKSPACE_CREATED", entityType: "Organization", entityId: created.id, metadata: { name } } });
-    return created;
-  });
-  return res.status(201).json({ success: true, organization: { id: organization.id, name: organization.name, slug: organization.slug, logoData: organization.logoData, role: "OWNER" } });
-}));
 
 app.patch("/api/settings/logo", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can update the company logo." });
