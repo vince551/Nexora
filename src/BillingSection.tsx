@@ -45,6 +45,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
 
   async function load() {
     setLoading(true); setError("");
@@ -119,6 +120,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
     <div className="billing-heading"><div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
     {error && <div className="billing-alert error"><AlertCircle size={16}/>{error}</div>}
     {success && <div className="billing-alert success"><CheckCircle2 size={16}/>{success}</div>}
+    {openInvoice && <div className="billing-alert info"><AlertCircle size={16}/><span><strong>Unresolved invoice: {openInvoice.invoiceNumber}.</strong> {openInvoice.status === "OVERDUE" ? "This invoice is overdue." : "This invoice is still open."} Use the invoice listed below to review its payment status. Nexora will not create another upgrade invoice until this one is resolved.</span></div>}
     {loading ? <div className="billing-panel"><LoaderCircle className="spin" size={20}/> Loading billing records…</div> : <>
       <form className="billing-panel billing-form" onSubmit={saveProfile}>
         <div className="billing-panel-title"><div><h3>Company billing profile</h3><p>These details are saved as a snapshot on each new invoice.</p></div><button className="btn primary" type="submit" disabled={saving}>{saving?<LoaderCircle className="spin" size={16}/>:<Save size={16}/>} Save details</button></div>
@@ -132,7 +134,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
         </div>
       </form>
       <div className="billing-panel">
-        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
+        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice||!!openInvoice}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {openInvoice?"Resolve existing invoice first":selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
         <div className="billing-upgrade-controls">
           <label>Plan<select value={selectedPlan?.id ?? ""} onChange={e=>onSelectPlan(e.target.value)}>{availablePlans.map(plan=><option key={plan.id} value={plan.id}>{plan.name} · {plan.monthlyPrice===null?"Custom":money(plan.currency,plan.monthlyPrice)+"/month"}</option>)}</select></label>
           <label>Billing interval<select value={billingInterval} onChange={e=>setBillingInterval(e.target.value as "MONTHLY"|"YEARLY")}><option value="MONTHLY">Monthly</option><option value="YEARLY" disabled={!selectedPlan?.yearlyPrice}>Yearly</option></select></label>
