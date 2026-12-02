@@ -3843,6 +3843,37 @@ app.get("/api/audit-logs", requireAuth, requireOrganization, requireFeature("aud
   return res.json({ success: true, logs });
 }));
 
+
+const supportTicketSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  category: z.enum(["ACCOUNT", "TECHNICAL", "BILLING", "ONBOARDING", "OTHER"]),
+  subject: z.string().trim().min(4).max(140),
+  message: z.string().trim().min(15).max(4000),
+});
+const supportTicketLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
+
+app.post("/api/support/tickets", supportTicketLimiter, asyncRoute(async (req, res) => {
+  const parsed = supportTicketSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the support request and try again." });
+  const reference = `NX-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
+  const ticket = await prisma.supportTicket.create({ data: { ...parsed.data, reference } });
+  return res.status(201).json({ success: true, ticket: { reference: ticket.reference, createdAt: ticket.createdAt } });
+}));
+
+app.get("/api/platform/support/tickets", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const tickets = await prisma.supportTicket.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
+  return res.json({ success: true, tickets });
+}));
+
+app.patch("/api/platform/support/tickets/:ticketId", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = z.object({ status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid ticket status." });
+  const ticket = await prisma.supportTicket.updateMany({ where: { id: req.params.ticketId }, data: { status: parsed.data.status } });
+  if (!ticket.count) return res.status(404).json({ success: false, message: "Support ticket not found." });
+  return res.json({ success: true });
+}));
+
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const message = err instanceof Error ? err.message : "Unexpected server error.";
   if (message.includes("CORS")) return res.status(403).json({ success: false, message: "Origin is not allowed." });
