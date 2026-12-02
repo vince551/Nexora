@@ -1312,3 +1312,11 @@ table thead th,
 /* Nexora support centre */
 .support-modal{width:min(620px,calc(100vw - 32px));max-height:min(90vh,820px);overflow:auto}.support-form{display:grid;gap:15px}.support-form label{display:grid;gap:7px;font-size:13px;font-weight:600;color:var(--text-primary,#172033)}.support-form input,.support-form select,.support-form textarea{width:100%;min-width:0;border:1px solid var(--border,#dbe2ea);border-radius:10px;background:var(--surface,#fff);padding:11px 12px;color:inherit;font:inherit}.support-form textarea{resize:vertical}.support-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.support-contact-row a{display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none;font-size:13px;flex-wrap:wrap}.support-contact-row a span{color:var(--muted,#667085)}.support-success{text-align:center;padding:28px 8px}.support-success>svg{color:#16a36a}.support-success h3{margin:12px 0 6px}.support-success p{line-height:1.6}.support-backdrop{z-index:1000}@media(max-width:560px){.support-form-grid{grid-template-columns:1fr}.support-modal{padding:22px}}
 \n.support-inbox{display:grid;gap:12px}.support-ticket{border:1px solid var(--border,#dbe2ea);border-radius:12px;padding:13px;display:grid;gap:8px}.support-ticket-heading{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.support-ticket p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.support-ticket small{color:var(--muted,#667085)}.support-ticket select{max-width:180px;padding:8px;border-radius:8px}\n
+
+.auth-channel-link{display:flex;align-items:center;gap:12px;margin-top:18px;padding:13px 14px;border:1px solid rgba(22,163,106,.22);border-radius:14px;background:rgba(22,163,106,.055);color:var(--ink);text-decoration:none;transition:border-color .18s ease,background .18s ease,transform .18s ease}
+.auth-channel-link:hover{border-color:rgba(22,163,106,.5);background:rgba(22,163,106,.09);transform:translateY(-1px)}
+.auth-channel-link>svg:first-child{flex:0 0 auto;color:#16a36a}
+.auth-channel-link>svg:last-child{margin-left:auto;color:var(--muted)}
+.auth-channel-link span{display:grid;gap:3px;min-width:0}
+.auth-channel-link strong{font-size:13px;font-weight:700}
+.auth-channel-link small{font-size:11px;line-height:1.45;color:var(--muted)}
