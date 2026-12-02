@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./shifts.css";
@@ -46,9 +46,14 @@ export default function ShiftsSection({ organizationId, role }: Props) {
   const [loading,setLoading] = useState(true);
   const [saving,setSaving] = useState(false);
   const [notice,setNotice] = useState("");
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
-    if (!organizationId) return;
+    const requestId = ++loadSequence.current;
+    if (!organizationId) {
+      setEmployees([]); setTemplates([]); setShifts([]); setTimesheets([]); setSwapRequests([]); setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [peopleResult, shiftResult, sheetResult, templateResult, swapResult] = await Promise.all([
@@ -58,17 +63,21 @@ export default function ShiftsSection({ organizationId, role }: Props) {
         manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
         apiRequest<{requests:SwapRequest[]}>("/api/shift-swaps",{},organizationId),
       ]);
+      if (requestId !== loadSequence.current) return;
       setEmployees(peopleResult.employees.filter(p=>p.status==="ACTIVE"));
       setShifts(shiftResult.shifts);
       setTimesheets(sheetResult.timesheets);
       setSwapRequests(swapResult.requests);
       setTemplates(templateResult.templates);
       setEmployeeId(current=>current || peopleResult.employees[0]?.id || "");
-    } catch(error) { setNotice(error instanceof Error ? error.message : "Could not load shift records."); }
-    finally { setLoading(false); }
+    } catch(error) { if(requestId===loadSequence.current) setNotice(error instanceof Error ? error.message : "Could not load shift records."); }
+    finally { if(requestId===loadSequence.current) setLoading(false); }
   },[organizationId,from,manager]);
 
-  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{
+    setEmployees([]); setTemplates([]); setShifts([]); setTimesheets([]); setSwapRequests([]); setEmployeeId(""); setNotice("");
+  },[organizationId]);
+  useEffect(()=>{void load(); return ()=>{loadSequence.current += 1;};},[load]);
 
   const selectedTemplate = useMemo(()=>templates.find(t=>t.id===templateId),[templates,templateId]);
   useEffect(()=>{ if(selectedTemplate){setStartTime(selectedTemplate.startTime);setEndTime(selectedTemplate.endTime);setBreakMinutes(selectedTemplate.breakMinutes);} },[selectedTemplate]);
