@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { apiRequest } from "./lib/api";
 import "./recruitment.css";
 
@@ -42,7 +42,7 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
   const [applicantNotes, setApplicantNotes] = useState("");
   const loadSequence = useRef(0);
 
-  async function loadData() {
+  const loadData = useCallback(async () => {
     const requestId = ++loadSequence.current;
     if (!organizationId) {
       setJobs([]); setApplications([]); setLoading(false);
@@ -63,13 +63,13 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
     } finally {
       if (requestId === loadSequence.current) setLoading(false);
     }
-  }
+  }, [organizationId]);
 
   useEffect(() => {
     setJobs([]); setApplications([]); setSelectedJob("ALL"); setNotice("");
     void loadData();
     return () => { loadSequence.current += 1; };
-  }, [organizationId]);
+  }, [loadData]);
 
   const visibleApplications = useMemo(
     () => applications.filter(application => selectedJob === "ALL" || application.jobId === selectedJob),
