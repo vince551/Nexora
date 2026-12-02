@@ -1642,11 +1642,11 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(billingProfileBeforeSave.response.status, 200);
   const employeeBillingProfileDenied = await api("/api/billing/profile", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PUT", body: { legalName: "CI Test Company Ltd", billingEmail: "billing@nexora.test" } });
   assert.equal(employeeBillingProfileDenied.response.status, 403);
-  const billingProfile = await api("/api/billing/profile", {
+  const savedBillingProfile = await api("/api/billing/profile", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT",
     body: { legalName: "CI Test Company Ltd", billingEmail: "billing@nexora.test", billingPhone: "0712345678", address: "Nairobi, Kenya", taxPin: "P000000000A", billingContactName: "CI Billing Contact" },
   });
-  assert.equal(billingProfile.response.status, 200, JSON.stringify(billingProfile.data));
+  assert.equal(savedBillingProfile.response.status, 200, JSON.stringify(savedBillingProfile.data));
   const invalidBillingProfile = await api("/api/billing/profile", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT",
     body: { legalName: "CI Test Company Ltd", billingEmail: "not-an-email" },
