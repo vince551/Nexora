@@ -1426,4 +1426,110 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(duplicateCheckOut.response.status, 409,
     "An employee cannot check out twice after the day's record is closed.");
+  const shiftTemplate = await api("/api/shifts/templates", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "CI Day Shift", startTime: "09:00", endTime: "17:00", breakMinutes: 30, daysOfWeek: [1, 2, 3, 4, 5], color: "#2563eb" },
+  });
+  assert.equal(shiftTemplate.response.status, 201, JSON.stringify(shiftTemplate.data));
+  const duplicateShiftTemplate = await api("/api/shifts/templates", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "CI Day Shift", startTime: "09:00", endTime: "17:00" },
+  });
+  assert.equal(duplicateShiftTemplate.response.status, 409);
+  const invalidShiftTemplate = await api("/api/shifts/templates", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "CI Invalid Shift", startTime: "9am", endTime: "5pm" },
+  });
+  assert.equal(invalidShiftTemplate.response.status, 400,
+    "Shift template time fields must reject invalid clock values.");
+
+  const futureShiftDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  const shiftStartAt = new Date(`${futureShiftDate}T09:00:00.000Z`).toISOString();
+  const shiftEndAt = new Date(`${futureShiftDate}T17:00:00.000Z`).toISOString();
+  const assignedShift = await api("/api/shifts", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, templateId: shiftTemplate.data.template.id, shiftDate: futureShiftDate, startAt: shiftStartAt, endAt: shiftEndAt, breakMinutes: 30 },
+  });
+  assert.equal(assignedShift.response.status, 201, JSON.stringify(assignedShift.data));
+  const invalidShiftDate = await api("/api/shifts", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, shiftDate: "2026-99-99", startAt: shiftStartAt, endAt: shiftEndAt },
+  });
+  assert.equal(invalidShiftDate.response.status, 400,
+    "Shift assignment must reject malformed calendar dates.");
+  const overlappingShift = await api("/api/shifts", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, shiftDate: futureShiftDate, startAt: new Date(new Date(shiftStartAt).getTime() + 60 * 60000).toISOString(), endAt: shiftEndAt },
+  });
+  assert.equal(overlappingShift.response.status, 409,
+    "Overlapping assignments for the same employee must be rejected.");
+  const shiftsInRange = await api(`/api/shifts?from=${futureShiftDate}&to=${futureShiftDate}`, {
+    token: tenantA.token, organizationId: tenantA.organizationId,
+  });
+  assert.equal(shiftsInRange.response.status, 200, JSON.stringify(shiftsInRange.data));
+  assert.ok(shiftsInRange.data.shifts.some(shift => shift.id === assignedShift.data.shift.id));
+  const employeeCannotAssignShift = await api("/api/shifts", {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, shiftDate: futureShiftDate, startAt: shiftStartAt, endAt: shiftEndAt },
+  });
+  assert.equal(employeeCannotAssignShift.response.status, 403,
+    "Employees cannot assign shifts to other employees.");
+  const completedShift = await api(`/api/shifts/${assignedShift.data.shift.id}/status`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "COMPLETED" },
+  });
+  assert.equal(completedShift.response.status, 200);
+  assert.equal(completedShift.data.shift.status, "COMPLETED");
+
+  const todayForTimesheet = new Date();
+  const weekStart = new Date(Date.UTC(
+    todayForTimesheet.getUTCFullYear(), todayForTimesheet.getUTCMonth(),
+    todayForTimesheet.getUTCDate() - ((todayForTimesheet.getUTCDay() + 6) % 7),
+  ));
+  await prisma.attendance.update({
+    where: { id: checkIn.data.record.id },
+    data: {
+      checkInAt: new Date(`${attendanceDate}T09:00:00.000Z`),
+      checkOutAt: new Date(`${attendanceDate}T17:00:00.000Z`),
+    },
+  });
+  const timesheetPeriodStart = weekStart.toISOString().slice(0, 10);
+  const generatedTimesheet = await api("/api/timesheets/generate", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, periodStart: timesheetPeriodStart },
+  });
+  assert.equal(generatedTimesheet.response.status, 201, JSON.stringify(generatedTimesheet.data));
+  assert.equal(generatedTimesheet.data.timesheet.regularMinutes, 480);
+  assert.equal(generatedTimesheet.data.timesheet.overtimeMinutes, 0);
+  const invalidTimesheetPeriod = await api("/api/timesheets/generate", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, periodStart: "2026-99-99" },
+  });
+  assert.equal(invalidTimesheetPeriod.response.status, 400,
+    "Timesheet generation must reject malformed calendar dates.");
+  const regeneratedTimesheet = await api("/api/timesheets/generate", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, periodStart: timesheetPeriodStart },
+  });
+  assert.equal(regeneratedTimesheet.response.status, 201);
+  assert.equal(regeneratedTimesheet.data.timesheet.id, generatedTimesheet.data.timesheet.id,
+    "Regenerating a draft timesheet must update the same record rather than duplicate it.");
+  const submittedTimesheet = await api(`/api/timesheets/${generatedTimesheet.data.timesheet.id}/submit`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+  });
+  assert.equal(submittedTimesheet.response.status, 200);
+  assert.equal(submittedTimesheet.data.timesheet.status, "SUBMITTED");
+  const approvedTimesheet = await api(`/api/timesheets/${generatedTimesheet.data.timesheet.id}/review`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "CI verification" },
+  });
+  assert.equal(approvedTimesheet.response.status, 200);
+  assert.equal(approvedTimesheet.data.timesheet.status, "APPROVED");
+  const lockedTimesheetRegeneration = await api("/api/timesheets/generate", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: attendanceEmployee.id, periodStart: timesheetPeriodStart },
+  });
+  assert.equal(lockedTimesheetRegeneration.response.status, 409,
+    "Approved timesheets must not be silently regenerated.");
+
 });
