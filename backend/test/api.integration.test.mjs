@@ -454,6 +454,128 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const invoiceAfterLateFailure = await prisma.invoice.findUnique({ where: { id: successInvoice.id } });
   assert.equal(invoiceAfterLateFailure.status, "PAID");
 
+
+  // Exercise the real STK initiation route with a mocked provider response.
+  // This never contacts IntaSend or sends a phone prompt from CI.
+  const stkInvoice = await prisma.invoice.create({
+    data: {
+      organizationId: tenantB.organizationId,
+      subscriptionId: tenantBSubscription.id,
+      planId: starterPlan.id,
+      billingInterval: "MONTHLY",
+      invoiceNumber: "CI-STK-ACCEPTED-001",
+      status: "OPEN",
+      currency: "KES",
+      subtotal: 2499,
+      taxAmount: 0,
+      total: 2499,
+      description: "CI mocked STK initiation",
+      lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
+      billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
+      periodStart: new Date("2027-02-01T00:00:00.000Z"),
+      periodEnd: new Date("2027-02-28T23:59:59.999Z"),
+      dueDate: new Date("2027-01-08T00:00:00.000Z"),
+    },
+  });
+  const originalStkFetch = globalThis.fetch;
+  let stkProviderCalls = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/api/v1/payment/mpesa-stk-push/")) {
+      stkProviderCalls += 1;
+      return new Response(JSON.stringify({
+        invoice: { invoice_id: "CI-INTASEND-STK-ACCEPTED-001", state: "PENDING" },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalStkFetch(input, init);
+  };
+  let stkAccepted;
+  try {
+    stkAccepted = await api(`/api/billing/invoices/${stkInvoice.id}/pay/mpesa`, {
+      token: tenantB.token,
+      organizationId: tenantB.organizationId,
+      method: "POST",
+      body: { phoneNumber: "254700000002" },
+    });
+  } finally {
+    globalThis.fetch = originalStkFetch;
+  }
+  assert.equal(stkAccepted.response.status, 201, JSON.stringify(stkAccepted.data));
+  assert.equal(stkAccepted.data.payment.status, "PENDING");
+  assert.equal(stkProviderCalls, 1, "A fresh invoice should create exactly one mocked STK request.");
+  const acceptedStkPayment = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: stkInvoice.id, provider: "MPESA" },
+  });
+  assert.equal(acceptedStkPayment.status, "PENDING");
+  assert.equal(acceptedStkPayment.providerReference, "CI-INTASEND-STK-ACCEPTED-001");
+
+  const duplicateAcceptedStk = await api(`/api/billing/invoices/${stkInvoice.id}/pay/mpesa`, {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+    body: { phoneNumber: "254700000002" },
+  });
+  assert.equal(duplicateAcceptedStk.response.status, 409);
+  assert.equal(duplicateAcceptedStk.data.code, "PAYMENT_ALREADY_PENDING");
+  assert.equal(stkProviderCalls, 1, "Duplicate requests must not contact IntaSend again.");
+
+  // A lost provider response is ambiguous: retain the reservation and block
+  // retries rather than risking a second STK prompt or duplicate debit.
+  const unknownStkInvoice = await prisma.invoice.create({
+    data: {
+      organizationId: tenantB.organizationId,
+      subscriptionId: tenantBSubscription.id,
+      planId: starterPlan.id,
+      billingInterval: "MONTHLY",
+      invoiceNumber: "CI-STK-UNKNOWN-001",
+      status: "OPEN",
+      currency: "KES",
+      subtotal: 2499,
+      taxAmount: 0,
+      total: 2499,
+      description: "CI ambiguous STK response",
+      lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
+      billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
+      periodStart: new Date("2027-03-01T00:00:00.000Z"),
+      periodEnd: new Date("2027-03-31T23:59:59.999Z"),
+      dueDate: new Date("2027-01-08T00:00:00.000Z"),
+    },
+  });
+  let unknownStkCalls = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/api/v1/payment/mpesa-stk-push/")) {
+      unknownStkCalls += 1;
+      throw new Error("Simulated network timeout after request transmission.");
+    }
+    return originalStkFetch(input, init);
+  };
+  let unknownStkResult;
+  try {
+    unknownStkResult = await api(`/api/billing/invoices/${unknownStkInvoice.id}/pay/mpesa`, {
+      token: tenantB.token,
+      organizationId: tenantB.organizationId,
+      method: "POST",
+      body: { phoneNumber: "254700000002" },
+    });
+  } finally {
+    globalThis.fetch = originalStkFetch;
+  }
+  assert.equal(unknownStkResult.response.status, 503);
+  assert.equal(unknownStkResult.data.code, "PAYMENT_STATUS_UNKNOWN");
+  assert.equal(unknownStkCalls, 1);
+  const unknownStkPayment = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: unknownStkInvoice.id, provider: "MPESA" },
+  });
+  assert.equal(unknownStkPayment.status, "PENDING",
+    "An ambiguous provider response must keep its reservation pending for reconciliation.");
+  const blockedUnknownRetry = await api(`/api/billing/invoices/${unknownStkInvoice.id}/pay/mpesa`, {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+    body: { phoneNumber: "254700000002" },
+  });
+  assert.equal(blockedUnknownRetry.response.status, 409);
+  assert.equal(blockedUnknownRetry.data.code, "PAYMENT_ALREADY_PENDING");
+
   if (priorIntasendKey === undefined) delete process.env.INTASEND_SECRET_KEY;
   else process.env.INTASEND_SECRET_KEY = priorIntasendKey;
   if (priorWebhookChallenge === undefined) delete process.env.INTASEND_WEBHOOK_CHALLENGE;
