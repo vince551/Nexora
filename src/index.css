@@ -934,3 +934,24 @@ table thead th,
  .leave-requests-table{min-width:860px}
  .leave-requests-table th,.leave-requests-table td{padding:12px 13px}
 }
+
+
+/* Audit log detail dialog */
+.audit-view-details{display:inline-flex;align-items:center;gap:5px;border:1px solid #dfe9f7;background:#f5f9ff;color:#2563eb;border-radius:7px;padding:7px 9px;font-size:10px;font-weight:700;white-space:nowrap;transition:background .16s ease,border-color .16s ease}
+.audit-view-details:hover{background:#eaf3ff;border-color:#c8dcfa}
+.audit-modal-backdrop{z-index:120;overflow-y:auto;align-items:center}
+.audit-detail-modal{width:min(100%,680px);padding:28px;max-height:calc(100vh - 40px)}
+.audit-detail-modal>p{margin-bottom:18px}
+.audit-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0 22px}
+.audit-detail-grid>div{min-width:0;padding:13px 14px;border:1px solid #edf0f6;border-radius:10px;background:#fbfcff}
+.audit-detail-grid span,.audit-detail-grid strong,.audit-detail-grid small{display:block}
+.audit-detail-grid span{font-size:9px;letter-spacing:.7px;text-transform:uppercase;color:#929bad;font-weight:700;margin-bottom:7px}
+.audit-detail-grid strong{font-size:12px;color:#303b55;overflow-wrap:anywhere}
+.audit-detail-grid small{font-size:10px;color:#8993a7;margin-top:4px;overflow-wrap:anywhere}
+.audit-metadata-section{border:1px solid #e9edf5;border-radius:11px;overflow:hidden}
+.audit-metadata-section>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:#f8faff;border-bottom:1px solid #e9edf5}
+.audit-metadata-section>div strong{font-size:11px;color:#34405a}
+.audit-metadata-section>div span{font-size:9px;color:#929bad}
+.audit-detail-modal .audit-metadata{max-width:none;max-height:280px;overflow:auto;margin:0;padding:16px;background:#fff;border-radius:0;color:#44516a;font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.audit-modal-footer{display:flex;justify-content:flex-end;margin-top:18px}
+@media(max-width:560px){.audit-detail-modal{padding:24px 16px}.audit-detail-grid{grid-template-columns:1fr}.audit-metadata-section>div{align-items:flex-start;flex-direction:column;gap:4px}}
