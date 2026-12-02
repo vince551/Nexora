@@ -7,7 +7,7 @@ type TicketResult = { success: boolean; ticket: { reference: string; createdAt: 
 const categories = [{value:"ACCOUNT",label:"Account & access"},{value:"TECHNICAL",label:"Technical issue"},{value:"BILLING",label:"Subscription & billing"},{value:"ONBOARDING",label:"Getting started"},{value:"OTHER",label:"Other inquiry"}];
 
 export default function SupportCenter({onClose,userName,userEmail,organizationName}:Props) {
- const [name,setName]=useState(userName),[email,setEmail]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[reference,setReference]=useState("");
+ const [name,setName]=useState(userName),[email,setEmail]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[reference,setReference]=useState(""),[whatsappUrl,setWhatsappUrl]=useState("");
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();setBusy(true);setError("");
   try{
