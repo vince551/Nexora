@@ -921,23 +921,15 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
-  const isSandboxKey = secretKey.startsWith("ISSecretKey_test_");
-  const isLiveKey = secretKey.startsWith("ISSecretKey_live_");
-  if (!isSandboxKey && !isLiveKey) {
+  if (!secretKey.startsWith("ISSecretKey_test_") && !secretKey.startsWith("ISSecretKey_live_")) {
     return res.status(503).json({ success: false, code: "INTASEND_NOT_CONFIGURED", message: "IntaSend payment credentials are missing or invalid. Please contact Nexora support." });
   }
 
   const invoice = await prisma.invoice.findFirst({
     where: { id: req.params.id, organizationId: req.organizationId! },
-    include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
   });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
   if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "This invoice is already settled or void." });
-  if (invoice.payments.length > 0) {
-    const pending = invoice.payments[0];
-    console.info("INTASEND_PAYMENT_DUPLICATE_BLOCKED", { invoiceId: invoice.id, paymentId: pending.id });
-    return res.status(409).json({ success: false, code: "PAYMENT_ALREADY_PENDING", message: "A M-Pesa payment request is already pending for this invoice. Check the existing prompt or contact support before trying again." });
-  }
   if (invoice.currency !== "KES") return res.status(400).json({ success: false, message: "M-Pesa payments are currently available for KES invoices only." });
 
   const amount = Number(invoice.total);
@@ -947,7 +939,54 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
 
   const phoneNumber = normalizeKenyanPhone(parsed.data.phoneNumber);
   const apiRef = "NEXORA-" + invoice.id + "-" + randomUUID().replace(/-/g, "").slice(0, 12);
+
+  // Reserve the attempt before making the external request. The transaction-level
+  // advisory lock serializes concurrent requests across all API instances.
+  const reservation = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id}))`;
+    const existing = await tx.paymentRecord.findFirst({
+      where: { invoiceId: invoice.id, provider: "MPESA", status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (existing) return { created: false as const, paymentId: existing.id };
+
+    const payment = await tx.paymentRecord.create({
+      data: {
+        organizationId: invoice.organizationId,
+        invoiceId: invoice.id,
+        provider: "MPESA",
+        status: "PENDING",
+        amount: invoice.total,
+        currency: invoice.currency,
+        notes: "IntaSend M-Pesa payment attempt reserved; provider response pending.",
+        metadata: { api_ref: apiRef, provider_state: "INITIATING", phone_last4: phoneNumber.slice(-4) },
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: invoice.organizationId,
+        userId: req.userId!,
+        action: "INTASEND_MPESA_PAYMENT_INITIATING",
+        entityType: "Invoice",
+        entityId: invoice.id,
+        metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: payment.id },
+      },
+    });
+    return { created: true as const, paymentId: payment.id };
+  });
+
+  if (!reservation.created) {
+    console.info("INTASEND_PAYMENT_DUPLICATE_BLOCKED", { invoiceId: invoice.id, paymentId: reservation.paymentId });
+    return res.status(409).json({
+      success: false,
+      code: "PAYMENT_ALREADY_PENDING",
+      message: "A M-Pesa payment request for this invoice is already pending or being reconciled. Check the existing prompt or contact support before trying again.",
+    });
+  }
+
   let providerResponse: any;
+  let providerHttpStatus = 0;
   try {
     const response = await fetch("https://api.intasend.com/api/v1/payment/mpesa-stk-push/", {
       method: "POST",
@@ -955,59 +994,76 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
       body: JSON.stringify({ amount, phone_number: phoneNumber, api_ref: apiRef }),
       signal: AbortSignal.timeout(20000),
     });
+    providerHttpStatus = response.status;
     providerResponse = await response.json().catch(() => null);
-    if (!response.ok || typeof providerResponse?.invoice?.invoice_id !== "string") {
-      console.error("IntaSend STK request failed", { status: response.status, providerCode: providerResponse?.code ?? null });
-      return res.status(502).json({ success: false, message: "IntaSend could not start the M-Pesa request. Check the phone number and try again." });
-    }
   } catch (error) {
-    console.error("IntaSend STK request error", error);
-    return res.status(502).json({ success: false, message: "The payment provider could not be reached. No payment was confirmed; please try again." });
+    // Network timeouts are ambiguous: IntaSend may have accepted the request.
+    // Leave the reservation pending so a retry cannot accidentally charge twice.
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { notes: "IntaSend response was not received; payment status is unknown and requires reconciliation." },
+    });
+    console.error("INTASEND_STK_STATUS_UNKNOWN", { paymentId: reservation.paymentId, errorName: error instanceof Error ? error.name : "unknown" });
+    return res.status(503).json({
+      success: false,
+      code: "PAYMENT_STATUS_UNKNOWN",
+      message: "We could not confirm whether IntaSend received the request. Do not retry yet; contact support so the attempt can be reconciled safely.",
+    });
   }
 
-  const providerInvoiceId = providerResponse.invoice.invoice_id as string;
-  try {
-    const payment = await prisma.$transaction(async tx => {
-      const created = await tx.paymentRecord.create({
-        data: {
-          organizationId: invoice.organizationId,
-          invoiceId: invoice.id,
-          provider: "MPESA",
-          status: "PENDING",
-          amount: invoice.total,
-          currency: invoice.currency,
-          providerReference: providerInvoiceId,
-          notes: "IntaSend M-Pesa STK Push initiated.",
-          metadata: {
-            api_ref: apiRef,
-            provider_state: String(providerResponse.invoice.state ?? "PENDING"),
-            phone_last4: phoneNumber.slice(-4),
-          },
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          organizationId: invoice.organizationId,
-          userId: req.userId!,
-          action: "INTASEND_MPESA_PAYMENT_INITIATED",
-          entityType: "Invoice",
-          entityId: invoice.id,
-          metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: created.id, providerInvoiceId },
-        },
-      });
-      return created;
+  if (providerHttpStatus < 200 || providerHttpStatus >= 300) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: {
+        status: "FAILED",
+        notes: "IntaSend rejected the M-Pesa payment request.",
+        metadata: { api_ref: apiRef, provider_state: "INITIATION_FAILED", phone_last4: phoneNumber.slice(-4) },
+      },
     });
-    return res.status(201).json({
-      success: true,
-      message: "M-Pesa payment prompt sent. Complete the request on your phone; Nexora will update the invoice after provider confirmation.",
-      payment: { id: payment.id, status: payment.status, provider: payment.provider, phoneLast4: phoneNumber.slice(-4) },
-    });
-  } catch (error) {
-    console.error("Unable to persist IntaSend payment attempt", error);
-    return res.status(502).json({ success: false, message: "The payment request was created but Nexora could not safely record it. Contact support before retrying." });
+    console.error("INTASEND_STK_REQUEST_FAILED", { paymentId: reservation.paymentId, httpStatus: providerHttpStatus, providerCode: providerResponse?.code ?? null });
+    return res.status(502).json({ success: false, message: "IntaSend could not start the M-Pesa request. Check the phone number and try again." });
   }
+
+  const providerInvoiceId = typeof providerResponse?.invoice?.invoice_id === "string" ? providerResponse.invoice.invoice_id : "";
+  if (!providerInvoiceId) {
+    // A malformed success response is not proof that the provider rejected it.
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { notes: "IntaSend returned an incomplete response; payment status is unknown and requires reconciliation." },
+    });
+    console.error("INTASEND_STK_RESPONSE_INCOMPLETE", { paymentId: reservation.paymentId, httpStatus: providerHttpStatus });
+    return res.status(503).json({
+      success: false,
+      code: "PAYMENT_STATUS_UNKNOWN",
+      message: "IntaSend did not return a verifiable payment reference. Do not retry yet; contact support for reconciliation.",
+    });
+  }
+
+  const linked = await prisma.paymentRecord.updateMany({
+    where: { id: reservation.paymentId, providerReference: null },
+    data: {
+      providerReference: providerInvoiceId,
+      notes: "IntaSend M-Pesa STK Push initiated.",
+      metadata: {
+        api_ref: apiRef,
+        provider_state: String(providerResponse.invoice.state ?? "PENDING"),
+        phone_last4: phoneNumber.slice(-4),
+      },
+    },
+  });
+  if (linked.count !== 1) {
+    console.error("INTASEND_PAYMENT_REFERENCE_LINK_FAILED", { paymentId: reservation.paymentId });
+    return res.status(503).json({ success: false, code: "PAYMENT_RECONCILIATION_REQUIRED", message: "The payment request was sent but could not be safely linked. Contact support before retrying." });
+  }
+
+  const payment = await prisma.paymentRecord.findUnique({ where: { id: reservation.paymentId } });
+  console.info("INTASEND_STK_REQUEST_ACCEPTED", { paymentId: reservation.paymentId, invoiceId: invoice.id, providerState: String(providerResponse.invoice.state ?? "PENDING") });
+  return res.status(201).json({
+    success: true,
+    message: "M-Pesa payment prompt sent. Complete the request on your phone; Nexora will update the invoice after provider confirmation.",
+    payment: { id: payment!.id, status: payment!.status, provider: payment!.provider, phoneLast4: phoneNumber.slice(-4) },
+  });
 }));
-
 app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
   const expectedChallenge = process.env.INTASEND_WEBHOOK_CHALLENGE ?? "";
   const suppliedChallenge = typeof req.body?.challenge === "string" ? req.body.challenge : "";
