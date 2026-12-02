@@ -1698,6 +1698,101 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(invalidPhonePayment.response.status, 400,
     "Invalid phone numbers must be rejected before any payment provider request.");
+  const leaveBalances = await api("/api/leave-balances?year=2026", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(leaveBalances.response.status, 200, JSON.stringify(leaveBalances.data));
+  assert.ok(leaveBalances.data.balances.some(item => item.employee.id === employeeA.data.employee.id));
+  const employeeLeaveBalances = await api("/api/leave-balances?year=2026", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeeLeaveBalances.response.status, 200);
+  assert.equal(employeeLeaveBalances.data.balances.length, 1);
+  assert.equal(employeeLeaveBalances.data.balances[0].employee.id, employeeA.data.employee.id);
+  const invalidLeaveBalanceYear = await api("/api/leave-balances?year=1999", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(invalidLeaveBalanceYear.response.status, 400);
+
+  const professionalPlanForSelfService = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlanForSelfService);
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: professionalPlanForSelfService.id } });
+  const employeePayrollStatements = await api("/api/my-payroll-statements", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeePayrollStatements.response.status, 200, JSON.stringify(employeePayrollStatements.data));
+  assert.ok(employeePayrollStatements.data.statements.some(item => item.id === validPayrollItem.id),
+    "Employees must be able to retrieve their own approved payroll statements.");
+  const ownerPayrollStatementsDenied = await api("/api/my-payroll-statements", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(ownerPayrollStatementsDenied.response.status, 403);
+
+  const swapTargetEmployee = await prisma.employee.create({
+    data: { organizationId: tenantA.organizationId, name: "CI Swap Target", email: "ci-swap-target@nexora.test", jobTitle: "Operations Associate", department: "Operations" },
+  });
+  const requesterShift = await api("/api/shifts", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: employeeA.data.employee.id, shiftDate: futureShiftDate, startAt: shiftStartAt, endAt: shiftEndAt },
+  });
+  assert.equal(requesterShift.response.status, 201, JSON.stringify(requesterShift.data));
+  const shiftSwap = await api("/api/shift-swaps", {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
+    body: { shiftId: requesterShift.data.shift.id, note: "Requesting a shift exchange for personal scheduling." },
+  });
+  assert.equal(shiftSwap.response.status, 201, JSON.stringify(shiftSwap.data));
+  const duplicateShiftSwap = await api("/api/shift-swaps", {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
+    body: { shiftId: requesterShift.data.shift.id, note: "Duplicate pending request." },
+  });
+  assert.equal(duplicateShiftSwap.response.status, 409);
+  const employeeShiftSwaps = await api("/api/shift-swaps", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.ok(employeeShiftSwaps.data.requests.some(item => item.id === shiftSwap.data.request.id));
+  const employeeCannotReviewSwap = await api(`/api/shift-swaps/${shiftSwap.data.request.id}/review`, {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "APPROVED", targetEmployeeId: swapTargetEmployee.id },
+  });
+  assert.equal(employeeCannotReviewSwap.response.status, 403);
+  const approveShiftSwap = await api(`/api/shift-swaps/${shiftSwap.data.request.id}/review`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "APPROVED", targetEmployeeId: swapTargetEmployee.id, reviewNote: "Approved in CI." },
+  });
+  assert.equal(approveShiftSwap.response.status, 200, JSON.stringify(approveShiftSwap.data));
+  const swappedShift = await prisma.workShift.findFirst({ where: { id: requesterShift.data.shift.id, organizationId: tenantA.organizationId } });
+  assert.equal(swappedShift.employeeId, swapTargetEmployee.id);
+  const approvedSwapRecord = await prisma.shiftSwapRequest.findFirst({ where: { id: shiftSwap.data.request.id, organizationId: tenantA.organizationId } });
+  assert.equal(approvedSwapRecord.status, "APPROVED");
+
+  const secondRequesterShift = await api("/api/shifts", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: employeeA.data.employee.id, shiftDate: futureShiftDate, startAt: new Date(new Date(shiftStartAt).getTime() + 60 * 60000).toISOString(), endAt: new Date(new Date(shiftEndAt).getTime() - 60 * 60000).toISOString() },
+  });
+  assert.equal(secondRequesterShift.response.status, 201, JSON.stringify(secondRequesterShift.data));
+  const secondSwap = await api("/api/shift-swaps", {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
+    body: { shiftId: secondRequesterShift.data.shift.id, note: "Second swap request for overlap validation." },
+  });
+  assert.equal(secondSwap.response.status, 201);
+  const overlappingSwapApproval = await api(`/api/shift-swaps/${secondSwap.data.request.id}/review`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "APPROVED", targetEmployeeId: swapTargetEmployee.id },
+  });
+  assert.equal(overlappingSwapApproval.response.status, 409,
+    "A shift swap cannot assign a shift that overlaps the target employee's existing schedule.");
+  const rejectShiftSwap = await api(`/api/shift-swaps/${secondSwap.data.request.id}/review`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH",
+    body: { status: "REJECTED", reviewNote: "Rejected in CI." },
+  });
+  assert.equal(rejectShiftSwap.response.status, 200);
+
+  const pushStatus = await api("/api/push/status", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(pushStatus.response.status, 200);
+  assert.equal(pushStatus.data.devices, 0);
+  const pushPublicKey = await api("/api/push/public-key", { token: tenantA.token, organizationId: tenantA.organizationId });
+  const pushTest = await api("/api/push/test", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  if (pushStatus.data.configured) {
+    assert.equal(pushPublicKey.response.status, 200);
+    assert.equal(pushTest.response.status, 404, "A push test without a registered browser subscription must not send anything.");
+  } else {
+    assert.equal(pushPublicKey.response.status, 503);
+    assert.equal(pushTest.response.status, 503);
+  }
+  const removeUnknownPushSubscription = await api("/api/push/subscribe", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE",
+    body: { endpoint: "https://push.example.test/subscription-ci" },
+  });
+  assert.equal(removeUnknownPushSubscription.response.status, 200);
+
 
 
 });
