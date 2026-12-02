@@ -4,3 +4,19 @@
 .billing-upgrade-controls select{width:100%;min-width:0;border:1px solid #dbe2ea;border-radius:8px;padding:10px 11px;background:#fff;color:#172033;font:inherit;font-size:12px}
 .billing-upgrade-controls p{margin:0;color:#64748b;font-size:12px;line-height:1.5}
 @media(max-width:700px){.billing-upgrade-controls{grid-template-columns:1fr}}
+
+/* Invoice table layout: keep all seven columns distinct and scroll on narrow screens. */
+.billing-panel{min-width:0}
+.billing-table-wrap{width:100%;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.billing-table{width:100%;min-width:960px;table-layout:auto;border-collapse:separate;border-spacing:0}
+.billing-table th,.billing-table td{vertical-align:top;white-space:nowrap}
+.billing-table th:first-child,.billing-table td:first-child{width:260px;min-width:240px;white-space:normal;overflow-wrap:anywhere}
+.billing-table td:first-child strong,.billing-table td:first-child small{display:block;overflow-wrap:anywhere}
+.billing-table td:first-child small{line-height:1.45}
+.billing-table th:nth-child(4),.billing-table td:nth-child(4){min-width:125px}
+.billing-table th:nth-child(5),.billing-table td:nth-child(5){min-width:95px}
+.billing-table th:nth-child(6),.billing-table td:nth-child(6){min-width:185px}
+.billing-table th:last-child,.billing-table td:last-child{min-width:90px}
+.billing-pay-action{min-width:160px}
+.billing-print{white-space:nowrap;flex-shrink:0}
+@media(max-width:700px){.billing-table{min-width:960px}.billing-table-wrap{margin-right:-2px}}
