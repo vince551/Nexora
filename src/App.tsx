@@ -164,6 +164,8 @@ export default function App() {
   const searchInput = useRef<HTMLInputElement>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [addEmployeeError, setAddEmployeeError] = useState("");
+  const [addEmployeeSaving, setAddEmployeeSaving] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [invitationLink, setInvitationLink] = useState("");
   const [invitationBusyId, setInvitationBusyId] = useState("");
@@ -1513,8 +1515,10 @@ export default function App() {
 
   async function addPerson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!activeOrganization?.id) { setNotice("Your account is not connected to an organization workspace."); return; }
+    if (!activeOrganization?.id) { setAddEmployeeError("Your account is not connected to an organization workspace."); return; }
     const fullName = name.trim();
+    setAddEmployeeError("");
+    setAddEmployeeSaving(true);
     try {
       const result = await apiRequest<{ employee: { id: string } }>("/api/employees", {
         method: "POST",
@@ -1524,7 +1528,9 @@ export default function App() {
       setCustomPeople(current => [employee, ...current]);
       setName(""); setEmail(""); setRole(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Employee could not be saved.");
+      setAddEmployeeError(error instanceof Error ? error.message : "Employee could not be saved. Please try again.");
+    } finally {
+      setAddEmployeeSaving(false);
     }
   }
 
