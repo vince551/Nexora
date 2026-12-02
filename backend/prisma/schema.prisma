@@ -925,3 +925,19 @@ model PushSubscription {
 
   @@index([organizationId, userId])
 }
+
+
+model SupportTicket {
+  id        String   @id @default(cuid())
+  reference String   @unique
+  name      String
+  email     String
+  category  String
+  subject   String
+  message   String   @db.Text
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status, createdAt])
+  @@index([email, createdAt])
+}
