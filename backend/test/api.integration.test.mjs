@@ -809,16 +809,25 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(generatedAgain.data.generated, 0);
   assert.equal(generatedAgain.data.skippedExisting, 1, "Repeated generation must preserve the existing payroll item.");
 
+  const attendanceEmployee = await prisma.employee.create({
+    data: {
+      organizationId: tenantA.organizationId,
+      name: "CI Attendance Employee",
+      email: "ci-attendance@nexora.test",
+      jobTitle: "Attendance Tester",
+      department: "Operations",
+    },
+  });
   const attendanceDate = new Date().toISOString().slice(0, 10);
   const checkIn = await api("/api/attendance/check-in", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { employeeId: employeeA.data.employee.id, note: "CI attendance check-in" },
+    body: { employeeId: attendanceEmployee.id, note: "CI attendance check-in" },
   });
   assert.equal(checkIn.response.status, 201, JSON.stringify(checkIn.data));
   assert.ok(checkIn.data.record.checkInAt, "Check-in must record a timestamp.");
   const duplicateCheckIn = await api("/api/attendance/check-in", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { employeeId: employeeA.data.employee.id },
+    body: { employeeId: attendanceEmployee.id },
   });
   assert.equal(duplicateCheckIn.response.status, 409,
     "An employee cannot check in twice on the same workspace-local day.");
@@ -827,19 +836,19 @@ test("health check, request protections, tenant isolation, asset custody and rol
     token: tenantA.token, organizationId: tenantA.organizationId,
   });
   assert.equal(attendanceList.response.status, 200, JSON.stringify(attendanceList.data));
-  assert.ok(attendanceList.data.records.some(record => record.employeeId === employeeA.data.employee.id),
+  assert.ok(attendanceList.data.records.some(record => record.employeeId === attendanceEmployee.id),
     "The attendance register must return the saved check-in.");
 
   const crossTenantCheckIn = await api("/api/attendance/check-in", {
     token: tenantB.token, organizationId: tenantB.organizationId, method: "POST",
-    body: { employeeId: employeeA.data.employee.id },
+    body: { employeeId: attendanceEmployee.id },
   });
   assert.equal(crossTenantCheckIn.response.status, 404,
     "A workspace cannot record attendance for another organization's employee.");
 
   const checkOut = await api("/api/attendance/check-out", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { employeeId: employeeA.data.employee.id, note: "CI attendance check-out" },
+    body: { employeeId: attendanceEmployee.id, note: "CI attendance check-out" },
   });
   assert.equal(checkOut.response.status, 200, JSON.stringify(checkOut.data));
   assert.ok(checkOut.data.record.checkOutAt, "Check-out must record a timestamp.");
@@ -847,7 +856,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "Check-out must not precede check-in.");
   const duplicateCheckOut = await api("/api/attendance/check-out", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { employeeId: employeeA.data.employee.id },
+    body: { employeeId: attendanceEmployee.id },
   });
   assert.equal(duplicateCheckOut.response.status, 409,
     "An employee cannot check out twice after the day's record is closed.");
@@ -949,7 +958,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     await assert.rejects(write(), error => Boolean(error), `The database must reject cross-tenant ${label}.`);
   }
 
-  const invite = await api(`/api/employees/${employeeA.data.employee.id}/invite`, {
+  const invite = await api(`/api/employees/${attendanceEmployee.id}/invite`, {
     token: tenantA.token,
     organizationId: tenantA.organizationId,
     method: "POST",
