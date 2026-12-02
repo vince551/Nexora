@@ -1531,5 +1531,67 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(lockedTimesheetRegeneration.response.status, 409,
     "Approved timesheets must not be silently regenerated.");
+  const leavePolicy = await api("/api/leave-policies", { token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT", body: { type: "ANNUAL", annualEntitlementDays: 21, carryForwardDays: 5, isPaid: true } });
+  assert.equal(leavePolicy.response.status, 200, JSON.stringify(leavePolicy.data));
+  const leavePolicyUpdate = await api("/api/leave-policies", { token: tenantA.token, organizationId: tenantA.organizationId, method: "PUT", body: { type: "ANNUAL", annualEntitlementDays: 24, carryForwardDays: 3, isPaid: true } });
+  assert.equal(leavePolicyUpdate.data.policy.id, leavePolicy.data.policy.id, "Leave policy updates must upsert the same organization/type record.");
+  const employeePolicyDenied = await api("/api/leave-policies", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PUT", body: { type: "ANNUAL", annualEntitlementDays: 30, carryForwardDays: 0, isPaid: true } });
+  assert.equal(employeePolicyDenied.response.status, 403);
+
+  const holidayDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const holiday = await api("/api/holidays", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { name: "CI Test Holiday", date: holidayDate } });
+  assert.equal(holiday.response.status, 201, JSON.stringify(holiday.data));
+  const duplicateHoliday = await api("/api/holidays", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { name: "Duplicate CI Holiday", date: holidayDate } });
+  assert.equal(duplicateHoliday.response.status, 409);
+  const holidayList = await api(`/api/holidays?year=${holidayDate.slice(0,4)}`, { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.ok(holidayList.data.holidays.some(item => item.id === holiday.data.holiday.id));
+  const employeeHolidayDelete = await api(`/api/holidays/${holiday.data.holiday.id}`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "DELETE" });
+  assert.equal(employeeHolidayDelete.response.status, 403);
+  const holidayDelete = await api(`/api/holidays/${holiday.data.holiday.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
+  assert.equal(holidayDelete.response.status, 200);
+
+  const job = await api("/api/recruitment/jobs", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { title: "CI Test Engineer", department: "Engineering", employmentType: "FULL_TIME", location: "Remote", description: "Build and maintain reliable workforce software for our team.", requirements: "TypeScript and API experience." } });
+  assert.equal(job.response.status, 201, JSON.stringify(job.data));
+  const openJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "OPEN" } });
+  assert.equal(openJob.response.status, 200);
+  const applicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "CI Applicant", email: "CI.APPLICANT@NEXORA.TEST" } });
+  assert.equal(applicant.response.status, 201, JSON.stringify(applicant.data));
+  assert.equal(applicant.data.application.email, "ci.applicant@nexora.test");
+  const duplicateApplicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "Duplicate Applicant", email: "ci.applicant@nexora.test" } });
+  assert.equal(duplicateApplicant.response.status, 409);
+  const applicationUpdate = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "INTERVIEW", notes: "Interview scheduled" } });
+  assert.equal(applicationUpdate.data.application.stage, "INTERVIEW");
+  const foreignJobApplications = await api(`/api/recruitment/applications?jobId=${job.data.job.id}`, { token: tenantB.token, organizationId: tenantB.organizationId });
+  assert.equal(foreignJobApplications.response.status, 404);
+  const closeJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "CLOSED" } });
+  assert.equal(closeJob.response.status, 200);
+  const lateApplicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "Late Applicant", email: "late.applicant@nexora.test" } });
+  assert.equal(lateApplicant.response.status, 404);
+
+  const review = await api("/api/performance-reviews", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { employeeId: employeeA.data.employee.id, reviewPeriod: "CI-2026-Q4", rating: 4, summary: "Strong delivery and reliable collaboration throughout the review period.", strengths: "Ownership and communication", improvements: "Improve estimation", nextPeriodGoals: "Lead a small project" } });
+  assert.equal(review.response.status, 201, JSON.stringify(review.data));
+  const duplicateReview = await api("/api/performance-reviews", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { employeeId: employeeA.data.employee.id, reviewPeriod: "CI-2026-Q4", rating: 5, summary: "Duplicate review should be rejected for this period." } });
+  assert.equal(duplicateReview.response.status, 409);
+  const employeeReviews = await api("/api/performance-reviews", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeeReviews.response.status, 200);
+  assert.ok(employeeReviews.data.reviews.every(item => item.employeeId === employeeA.data.employee.id), "Employees must only see their own reviews.");
+
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { isGrandfathered: true } });
+  const taskDueDate = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  const onboardingTask = await api("/api/onboarding-tasks", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { employeeId: employeeA.data.employee.id, title: "Complete CI onboarding checklist", description: "Review the employee handbook and workspace tools.", dueDate: taskDueDate } });
+  assert.equal(onboardingTask.response.status, 201, JSON.stringify(onboardingTask.data));
+  const employeeTasks = await api("/api/onboarding-tasks", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
+  assert.equal(employeeTasks.response.status, 200);
+  assert.ok(employeeTasks.data.tasks.every(task => task.employeeId === employeeA.data.employee.id));
+  const employeeTaskProgress = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "IN_PROGRESS" } });
+  assert.equal(employeeTaskProgress.response.status, 200);
+  const employeeTaskEditDenied = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "PATCH", body: { title: "Unauthorized edit" } });
+  assert.equal(employeeTaskEditDenied.response.status, 403);
+  const ownerCompletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
+  assert.equal(ownerCompletesTask.response.status, 200);
+  assert.ok(ownerCompletesTask.data.task.completedAt);
+  const ownerDeletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
+  assert.equal(ownerDeletesTask.response.status, 200);
+
 
 });
