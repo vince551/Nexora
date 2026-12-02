@@ -2040,19 +2040,25 @@ export default function App() {
       <p className="nav-caption">WORKSPACE</p>
       <nav aria-label="Workspace navigation">{navigation.filter(({name}) => {
         if (activeOrganization?.role === "EMPLOYEE") return name === "Overview";
-        const access = entitlementInfo?.featureAccess;
-        if (name === "Documents" && (!canManageAccounts || access?.documents !== true)) return false;
-        if (name === "Payroll" && (!canManageAccounts || access?.payroll !== true)) return false;
-        if (name === "Audit log" && (!canManageAccounts || access?.auditLogs !== true)) return false;
+        if (["Documents", "Payroll", "Audit log"].includes(name) && !canManageAccounts) return false;
         if (name === "Subscription" && !["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) return false;
+        return true;
+      }).map(({name,icon:Icon})=>{
         const featureBySection: Record<string, string> = {
-          "Performance": "performance", "Recruitment": "recruitment",
-          "Shifts & Timesheets": "shiftScheduling", "Onboarding": "onboarding",
-          "Offboarding": "offboarding", "Assets": "assets",
+          "Recruitment": "recruitment", "Shifts & Timesheets": "shiftScheduling",
+          "Documents": "documents", "Onboarding": "onboarding", "Offboarding": "offboarding",
+          "Assets": "assets", "Performance": "performance", "Audit log": "auditLogs", "Payroll": "payroll",
         };
         const feature = featureBySection[name];
-        return !feature || access?.[feature] === true;
-      }).map(({name,icon:Icon})=><button type="button" key={name} className={`nav-item ${active===name?"active":""}`} aria-current={active===name?"page":undefined} onClick={()=>{setActive(name);setMobileMenu(false)}}><Icon size={18}/><span>{name}</span></button>)}</nav>
+        const access = entitlementInfo?.featureAccess;
+        const locked = !!feature && !!entitlementInfo && access?.[feature] !== true;
+        const checking = !!feature && !entitlementInfo;
+        return <button type="button" key={name} className={`nav-item ${active===name?"active":""} ${locked?"nav-item-locked":""}`} aria-current={active===name?"page":undefined} aria-disabled={locked||checking} onClick={()=>{
+          if (locked) { setNotice(`The ${name.toLowerCase()} module is not included in the ${entitlementInfo?.plan.name ?? "current"} plan. Ask your workspace administrator about upgrading.`); return; }
+          if (checking) { setNotice("Workspace access is still being verified. Please try again in a moment."); return; }
+          setActive(name);setMobileMenu(false);
+        }}><Icon size={18}/><span>{name}</span>{locked&&<small className="nav-lock-label">Locked</small>}{checking&&<small className="nav-lock-label">…</small>}</button>;
+      })}</nav>
        <p className="nav-caption preferences">PREFERENCES</p>
       {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button type="button" className={`nav-item ${active==="Settings"?"active":""}`} aria-current={active==="Settings"?"page":undefined} onClick={()=>{setActive("Settings");setMobileMenu(false)}}><Settings2 size={18}/><span>Settings</span></button>}
       <button type="button" className="nav-item" onClick={()=>{setHelpOpen(true);setMobileMenu(false)}}><CircleHelp size={18}/><span>Help & support</span></button>
