@@ -1040,7 +1040,7 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
   }
 
   const linked = await prisma.paymentRecord.updateMany({
-    where: { id: reservation.paymentId, OR: [{ providerReference: null }, { providerReference: providerInvoiceId }] },
+    where: { id: reservation.paymentId, status: { not: "SUCCEEDED" }, OR: [{ providerReference: null }, { providerReference: providerInvoiceId }] },
     data: {
       providerReference: providerInvoiceId,
       notes: "IntaSend M-Pesa STK Push initiated.",
@@ -1051,12 +1051,11 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
       },
     },
   });
-  if (linked.count !== 1) {
+  const payment = await prisma.paymentRecord.findUnique({ where: { id: reservation.paymentId } });
+  if (linked.count !== 1 && !(payment?.status === "SUCCEEDED" && payment.providerReference === providerInvoiceId)) {
     console.error("INTASEND_PAYMENT_REFERENCE_LINK_FAILED", { paymentId: reservation.paymentId });
     return res.status(503).json({ success: false, code: "PAYMENT_RECONCILIATION_REQUIRED", message: "The payment request was sent but could not be safely linked. Contact support before retrying." });
   }
-
-  const payment = await prisma.paymentRecord.findUnique({ where: { id: reservation.paymentId } });
   console.info("INTASEND_STK_REQUEST_ACCEPTED", { paymentId: reservation.paymentId, invoiceId: invoice.id, providerState: String(providerResponse.invoice.state ?? "PENDING") });
   return res.status(201).json({
     success: true,
