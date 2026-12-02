@@ -129,7 +129,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
   const isBillingRecoveryRequest =
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
     (req.method === "PUT" && req.path === "/api/billing/profile") ||
-    (req.method === "POST" && /^\\/api\\/billing\\/invoices\\/[^/]+\\/pay\\/mpesa$/.test(req.path));
+    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && req.path.endsWith("/pay/mpesa"));
   if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
