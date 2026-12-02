@@ -14,7 +14,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
    const result=await apiRequest<TicketResult>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?`Workspace: ${organizationName}\n\n${message}`:message})});
    const ref=result.ticket.reference;setReference(ref);
    const whatsappMessage=["NEXORA SUPPORT REQUEST",`Ticket: ${ref}`,`Name: ${name}`,`Email: ${email}`,`Category: ${categories.find(item=>item.value===category)?.label??category}`,`Subject: ${subject}`,`Message: ${message}`].join("\n");
-   window.open(`https://wa.me/254718896349?text=${encodeURIComponent(whatsappMessage)}`,"_blank","noopener,noreferrer");
+   setWhatsappUrl(`https://wa.me/254718896349?text=${encodeURIComponent(whatsappMessage)}`);
   }catch(err){setError(err instanceof Error?err.message:"Your request could not be submitted. Please try again.");}
   finally{setBusy(false);}
  }
@@ -23,7 +23,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
    <button className="modal-close icon-btn" onClick={onClose} aria-label="Close support centre"><X size={18}/></button>
    <span className="modal-kicker">NEXORA CUSTOMER CARE</span><h2 id="support-title">How can we help?</h2>
    <p>Send our support team a request. Your ticket is recorded, and WhatsApp opens with the details ready for you to send.</p>
-   {reference?<div className="support-success"><CheckCircle2 size={30}/><h3>Support request recorded</h3><p>Your reference number is <strong>{reference}</strong>.</p><p>WhatsApp should have opened with your inquiry. Press <strong>Send</strong> there to notify our support team.</p><button className="btn primary" type="button" onClick={onClose}>Done</button></div>:
+   {reference?<div className="support-success"><CheckCircle2 size={30}/><h3>Support request recorded</h3><p>Your reference number is <strong>{reference}</strong>.</p><p>Your inquiry is saved. Open WhatsApp below and press <strong>Send</strong> to notify our support team.</p><a className="btn primary" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> Continue to WhatsApp</a><button className="btn secondary" type="button" onClick={onClose}>Done</button></div>:
    <form onSubmit={submit} className="support-form">
     <div className="support-form-grid"><label>Your name<input required minLength={2} maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="Full name"/></label><label>Email address<input required type="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.com"/></label></div>
     <label>What do you need help with?<select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
