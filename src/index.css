@@ -980,3 +980,223 @@ table thead th,
 .nav-item-locked{color:#8792a5;opacity:.88}
 .nav-item-locked:hover{background:#f5f7fb;color:#68758b}
 .nav-lock-label{margin-left:auto;padding:3px 6px;border:1px solid #e6eaf1;border-radius:6px;background:#f7f8fb;color:#8993a5;font-size:9px;font-weight:700;line-height:1.2;white-space:nowrap}
+
+
+/* Performance workspace: refined forms, readable review notes and structured records. */
+.workspace-view:has(.performance-goal-form) .performance-goal-form,
+.workspace-view:has(.performance-goal-form) .performance-review-form{
+  padding:22px;
+  border:1px solid #e5ebf3;
+  border-radius:16px;
+  background:linear-gradient(180deg,#fff 0%,#fbfdff 100%);
+  box-shadow:0 8px 24px rgba(28,54,88,.045);
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form>div h2,
+.workspace-view:has(.performance-goal-form) .performance-review-form>div h2{
+  margin:0 0 5px;
+  color:#1d2d46;
+  font:750 15px/1.35 Manrope,sans-serif;
+  letter-spacing:-.2px;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form>div p,
+.workspace-view:has(.performance-goal-form) .performance-review-form>div p{
+  margin:0;
+  color:#8491a5;
+  font-size:11px;
+  line-height:1.55;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form>label,
+.workspace-view:has(.performance-goal-form) .performance-review-form>label{
+  min-width:0;
+  gap:8px;
+  color:#465873;
+  font-size:10px;
+  font-weight:750;
+  letter-spacing:.25px;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form input,
+.workspace-view:has(.performance-goal-form) .performance-goal-form select,
+.workspace-view:has(.performance-goal-form) .performance-goal-form textarea,
+.workspace-view:has(.performance-goal-form) .performance-review-form input,
+.workspace-view:has(.performance-goal-form) .performance-review-form select,
+.workspace-view:has(.performance-goal-form) .performance-review-form textarea{
+  width:100%;
+  min-width:0;
+  min-height:42px;
+  padding:11px 12px;
+  border:1px solid #dfe7f1;
+  border-radius:10px;
+  background:#fbfcfe;
+  color:#26364f;
+  font:500 11px/1.5 'DM Sans',sans-serif;
+  box-shadow:inset 0 1px 2px rgba(26,45,72,.025);
+  transition:border-color .16s ease,background .16s ease,box-shadow .16s ease;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form textarea,
+.workspace-view:has(.performance-goal-form) .performance-review-form textarea{
+  min-height:112px;
+  padding:12px 13px;
+  line-height:1.65;
+  resize:vertical;
+  white-space:pre-wrap;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-form .performance-review-wide textarea{
+  min-height:126px;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form input::placeholder,
+.workspace-view:has(.performance-goal-form) .performance-goal-form textarea::placeholder,
+.workspace-view:has(.performance-goal-form) .performance-review-form input::placeholder,
+.workspace-view:has(.performance-goal-form) .performance-review-form textarea::placeholder{
+  color:#a0aabd;
+  font-weight:400;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form input:focus,
+.workspace-view:has(.performance-goal-form) .performance-goal-form select:focus,
+.workspace-view:has(.performance-goal-form) .performance-goal-form textarea:focus,
+.workspace-view:has(.performance-goal-form) .performance-review-form input:focus,
+.workspace-view:has(.performance-goal-form) .performance-review-form select:focus,
+.workspace-view:has(.performance-goal-form) .performance-review-form textarea:focus{
+  outline:0;
+  border-color:#65a6e8;
+  background:#fff;
+  box-shadow:0 0 0 3px rgba(59,130,246,.11);
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-form>button,
+.workspace-view:has(.performance-goal-form) .performance-review-form>button{
+  min-height:40px;
+  padding:0 17px;
+  border-radius:10px;
+  font-size:11px;
+  font-weight:750;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-list{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:14px;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-card,
+.workspace-view:has(.performance-goal-form) .performance-goal-card{
+  min-width:0;
+  padding:18px;
+  border:1px solid #e5ebf3;
+  border-radius:14px;
+  background:linear-gradient(180deg,#fff 0%,#fcfdff 100%);
+  box-shadow:0 5px 18px rgba(28,54,88,.035);
+  overflow-wrap:anywhere;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-card>p{
+  margin:14px 0;
+  color:#566780;
+  font-size:11px;
+  line-height:1.75;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-card>div:not(.performance-goal-heading){
+  margin-top:13px;
+  padding:12px 13px;
+  border:1px solid #edf1f6;
+  border-radius:10px;
+  background:#f8fafd;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-card>div>strong{
+  display:block;
+  margin-bottom:5px;
+  color:#354a66;
+  font-size:10px;
+  letter-spacing:.35px;
+  text-transform:uppercase;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-card>div>p{
+  margin:0;
+  color:#65758c;
+  font-size:10px;
+  line-height:1.7;
+}
+.workspace-view:has(.performance-goal-form) .performance-review-card>small{
+  display:block;
+  margin-top:15px;
+  padding-top:11px;
+  border-top:1px solid #edf1f6;
+  color:#98a3b4;
+}
+.workspace-view:has(.performance-goal-form) .performance-rating{
+  min-width:48px;
+  height:34px;
+  border:1px solid #dbeafe;
+  border-radius:10px;
+  background:#eff6ff;
+  color:#1d5eaa;
+  font-size:12px;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-card .performance-goal-heading{
+  align-items:flex-start;
+}
+.workspace-view:has(.performance-goal-form) .performance-goal-description{
+  margin:13px 0;
+  color:#64748b;
+  font-size:11px;
+  line-height:1.7;
+}
+.workspace-view:has(.performance-goal-form) .performance-progress{
+  height:8px;
+  border:1px solid #e7edf5;
+  background:#eef2f7;
+}
+.workspace-view:has(.performance-goal-form) .performance-progress-control{
+  margin-top:14px;
+  padding-top:11px;
+  border-top:1px solid #edf1f6;
+  color:#718198;
+  font-size:10px;
+  font-weight:650;
+}
+.workspace-view:has(.performance-goal-form) .performance-progress-control input{
+  accent-color:#16865d;
+}
+.workspace-view:has(.performance-goal-form) .table-scroll{
+  max-width:100%;
+  overflow-x:auto;
+  border:1px solid #e5ebf3;
+  border-radius:12px;
+  background:#fff;
+  box-shadow:0 5px 18px rgba(28,54,88,.035);
+}
+.workspace-view:has(.performance-goal-form) .table-scroll table{
+  width:100%;
+  min-width:680px;
+  border-collapse:separate;
+  border-spacing:0;
+}
+.workspace-view:has(.performance-goal-form) .table-scroll thead{
+  background:#f5f8fc;
+}
+.workspace-view:has(.performance-goal-form) .table-scroll th{
+  padding:13px 15px;
+  border-bottom:1px solid #e7edf4;
+  color:#718198;
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.7px;
+  text-align:left;
+  white-space:nowrap;
+}
+.workspace-view:has(.performance-goal-form) .table-scroll td{
+  padding:13px 15px;
+  border-bottom:1px solid #edf1f6;
+  color:#52627a;
+  font-size:11px;
+  line-height:1.55;
+  vertical-align:middle;
+  overflow-wrap:anywhere;
+}
+.workspace-view:has(.performance-goal-form) .table-scroll tbody tr:last-child td{border-bottom:0}
+.workspace-view:has(.performance-goal-form) .table-scroll tbody tr:hover{background:#f8fbff}
+.workspace-view:has(.performance-goal-form) .table-scroll td strong,
+.workspace-view:has(.performance-goal-form) .table-scroll td small{display:block}
+.workspace-view:has(.performance-goal-form) .table-scroll td strong{color:#30435e;font-size:11px}
+.workspace-view:has(.performance-goal-form) .table-scroll td small{margin-top:3px;color:#91a0b3;font-size:9px}
+@media(max-width:700px){
+  .workspace-view:has(.performance-goal-form) .performance-goal-form,
+  .workspace-view:has(.performance-goal-form) .performance-review-form{padding:17px}
+  .workspace-view:has(.performance-goal-form) .performance-review-list{grid-template-columns:1fr}
+  .workspace-view:has(.performance-goal-form) .performance-goal-form textarea,
+  .workspace-view:has(.performance-goal-form) .performance-review-form textarea{min-height:100px}
+}
