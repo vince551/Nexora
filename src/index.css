@@ -1893,3 +1893,45 @@ table thead th,
   .workspace-view:has(.onboarding-status) .onboarding-actions{align-items:stretch}
   .workspace-view:has(.onboarding-status) .onboarding-actions select{width:100%;max-width:none}
 }
+
+
+/* Login-page community callout */
+.auth-channel-link{
+  position:relative;
+  min-height:68px;
+  margin-top:19px;
+  padding:13px 15px;
+  border:1px solid #ccebdc;
+  border-radius:13px;
+  background:linear-gradient(110deg,#f0fbf5 0%,#f7fcf9 58%,#fff 100%);
+  box-shadow:0 5px 16px rgba(22,163,106,.055);
+}
+.auth-channel-link>svg:first-child{
+  width:36px;height:36px;padding:9px;
+  border-radius:11px;
+  background:#dcf6e8;
+  color:#128653;
+}
+.auth-channel-link>svg:last-child{
+  width:30px;height:30px;padding:7px;
+  border:1px solid #d8eee2;
+  border-radius:9px;
+  background:#fff;
+  color:#168451;
+  transition:transform .18s ease,background .18s ease;
+}
+.auth-channel-link:hover{
+  border-color:#8fd5b0;
+  background:linear-gradient(110deg,#e9f9f0 0%,#f5fcf8 60%,#fff 100%);
+  box-shadow:0 9px 22px rgba(22,163,106,.10);
+  transform:translateY(-2px);
+}
+.auth-channel-link:hover>svg:last-child{transform:translateX(2px);background:#f0fbf5}
+.auth-channel-link strong{color:#17613f;font-size:12px;font-weight:800;letter-spacing:-.1px}
+.auth-channel-link small{color:#688577;font-size:10px;line-height:1.5}
+.auth-channel-link:focus-visible{outline:3px solid rgba(22,163,106,.24);outline-offset:3px}
+@media(max-width:420px){
+  .auth-channel-link{gap:10px;padding:11px 12px}
+  .auth-channel-link strong{font-size:11px}
+  .auth-channel-link small{font-size:9px}
+}
