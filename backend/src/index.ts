@@ -1566,6 +1566,15 @@ app.post("/api/push/test", requireAuth, requireOrganization, asyncRoute(async (r
   return res.json({ success: true, sent, message: sent ? "Test push notification sent." : "No active browser subscriptions could be reached." });
 }));
 
+app.get("/health/live", (_req, res) => {
+  return res.json({ success: true, service: "nexora-api", status: "alive" });
+});
+
+app.get("/health/ready", asyncRoute(async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  return res.json({ success: true, service: "nexora-api", status: "ready", database: "connected" });
+}));
+
 app.get("/health", asyncRoute(async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;
   return res.json({ success: true, service: "nexora-api", status: "ok", database: "connected" });
@@ -3885,6 +3894,17 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err.type === "entity.too.large") {
       return res.status(413).json({ success: false, message: "Request body is too large." });
     }
+  }
+  const databaseUnavailable = typeof err === "object" && err !== null && "code" in err
+    && ["P1001", "P1002", "P1017"].includes(String(err.code));
+  if (databaseUnavailable) {
+    console.error("Database temporarily unavailable:", err);
+    return res.status(503).json({
+      success: false,
+      code: "DATABASE_TEMPORARILY_UNAVAILABLE",
+      message: "Nexora is temporarily unable to reach its database. Please retry shortly.",
+      retryable: true,
+    });
   }
   console.error(err);
   return res.status(500).json({ success: false, message: "An unexpected server error occurred." });
