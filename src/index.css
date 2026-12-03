@@ -2580,3 +2580,136 @@ table thead th,
 @media(prefers-reduced-motion:reduce){
   .nexora-boot-logo{animation:none}
 }
+
+
+/* Offboarding form — scope to the form itself so empty registers still receive styling */
+.workspace-view:has(.offboarding-form) .offboarding-form{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:start;
+  gap:18px 20px;
+  padding:25px;
+  border:1px solid #e2e9f0;
+  border-radius:16px;
+  background:
+    radial-gradient(ellipse at 92% 0%,rgba(55,126,195,.075),transparent 34%),
+    linear-gradient(145deg,#fff 0%,#f8fbff 100%);
+  box-shadow:0 8px 24px rgba(25,39,66,.045);
+}
+.workspace-view:has(.offboarding-form) .offboarding-form-heading{
+  grid-column:1/-1;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:18px;
+  padding:0 0 16px;
+  border-bottom:1px solid #e8eef6;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form-kicker{
+  display:inline-flex;
+  margin-bottom:7px;
+  color:#5482b4;
+  font-size:9px;
+  font-weight:850;
+  letter-spacing:1.15px;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form-heading h2{
+  margin:0 0 5px;
+  color:#203653;
+  font:800 18px/1.35 Manrope,Inter,sans-serif;
+  letter-spacing:-.35px;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form-heading p{
+  max-width:560px;
+  margin:0;
+  color:#8290a4;
+  font-size:12px;
+  line-height:1.65;
+}
+.workspace-view:has(.offboarding-form) .offboarding-checklist-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  flex:0 0 auto;
+  padding:10px 13px;
+  border:1px solid #dce9f7;
+  border-radius:10px;
+  background:#f1f7fd;
+  color:#3975b1;
+  font-size:11px;
+  font-weight:800;
+  white-space:nowrap;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form>label{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  min-width:0;
+  color:#50617a;
+  font-size:11px;
+  font-weight:750;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form input,
+.workspace-view:has(.offboarding-form) .offboarding-form select,
+.workspace-view:has(.offboarding-form) .offboarding-form textarea{
+  display:block;
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:46px;
+  padding:11px 13px;
+  border:1px solid #dce5f0;
+  border-radius:10px;
+  background:#fff;
+  color:#283a53;
+  font:500 12px/1.45 Inter,system-ui,sans-serif;
+  box-shadow:0 1px 2px rgba(23,43,70,.035);
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form textarea{
+  min-height:104px;
+  resize:vertical;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form input:focus,
+.workspace-view:has(.offboarding-form) .offboarding-form select:focus,
+.workspace-view:has(.offboarding-form) .offboarding-form textarea:focus{
+  outline:0;
+  border-color:#79a9d6;
+  background:#fff;
+  box-shadow:0 0 0 4px rgba(74,139,199,.12);
+}
+.workspace-view:has(.offboarding-form) .offboarding-form input::placeholder,
+.workspace-view:has(.offboarding-form) .offboarding-form textarea::placeholder{
+  color:#9aa7b8;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form>button{
+  grid-column:1/-1;
+  justify-self:start;
+  min-height:46px;
+  padding:0 21px;
+  border-radius:10px;
+  box-shadow:0 6px 16px rgba(37,99,163,.16);
+  transition:transform .16s ease,box-shadow .16s ease,filter .16s ease;
+}
+.workspace-view:has(.offboarding-form) .offboarding-form>button:not(:disabled):hover{
+  transform:translateY(-1px);
+  box-shadow:0 9px 20px rgba(37,99,163,.2);
+  filter:brightness(1.03);
+}
+.workspace-view:has(.offboarding-form) .offboarding-form>button:disabled{
+  cursor:not-allowed;
+  opacity:.58;
+  box-shadow:none;
+}
+@media(max-width:760px){
+  .workspace-view:has(.offboarding-form) .offboarding-form{grid-template-columns:minmax(0,1fr);padding:18px}
+  .workspace-view:has(.offboarding-form) .offboarding-form-heading{align-items:flex-start;flex-direction:column;gap:12px}
+  .workspace-view:has(.offboarding-form) .offboarding-checklist-badge{align-self:flex-start}
+  .workspace-view:has(.offboarding-form) .offboarding-form>button{grid-column:auto;width:100%;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){
+  .workspace-view:has(.offboarding-form) .offboarding-form input,
+  .workspace-view:has(.offboarding-form) .offboarding-form select,
+  .workspace-view:has(.offboarding-form) .offboarding-form textarea,
+  .workspace-view:has(.offboarding-form) .offboarding-form>button{transition:none}
+}
