@@ -223,7 +223,7 @@ const platformBootstrapSchema = z.object({ setupToken: z.string().min(32).max(25
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
-  profileImageData: z.string().max(1_400_000).regex(/^data:image\\/(?:jpeg|png|webp);base64,/).nullable().optional(),
+  profileImageData: z.string().max(1_400_000).regex(/^data:image\/(?:jpeg|png|webp);base64,/).nullable().optional(),
 });
 const loginSchema = z.object({
   email: z.string().trim().email(),
