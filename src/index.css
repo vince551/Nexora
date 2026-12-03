@@ -2508,3 +2508,75 @@ table thead th,
 @media(prefers-reduced-motion:reduce){
   .workspace-view:has(.offboarding-case-list) .offboarding-form>button{transition:none}
 }
+
+
+/* Startup brand card — make the official Nexora mark the visual focal point */
+.nexora-boot-logo-wrap{
+  position:relative;
+  isolation:isolate;
+  width:min(310px,84vw);
+  min-width:0;
+  min-height:142px;
+  padding:24px 28px;
+  overflow:hidden;
+  border:1px solid rgba(190,215,250,.34);
+  border-radius:30px;
+  background:
+    radial-gradient(ellipse at 50% 42%,rgba(116,169,244,.19),transparent 62%),
+    linear-gradient(145deg,rgba(255,255,255,.17),rgba(255,255,255,.055) 55%,rgba(112,154,216,.09));
+  box-shadow:
+    0 26px 85px rgba(0,0,0,.38),
+    0 0 0 7px rgba(151,190,245,.035),
+    0 0 58px rgba(91,151,231,.22),
+    inset 0 1px 0 rgba(255,255,255,.32),
+    inset 0 -18px 38px rgba(6,18,38,.12);
+  backdrop-filter:blur(18px) saturate(140%);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+}
+.nexora-boot-logo-wrap:before{
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:-42% 8% auto;
+  height:100%;
+  border-radius:50%;
+  background:radial-gradient(ellipse,rgba(127,180,255,.25),transparent 68%);
+  filter:blur(12px);
+  pointer-events:none;
+}
+.nexora-boot-logo-wrap:after{
+  content:"";
+  position:absolute;
+  inset:1px;
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:29px;
+  pointer-events:none;
+}
+.nexora-boot-logo{
+  position:relative;
+  z-index:1;
+  display:block;
+  width:min(252px,72vw);
+  max-height:98px;
+  object-fit:contain;
+  object-position:center;
+  image-rendering:auto;
+  filter:drop-shadow(0 7px 18px rgba(0,0,0,.28)) drop-shadow(0 0 16px rgba(177,208,255,.16)) contrast(1.045) saturate(1.08);
+  animation:nexora-logo-float 4.2s ease-in-out infinite;
+}
+@keyframes nexora-logo-float{
+  0%,100%{transform:translateY(0) scale(1)}
+  50%{transform:translateY(-3px) scale(1.012)}
+}
+@media(max-width:480px){
+  .nexora-boot-logo-wrap{
+    width:min(290px,84vw);
+    min-height:126px;
+    padding:20px 22px;
+    border-radius:26px;
+  }
+  .nexora-boot-logo{width:min(238px,72vw);max-height:88px}
+}
+@media(prefers-reduced-motion:reduce){
+  .nexora-boot-logo{animation:none}
+}
