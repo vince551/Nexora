@@ -16,3 +16,35 @@
 @media(max-width:760px){.employee-portal{position:relative;display:block;min-height:calc(100vh - 125px);border-radius:15px}.ep-sidebar{position:absolute;inset:0 auto 0 0;width:min(285px,84vw);min-height:100%;transform:translateX(-105%);transition:transform .22s ease;box-shadow:18px 0 40px rgba(5,20,36,.2)}.ep-sidebar.ep-sidebar-open{position:absolute;transform:translateX(0)}.ep-mobile-scrim{position:absolute;inset:0;z-index:25;display:block;width:100%;border:0;background:rgba(10,25,42,.38)}.ep-main{min-height:calc(100vh - 125px);padding:18px 14px 24px}.ep-header{align-items:flex-start}.ep-header-title{align-items:flex-start}.ep-mobile-menu{display:grid}.ep-header h2{font-size:22px}.ep-header p{font-size:10px}.ep-refresh{min-height:36px;padding:0 10px}.ep-refresh span{display:none}.ep-grid{grid-template-columns:1fr}.ep-wide{grid-column:auto}.ep-form-row{grid-template-columns:1fr}.ep-actions{align-items:stretch}.ep-actions input{flex-basis:100%}.ep-document{align-items:flex-start;flex-wrap:wrap}.ep-document-info{min-width:calc(100% - 58px)}.ep-profile-list{grid-template-columns:1fr 1fr}}
 @media(max-width:420px){.ep-summary{gap:8px}.ep-summary article{min-height:94px;padding:12px}.ep-summary strong{font-size:20px}.ep-card{padding:14px}.ep-header h2{font-size:19px}.ep-header-title{gap:8px}.ep-refresh{padding:0 8px}}
 @media(prefers-reduced-motion:reduce){.employee-portal *{scroll-behavior:auto!important;transition:none!important}}
+
+
+/* Employee self-service additions */
+.ep-calendar-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:17px 0 12px;color:#315b82;font-size:11px}
+.ep-calendar{overflow:hidden;border:1px solid #e8edf3;border-radius:12px;background:#fff}
+.ep-calendar-week,.ep-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.ep-calendar-week span{padding:10px 3px;background:#f5f8fb;color:#8795a6;text-align:center;font-size:9px;font-weight:800}
+.ep-calendar-day{display:grid;align-content:start;gap:6px;min-height:66px;padding:8px 5px;border-top:1px solid #edf1f5;border-right:1px solid #edf1f5;color:#5b6f84;font-size:10px}
+.ep-calendar-day:nth-child(7n){border-right:0}
+.ep-calendar-day.recorded{background:#eff9f3;color:#187447}
+.ep-calendar-day.today{box-shadow:inset 0 0 0 2px #77add9}
+.ep-calendar-day small{font-size:8px;font-weight:800}
+.ep-task,.ep-goal,.ep-notice{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #edf1f5}
+.ep-task>div,.ep-goal>div{display:grid;gap:5px;min-width:0}
+.ep-task strong,.ep-goal strong,.ep-notice strong{color:#2b4562;font-size:11px}
+.ep-task p,.ep-goal p,.ep-notice p{margin:0;color:#77889b;font-size:10px;line-height:1.6}
+.ep-task small,.ep-goal small,.ep-notice small{color:#91a0af;font-size:9px}
+.ep-task select{max-width:145px;min-height:36px;border:1px solid #dce5ef;border-radius:9px;padding:0 8px;background:#fbfcfe;color:#345775;font-size:10px}
+.ep-goal label{display:grid;gap:7px;min-width:150px;color:#68809a;font-size:9px}
+.ep-goal input{width:100%;accent-color:#4387bd}
+.ep-review{padding:13px 0;border-bottom:1px solid #edf1f5}
+.ep-review p{margin:7px 0;color:#6e8094;font-size:10px;line-height:1.65}
+.ep-review-top{display:flex;justify-content:space-between;gap:12px;color:#2b4562;font-size:11px}
+.ep-review-top span{color:#3278b4;font-weight:850}
+.ep-notice{align-items:flex-start}
+.ep-notice>div{display:grid;gap:5px;min-width:0;flex:1}
+.ep-notice.unread{margin:0 -8px;padding:14px 8px;background:#f3f8fd}
+.ep-notice .btn{flex:0 0 auto}
+.ep-help-links{display:flex;flex-wrap:wrap;gap:15px;margin-top:16px}
+.ep-help-links a{display:inline-flex;align-items:center;gap:6px;color:#347bb6;font-size:10px;font-weight:750;text-decoration:none}
+.ep-help-links a:hover{text-decoration:underline}
+@media(max-width:600px){.ep-calendar-day{min-height:52px;padding:6px 3px;font-size:9px}.ep-calendar-day small{font-size:7px}.ep-task,.ep-goal,.ep-notice{align-items:flex-start;flex-wrap:wrap}.ep-task select{max-width:100%;width:100%}.ep-goal label{width:100%}.ep-notice .btn{margin-left:auto}}
