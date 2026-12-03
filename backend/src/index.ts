@@ -223,6 +223,7 @@ const platformBootstrapSchema = z.object({ setupToken: z.string().min(32).max(25
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
+  profileImageData: z.string().max(1_400_000).regex(/^data:image\\/(?:jpeg|png|webp);base64,/).nullable().optional(),
 });
 const loginSchema = z.object({
   email: z.string().trim().email(),
@@ -1601,7 +1602,7 @@ app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
   return res.status(201).json({
     success: true,
     accessToken: createAccessToken(result.user.id),
-    user: { id: result.user.id, name: result.user.name, email: result.user.email },
+    user: { id: result.user.id, name: result.user.name, email: result.user.email, profileImageData: result.user.profileImageData },
     organization: { id: result.organization.id, name: result.organization.name, slug: result.organization.slug, role: "OWNER" },
   });
 }));
@@ -1624,7 +1625,7 @@ app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
   setRefreshCookie(res, refreshToken);
   return res.json({
     success: true, accessToken: createAccessToken(user.id),
-    user: { id: user.id, name: user.name, email: user.email },
+    user: { id: user.id, name: user.name, email: user.email, profileImageData: user.profileImageData },
     organizations: memberships.map((m) => ({ ...m.organization, role: m.role })),
   });
 }));
@@ -1683,12 +1684,12 @@ app.post("/api/auth/logout", asyncRoute(async (req, res) => {
 app.get("/api/auth/me", requireAuth, asyncRoute(async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.userId! },
-    select: { id: true, name: true, email: true, memberships: { include: { organization: { select: { id: true, name: true, slug: true, logoData: true } } } } },
+    select: { id: true, name: true, email: true, profileImageData: true, memberships: { include: { organization: { select: { id: true, name: true, slug: true, logoData: true } } } } },
   });
   if (!user) return res.status(404).json({ success: false, message: "Account not found." });
   return res.json({
     success: true,
-    user: { id: user.id, name: user.name, email: user.email },
+    user: { id: user.id, name: user.name, email: user.email, profileImageData: user.profileImageData },
     organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
   });
 }));
@@ -1725,8 +1726,8 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
     const updated = await prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
         where: { id: req.userId! },
-        data: { name: parsed.data.name, email },
-        select: { id: true, name: true, email: true },
+        data: { name: parsed.data.name, email, ...(parsed.data.profileImageData !== undefined ? { profileImageData: parsed.data.profileImageData } : {}) },
+        select: { id: true, name: true, email: true, profileImageData: true },
       });
       await tx.employee.updateMany({
         where: { userId: req.userId! },
