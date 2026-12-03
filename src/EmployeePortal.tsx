@@ -92,7 +92,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   useEffect(() => {
     const [year, month] = calendarMonth.split("-").map(Number);
     const start = calendarMonth + "-01";
-    const end = new Date(year, month, 0).toISOString().slice(0,10);
+    const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0,10);
     let active = true;
     void apiRequest<{records:Attendance[]}>("/api/my-attendance-history?from="+start+"&to="+end, {}, organizationId)
       .then(result => { if (active) setAttendance(result.records); })
@@ -151,7 +151,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
 
   const nav: Array<{id:Tab;label:string;icon:typeof Activity}> = [
     {id:"home",label:"Home",icon:Activity},{id:"attendance",label:"Attendance",icon:Clock3},{id:"calendar",label:"Attendance calendar",icon:CalendarDays},{id:"leave",label:"Leave",icon:CalendarDays},
-    {id:"schedule",label:"My shifts",icon:CalendarDays},{id:"tasks",label:"My tasks",icon:ClipboardList},{id:"performance",label:"Performance",icon:Target},{id:"updates",label:"Updates",icon:Bell},{id:"documents",label:"Documents",icon:FileText},{id:"pay",label:"Payslips",icon:WalletCards},{id:"help",label:"Help & HR",icon:Headset},{id:"profile",label:"Profile",icon:UserRound},
+    {id:"schedule",label:"My shifts",icon:CalendarDays},{id:"tasks",label:"My tasks",icon:ClipboardList},{id:"performance",label:"Performance",icon:Target},{id:"updates",label:"Updates",icon:Bell},{id:"documents",label:"Documents",icon:FileText},{id:"pay",label:"Payslips",icon:WalletCards},{id:"help",label:"Help & Support",icon:Headset},{id:"profile",label:"Profile",icon:UserRound},
   ];
 
   return <section className="employee-portal">
