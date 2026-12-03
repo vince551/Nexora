@@ -2321,3 +2321,42 @@ table thead th,
   .auth-channel-link,.auth-channel-link>svg:last-child,
   .workspace-view:has(.offboarding-case-list) .offboarding-case{transition:none}
 }
+
+
+/* Nexora startup experience — lightweight CSS animation, no extra assets */
+.nexora-boot-screen{
+  position:fixed;inset:0;z-index:9999;display:grid;place-items:center;overflow:hidden;
+  min-height:100svh;padding:28px;
+  background:radial-gradient(ellipse at 50% 42%,rgba(53,91,151,.25) 0%,transparent 42%),
+    radial-gradient(ellipse at 12% 85%,rgba(30,64,115,.18) 0%,transparent 38%),
+    linear-gradient(145deg,#0b1425 0%,#111e34 52%,#0b172b 100%);
+  color:#f4f7fc;
+}
+.nexora-boot-screen:before,.nexora-boot-screen:after{
+  content:"";position:absolute;width:min(72vw,620px);aspect-ratio:1;border:1px solid rgba(160,190,235,.075);
+  border-radius:50%;pointer-events:none;animation:nexora-orbit 22s linear infinite;
+}
+.nexora-boot-screen:after{width:min(92vw,790px);border-color:rgba(160,190,235,.045);animation-direction:reverse;animation-duration:34s}
+.nexora-boot-content{position:relative;z-index:1;display:flex;align-items:center;flex-direction:column;text-align:center}
+.nexora-boot-emblem{
+  position:relative;display:grid;place-items:center;width:92px;height:92px;margin-bottom:24px;
+  border:1px solid rgba(190,211,244,.32);border-radius:28px;
+  background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.035));
+  box-shadow:0 18px 65px rgba(0,0,0,.3),inset 0 1px rgba(255,255,255,.2),0 0 45px rgba(99,151,224,.14);
+  backdrop-filter:blur(12px);animation:nexora-emblem-in .8s cubic-bezier(.2,.8,.2,1) both;
+}
+.nexora-boot-emblem span{font:800 48px/1 Manrope,Inter,system-ui,sans-serif;letter-spacing:-5px;color:#f8fbff;text-shadow:0 0 24px rgba(151,190,255,.45)}
+.nexora-boot-emblem i,.nexora-boot-emblem b{position:absolute;inset:-9px;border:1px solid rgba(135,177,239,.36);border-radius:34px;animation:nexora-ring 3.2s ease-in-out infinite}
+.nexora-boot-emblem b{inset:-18px;border-color:rgba(135,177,239,.16);border-radius:40px;animation-delay:.55s}
+.nexora-boot-wordmark{font:800 14px/1.2 Manrope,Inter,system-ui,sans-serif;letter-spacing:5px;margin-left:5px;color:#f5f8ff}
+.nexora-boot-content>p{margin:10px 0 30px;color:#aabbd5;font:400 12px/1.5 Inter,system-ui,sans-serif;letter-spacing:.25px}
+.nexora-boot-progress{width:180px;height:3px;overflow:hidden;border-radius:20px;background:rgba(207,222,246,.14)}
+.nexora-boot-progress span{display:block;width:38%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7ba9ee,#d4e5ff);box-shadow:0 0 14px rgba(134,180,247,.75);animation:nexora-progress 1.65s ease-in-out infinite}
+.nexora-boot-content>small{margin-top:13px;color:#8498b7;font:500 10px/1.4 Inter,system-ui,sans-serif;letter-spacing:.55px}
+@keyframes nexora-orbit{to{transform:rotate(360deg)}}
+@keyframes nexora-ring{0%,100%{transform:scale(.96);opacity:.45}50%{transform:scale(1.045);opacity:1}}
+@keyframes nexora-progress{0%{transform:translateX(-110%)}55%{transform:translateX(165%)}100%{transform:translateX(360%)}}
+@keyframes nexora-emblem-in{from{opacity:0;transform:translateY(12px) scale(.9)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){
+  .nexora-boot-screen:before,.nexora-boot-screen:after,.nexora-boot-emblem,.nexora-boot-emblem i,.nexora-boot-emblem b,.nexora-boot-progress span{animation:none}
+}
