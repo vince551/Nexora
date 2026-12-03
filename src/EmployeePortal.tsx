@@ -89,6 +89,16 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   }, [organizationId]);
   useEffect(() => { void loadPortal(); return () => { portalLoadSequence.current += 1; }; }, [loadPortal]);
   useEffect(() => { setProfileName(user?.name ?? ""); setProfileEmail(user?.email ?? ""); }, [user?.name,user?.email]);
+  useEffect(() => {
+    const [year, month] = calendarMonth.split("-").map(Number);
+    const start = calendarMonth + "-01";
+    const end = new Date(year, month, 0).toISOString().slice(0,10);
+    let active = true;
+    void apiRequest<{records:Attendance[]}>("/api/my-attendance-history?from="+start+"&to="+end, {}, organizationId)
+      .then(result => { if (active) setAttendance(result.records); })
+      .catch(() => { if (active) setError("Attendance calendar could not be refreshed."); });
+    return () => { active = false; };
+  }, [calendarMonth, organizationId]);
 
   const todayRecord = attendance.find(item => item.date.slice(0,10) === today);
   const pendingLeave = leave.filter(item => item.status === "PENDING").length;
