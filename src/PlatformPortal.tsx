@@ -135,8 +135,18 @@ export default function PlatformPortal() {
   return <main className="platform-console">
     <header className="platform-topbar"><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><span>{user.name}</span><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>
     <div className="platform-content">
-      <div className="platform-heading"><div><p className="platform-eyebrow">NEXORA / PLATFORM ADMINISTRATION</p><h1>Platform overview</h1><p className="platform-muted">A central view of customer workspaces and platform adoption.</p></div><span className="platform-admin-pill"><ShieldCheck size={15}/> Platform administrator</span></div>
-      <nav className="platform-nav" aria-label="Platform administration sections">\n        <a href="#platform-overview"><LayoutDashboard size={15}/> Overview</a>\n        <a href="#platform-organizations"><Building2 size={15}/> Organizations</a>\n        <a href="#platform-users"><Users size={15}/> Users</a>\n        <a href="#platform-plans"><CreditCard size={15}/> Plans</a>\n        <a href="#platform-billing"><ReceiptText size={15}/> Billing</a>\n        <a href="#platform-subscriptions"><CreditCard size={15}/> Subscriptions</a>\n        <a href="#platform-analytics"><Activity size={15}/> Analytics</a>\n        <a href="#platform-health"><Server size={15}/> System health</a>\n        <a href="#platform-audit"><ShieldCheck size={15}/> Audit trail</a>\n      </nav>\n      <section className="platform-metrics">
+      <div className="platform-heading" id="platform-overview"><div><p className="platform-eyebrow">NEXORA / PLATFORM ADMINISTRATION</p><h1>Platform overview</h1><p className="platform-muted">A central view of customer workspaces and platform adoption.</p></div><span className="platform-admin-pill"><ShieldCheck size={15}/> Platform administrator</span></div>
+      <nav className="platform-nav" aria-label="Platform administration sections">
+        <a href="#platform-overview"><LayoutDashboard size={15}/> Overview</a>
+        <a href="#platform-organizations"><Building2 size={15}/> Organizations</a>
+        <a href="#platform-users"><Users size={15}/> Users</a>
+        <a href="#platform-plans"><CreditCard size={15}/> Plans</a>
+        <a href="#platform-billing"><ReceiptText size={15}/> Billing</a>
+        <a href="#platform-subscriptions"><CreditCard size={15}/> Subscriptions</a>
+        <a href="#platform-analytics"><Activity size={15}/> Analytics</a>
+        <a href="#platform-health"><Server size={15}/> System health</a>
+        <a href="#platform-audit"><ShieldCheck size={15}/> Audit trail</a>
+      </nav>\n      <section className="platform-metrics">
         <Metric icon={<Building2 size={19}/>} label="Organizations" value={overview.metrics.organizations}/>
         <Metric icon={<Users size={19}/>} label="Registered users" value={overview.metrics.users}/>
         <Metric icon={<UserRound size={19}/>} label="Employees" value={overview.metrics.employees}/>
