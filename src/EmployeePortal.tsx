@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, BriefcaseBusiness, Menu, Bell, ClipboardList, Target, Headset, Check, Mail } from "lucide-react";
+import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, BriefcaseBusiness, Menu, Bell, ClipboardList, Target, Headset, Check, Mail, LogOut } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./employee-portal.css";
 
@@ -16,9 +16,9 @@ type GoalItem = { id:string; title:string; description:string; dueDate:string|nu
 type ReviewItem = { id:string; reviewPeriod:string; rating:number; summary:string; strengths:string; improvements:string; nextPeriodGoals:string; publishedAt:string };
 type Tab = "home" | "attendance" | "calendar" | "leave" | "schedule" | "tasks" | "performance" | "updates" | "documents" | "pay" | "help" | "profile";
 
-export default function EmployeePortal({ organizationId, organizationName, user, updateProfile }: {
+export default function EmployeePortal({ organizationId, organizationName, user, updateProfile, onSignOut }: {
   organizationId: string; organizationName: string; user: UserInfo | null;
-  updateProfile: (name: string, email: string) => Promise<void>;
+  updateProfile: (name: string, email: string) => Promise<void>; onSignOut: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("home");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -160,7 +160,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
       <div className="ep-workspace"><span className="ep-workspace-icon"><BriefcaseBusiness size={17}/></span><span><strong>{organizationName}</strong><small>Personal workspace</small></span></div>
       <div className="ep-nav-label">MY WORKSPACE</div>
       <nav className="ep-nav" aria-label="Employee portal">{nav.map(item=><button type="button" key={item.id} className={tab===item.id?"active":""} onClick={()=>{setTab(item.id);setMobileNavOpen(false)}}><item.icon size={17}/><span>{item.label}</span>{tab===item.id&&<i/>}</button>)}</nav>
-      <div className="ep-sidebar-bottom"><div className="ep-account-avatar">{(employee?.name||user?.name||"E").split(" ").map(part=>part[0]||"").join("").slice(0,2).toUpperCase()}</div><div className="ep-account-copy"><strong>{employee?.name||user?.name||"Employee"}</strong><small>{employee?.jobTitle||"Team member"}</small></div><span className="ep-account-status"/></div>
+      <div className="ep-sidebar-bottom"><div className="ep-account-avatar">{(employee?.name||user?.name||"E").split(" ").map(part=>part[0]||"").join("").slice(0,2).toUpperCase()}</div><div className="ep-account-copy"><strong>{employee?.name||user?.name||"Employee"}</strong><small>{employee?.jobTitle||"Team member"}</small></div><span className="ep-account-status"/><button type="button" className="ep-signout" onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut size={16}/></button></div>
       <div className="ep-sidebar-foot">SECURE EMPLOYEE SELF-SERVICE</div>
     </aside>
     {mobileNavOpen&&<button type="button" className="ep-mobile-scrim" aria-label="Close employee navigation" onClick={()=>setMobileNavOpen(false)}/>}
