@@ -45,8 +45,15 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, org
     const token = await refreshAccessToken();
     if (token) response = await send();
   }
-  const data = await response.json().catch(() => ({})) as T & { message?: string };
-  if (!response.ok) throw new Error(data.message || "The request could not be completed.");
+  const data = await response.json().catch(() => ({})) as T & { message?: string; code?: string };
+  if (!response.ok) {
+    if (response.status === 403 && data.code === "ORGANIZATION_SUSPENDED" && organizationId && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("nexora:workspace-suspended", {
+        detail: { organizationId, message: data.message || "This workspace has been suspended by Nexora." },
+      }));
+    }
+    throw new Error(data.message || "The request could not be completed.");
+  }
   return data;
 }
 
