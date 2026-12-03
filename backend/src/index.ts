@@ -2778,12 +2778,12 @@ app.get("/api/departments", requireAuth, requireOrganization, asyncRoute(async (
   if (req.role === "EMPLOYEE") return res.status(403).json({ success: false, message: "Department directory access is not available to employee accounts." });
   const departments = await prisma.department.findMany({
     where: { organizationId: req.organizationId! },
-    include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } },
+    include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true, user: { select: { profileImageData: true } } } } },
     orderBy: { name: "asc" },
   });
   const employees = await prisma.employee.findMany({
     where: { organizationId: req.organizationId! },
-    select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true },
+    select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true, user: { select: { profileImageData: true } } },
     orderBy: { name: "asc" },
   });
   return res.json({ success: true, departments: departments.map((department) => ({
