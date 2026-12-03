@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./api";
 
-export type NexoraUser = { id: string; name: string; email: string };
+export type NexoraUser = { id: string; name: string; email: string; profileImageData?: string | null };
 export type NexoraOrganization = { id: string; name: string; slug: string; role: string; logoData?: string | null };
 type AuthResponse = { success: boolean; accessToken: string; user: NexoraUser; organization?: NexoraOrganization; organizations?: NexoraOrganization[] };
 type AuthContextValue = {
@@ -14,7 +14,7 @@ type AuthContextValue = {
   acceptInvitation: (token: string, name: string, password: string) => Promise<void>;
   acceptExistingInvitation: (token: string) => Promise<void>;
   logout: () => Promise<void>;
-  updateProfile: (name: string, email: string) => Promise<void>;
+  updateProfile: (name: string, email: string, profileImageData?: string | null) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateOrganizationName: (organizationId: string, name: string) => void;
   selectOrganization: (organizationId: string) => void;
@@ -75,8 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOrganizations(refreshed.organizations);
     setActiveOrganization(refreshed.organizations.find(org => org.id === accepted.organization.id) ?? refreshed.organizations[0] ?? null);
   }
-  async function updateProfile(name: string, email: string) {
-    const data = await apiRequest<{ user: NexoraUser }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ name, email }) });
+  async function updateProfile(name: string, email: string, profileImageData?: string | null) {
+    const data = await apiRequest<{ user: NexoraUser }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ name, email, ...(profileImageData !== undefined ? { profileImageData } : {}) }) });
     setUser(data.user);
   }
   async function changePassword(currentPassword: string, newPassword: string) {
