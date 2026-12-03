@@ -383,7 +383,7 @@ export default function App() {
   }
 
   const closeNotice = () => setNotice("");
-  const pageDescriptions: Record<string, string> = { "Super Admin": "Monitor Nexora as a SaaS platform and review customer organizations.", "Platform setup": "Initialize the first protected platform administrator account.", Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Performance: "Set employee goals, track progress and publish reviews.", Offboarding: "Coordinate employee exits and complete clearance tasks.", Payroll: "Manage compensation and prepare draft payroll runs.", Assets: "Register company equipment, manage assignments and record returns.", Documents: "Store and manage private employee records.", Onboarding: "Coordinate new-starter tasks and track onboarding progress.", Settings: "Manage workspace preferences and account settings.", Subscription: "Review your current plan, subscription status and workspace usage." };
+  const pageDescriptions: Record<string, string> = { "Super Admin": "Monitor Nexora as a SaaS platform and review customer organizations.", "Platform setup": "Initialize the first protected platform administrator account.", Overview: "Here’s your organization’s workforce at a glance.", Employees: "Manage your organization’s employee directory.", Recruitment: "Manage job openings, applicants and candidate progress.", "Shifts & Timesheets": "Schedule employee shifts, track working hours and review submitted timesheets.", Departments: "Explore departments based on saved employee records.", Attendance: "Review attendance records for your organization.", "Leave management": "Manage employee time-off requests and approvals.", "Audit log": "Review important activity across your organization.", Performance: "Set employee goals, track progress and publish reviews.", Offboarding: "Coordinate employee exits and complete clearance tasks.", Payroll: "Manage compensation and prepare draft payroll runs.", Assets: "Register company equipment, manage assignments and record returns.", Documents: "Store and manage private employee records.", Onboarding: "Coordinate new-starter tasks and track onboarding progress.", Settings: "Manage workspace preferences and account settings.", Subscription: "Review your current plan, subscription status and workspace usage." };
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
@@ -399,7 +399,7 @@ export default function App() {
           setPlatformLoading(true);
           const [overview, organizationsResult] = await Promise.all([
             apiRequest<PlatformOverview>("/api/platform/overview"),
-            apiRequest<{ organizations: PlatformOrganization[] }>("/api/platform/organizations"),
+            apiRequest<{ organizations: PlatformOrganization[] }>("/api/platform/organizations?page=1&limit=100"),
           ]);
           if (cancelled) return;
           setPlatformOverview(overview);
