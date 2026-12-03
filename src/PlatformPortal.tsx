@@ -10,6 +10,7 @@ type PlatformUser = { id: string; name: string; email: string; createdAt: string
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown>; subscribers: number }>; recentOrganizations: Organization[] };
 type Organization = { id: string; name: string; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
 type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; organization: { id: string; name: string; slug: string }; payments: Array<{ id: string; amount: string; provider: string; providerReference: string | null; createdAt: string }> };
+type Pagination = { page: number; limit: number; total: number; pages: number };
 
 export default function PlatformPortal() {
   const [user, setUser] = useState<User | null>(null);
@@ -20,6 +21,12 @@ export default function PlatformPortal() {
   const [billingInvoices, setBillingInvoices] = useState<PlatformInvoice[]>([]);
   const [search, setSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
+  const [organizationPage, setOrganizationPage] = useState(1);
+  const [userPage, setUserPage] = useState(1);
+  const [organizationPagination, setOrganizationPagination] = useState<Pagination>({ page: 1, limit: 25, total: 0, pages: 1 });
+  const [userPagination, setUserPagination] = useState<Pagination>({ page: 1, limit: 25, total: 0, pages: 1 });
+  const [directoryLoading, setDirectoryLoading] = useState(true);
+  const [directoryRefresh, setDirectoryRefresh] = useState(0);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -32,17 +39,37 @@ export default function PlatformPortal() {
       window.location.replace("/");
       return;
     }
-    const [summary, customers, accounts] = await Promise.all([
+    const [summary, billing] = await Promise.all([
       apiRequest<Overview>("/api/platform/overview"),
-      apiRequest<{ organizations: Organization[] }>("/api/platform/organizations"),
-      apiRequest<{ users: PlatformUser[] }>("/api/platform/users?limit=100"),
+      apiRequest<{ invoices: PlatformInvoice[] }>("/api/platform/billing/invoices").catch(() => ({ invoices: [] })),
     ]);
-    const billing = await apiRequest<{ invoices: PlatformInvoice[] }>("/api/platform/billing/invoices").catch(() => ({ invoices: [] }));
     setOverview(summary);
-    setOrganizations(customers.organizations);
-    setPlatformUsers(accounts.users);
     setBillingInvoices(billing.invoices);
   }
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    setDirectoryLoading(true);
+    const organizationQuery = new URLSearchParams({ page: String(organizationPage), limit: "25", search });
+    const userQuery = new URLSearchParams({ page: String(userPage), limit: "25", search: userSearch });
+    Promise.all([
+      apiRequest<{ organizations: Organization[]; pagination: Pagination }>(`/api/platform/organizations?${organizationQuery}`),
+      apiRequest<{ users: PlatformUser[]; pagination: Pagination }>(`/api/platform/users?${userQuery}`),
+    ]).then(([customers, accounts]) => {
+      if (!alive) return;
+      setOrganizations(customers.organizations);
+      setOrganizationPagination(customers.pagination);
+      setPlatformUsers(accounts.users);
+      setUserPagination(accounts.pagination);
+      setExpandedUserId(null);
+    }).catch(cause => {
+      if (alive) setActionError(cause instanceof Error ? cause.message : "Could not load platform directories.");
+    }).finally(() => {
+      if (alive) setDirectoryLoading(false);
+    });
+    return () => { alive = false; };
+  }, [user, organizationPage, userPage, search, userSearch, directoryRefresh]);
 
   useEffect(() => {
     let alive = true;
@@ -81,8 +108,8 @@ export default function PlatformPortal() {
     setExpandedUserId(null);
   }
 
-  const visibleOrganizations = organizations.filter(org => [org.name, org.slug, org.plan, org.subscriptionStatus, org.isSuspended ? "suspended" : "active"].some(value => value.toLowerCase().includes(search.toLowerCase())));
-  const visibleUsers = platformUsers.filter(account => [account.name, account.email, ...account.memberships.map(m => m.organization.name), ...account.memberships.map(m => m.role)].some(value => value.toLowerCase().includes(userSearch.toLowerCase())));
+  const visibleOrganizations = organizations;
+  const visibleUsers = platformUsers;
 
   async function recordInvoicePayment(invoice: PlatformInvoice) {
     if (invoice.status === "PAID" || invoice.status === "VOID") return;
@@ -111,6 +138,7 @@ export default function PlatformPortal() {
     try {
       await apiRequest(`/api/platform/users/${account.id}/status`, { method: "PATCH", body: JSON.stringify({ action: suspend ? "SUSPEND" : "REACTIVATE", reason: reason.trim() }) });
       await loadPortal();
+      setDirectoryRefresh(value => value + 1);
     } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update user status."); }
     finally { setActionBusy(null); }
   }
@@ -124,6 +152,7 @@ export default function PlatformPortal() {
     try {
       await apiRequest(`/api/platform/organizations/${org.id}/status`, { method: "PATCH", body: JSON.stringify({ action: suspend ? "SUSPEND" : "REACTIVATE", reason: reason.trim() }) });
       await loadPortal();
+      setDirectoryRefresh(value => value + 1);
     } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update organization status."); }
     finally { setActionBusy(null); }
   }
@@ -153,11 +182,13 @@ export default function PlatformPortal() {
         <Metric icon={<UserRound size={19}/>} label="Employees" value={overview.metrics.employees}/>
         <Metric icon={<Activity size={19}/>} label="Active subscriptions" value={overview.metrics.activeSubscriptions}/>
       </section>
-      <section className="platform-section" id="platform-organizations"><div className="platform-section-head"><div><h2>Customer organizations</h2><p>Search and review registered Nexora workspaces.</p></div><label className="platform-search"><Search size={17}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search organizations…"/>{search&&<button onClick={()=>setSearch("")} aria-label="Clear search"><X size={15}/></button>}</label></div>
-        <>{actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}<div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><strong>{org.name}</strong><small>{org.slug}</small>{org.isSuspended&&org.suspensionReason&&<small className="platform-suspension-reason">Reason: {org.suspensionReason}</small>}</td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.isSuspended?"inactive":"active"}`}>{org.isSuspended?"Suspended":"Active"}</span><small>{org.subscriptionStatus.replace("_"," ")}</small></td><td><button className={`platform-org-action ${org.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===org.id} onClick={()=>void changeOrganizationStatus(org)}>{actionBusy===org.id?"Saving…":org.isSuspended?"Reactivate":"Suspend"}</button></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={6} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div></>
+      <section className="platform-section" id="platform-organizations"><div className="platform-section-head"><div><h2>Customer organizations</h2><p>Search and review registered Nexora workspaces.</p></div><label className="platform-search"><Search size={17}/><input value={search} onChange={event=>{setSearch(event.target.value);setOrganizationPage(1)}} placeholder="Search all organizations…"/>{search&&<button onClick={()=>setSearch("")} aria-label="Clear search"><X size={15}/></button>}</label></div>
+        <>{actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}<div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><strong>{org.name}</strong><small>{org.slug}</small>{org.isSuspended&&org.suspensionReason&&<small className="platform-suspension-reason">Reason: {org.suspensionReason}</small>}</td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.isSuspended?"inactive":"active"}`}>{org.isSuspended?"Suspended":"Active"}</span><small>{org.subscriptionStatus.replace("_"," ")}</small></td><td><button className={`platform-org-action ${org.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===org.id} onClick={()=>void changeOrganizationStatus(org)}>{actionBusy===org.id?"Saving…":org.isSuspended?"Reactivate":"Suspend"}</button></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={6} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div>
+        <div className="platform-pagination"><span>{directoryLoading?"Loading organizations…":`Showing ${organizations.length?((organizationPage-1)*organizationPagination.limit+1):0}–${Math.min(organizationPage*organizationPagination.limit,organizationPagination.total)} of ${organizationPagination.total} organizations`}</span><div><button type="button" disabled={directoryLoading||organizationPage<=1} onClick={()=>setOrganizationPage(page=>Math.max(1,page-1))}>Previous</button><strong>Page {organizationPagination.page} of {organizationPagination.pages}</strong><button type="button" disabled={directoryLoading||organizationPage>=organizationPagination.pages} onClick={()=>setOrganizationPage(page=>Math.min(organizationPagination.pages,page+1))}>Next</button></div></div></>
       </section>
-      <section className="platform-section" id="platform-users"><div className="platform-section-head"><div><h2>Platform users</h2><p>Review account access, workspace memberships and user status.</p></div><label className="platform-search"><Search size={17}/><input value={userSearch} onChange={event=>setUserSearch(event.target.value)} placeholder="Search users, email or workspace…"/>{userSearch&&<button onClick={()=>setUserSearch("")} aria-label="Clear user search"><X size={15}/></button>}</label></div>
+      <section className="platform-section" id="platform-users"><div className="platform-section-head"><div><h2>Platform users</h2><p>Review account access, workspace memberships and user status.</p></div><label className="platform-search"><Search size={17}/><input value={userSearch} onChange={event=>{setUserSearch(event.target.value);setUserPage(1)}} placeholder="Search all users, email or workspace…"/>{userSearch&&<button onClick={()=>setUserSearch("")} aria-label="Clear user search"><X size={15}/></button>}</label></div>
         <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>User</th><th>Workspace memberships</th><th>Account type</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody>{visibleUsers.map(account=><Fragment key={account.id}><tr><td><strong>{account.name}</strong><small>{account.email}</small></td><td>{account.membershipsCount}<small>{account.memberships.slice(0,2).map(m=>m.organization.name).join(", ")}{account.membershipsCount>2?"…":""}</small></td><td><span className="platform-user-type">{account.isPlatformAdmin?"Platform admin":account.memberships.some(m=>m.role==="OWNER")?"Workspace owner":"Workspace member"}</span><small>{account.employeeLinksCount} employee link{account.employeeLinksCount===1?"":"s"}</small></td><td><span className={`platform-status ${account.isSuspended?"inactive":"active"}`}>{account.isSuspended?"Suspended":"Active"}</span>{account.isSuspended&&account.suspensionReason&&<small className="platform-suspension-reason">Reason: {account.suspensionReason}</small>}</td><td>{new Date(account.createdAt).toLocaleDateString()}</td><td><div className="platform-user-actions"><button className="platform-user-details" onClick={()=>setExpandedUserId(expandedUserId===account.id?null:account.id)}>{expandedUserId===account.id?"Hide":"Details"}</button><button className={`platform-org-action ${account.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===account.id||account.isPlatformAdmin} title={account.isPlatformAdmin?"Platform administrator accounts are protected":""} onClick={()=>void changeUserStatus(account)}>{actionBusy===account.id?"Saving…":account.isSuspended?"Reactivate":"Suspend"}</button></div></td></tr>{expandedUserId===account.id&&<tr key={account.id+"-details"}><td colSpan={6} className="platform-user-expanded"><strong>Workspace access</strong>{account.memberships.length?account.memberships.map(m=><span key={m.organization.id}>{m.organization.name} <em>{m.role.replace("_"," ")}</em></span>):<small>This account has no workspace memberships.</small>}</td></tr>}</Fragment>)}{!visibleUsers.length&&<tr><td colSpan={6} className="platform-empty">No users match your search.</td></tr>}</tbody></table></div>
+        <div className="platform-pagination"><span>{directoryLoading?"Loading users…":`Showing ${platformUsers.length?((userPage-1)*userPagination.limit+1):0}–${Math.min(userPage*userPagination.limit,userPagination.total)} of ${userPagination.total} users`}</span><div><button type="button" disabled={directoryLoading||userPage<=1} onClick={()=>setUserPage(page=>Math.max(1,page-1))}>Previous</button><strong>Page {userPagination.page} of {userPagination.pages}</strong><button type="button" disabled={directoryLoading||userPage>=userPagination.pages} onClick={()=>setUserPage(page=>Math.min(userPagination.pages,page+1))}>Next</button></div></div>
       </section>
       <section className="platform-section" id="platform-plans"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan capacity, feature entitlements, pricing and current subscriber counts.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><p>{plan.maxEmployees===null?"Unlimited employees":`Up to ${plan.maxEmployees} employees`} · {plan.maxStorageMb===null?"Unlimited storage":plan.maxStorageMb>=1024?`${(plan.maxStorageMb/1024).toFixed(plan.maxStorageMb%1024?1:0)} GB storage`:`${plan.maxStorageMb} MB storage`}</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div>{plan.yearlyPrice!==null&&<p>KES {Number(plan.yearlyPrice).toLocaleString()} / year</p>}<small>{Object.entries(plan.features).filter(([key,value])=>["employeeSelfService","recruitment","shiftScheduling","timesheets","advancedAttendance","payroll","payslips","performance","documents","onboarding","offboarding","assets","auditLogs"].includes(key)&&(value===true||(typeof value==="string"&&value!=="none"))).length} available modules</small></article>)}</div></section>
       <section className="platform-section" id="platform-billing"><div className="platform-section-head"><div><h2>Billing & invoices</h2><p>Review customer invoices and record payments only after independently verifying the transaction.</p></div></div><div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Issued / Due</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>{billingInvoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.payments.length} payment record{invoice.payments.length===1?"":"s"}</small></td><td><strong>{invoice.organization.name}</strong><small>{invoice.organization.slug}</small></td><td>{new Date(invoice.issueDate).toLocaleDateString()}<small>Due {new Date(invoice.dueDate).toLocaleDateString()}</small></td><td>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}</td><td><span className={"platform-status " + (invoice.status==="PAID"?"active":invoice.status==="VOID"?"inactive":"pending")}>{invoice.status}</span></td><td><button className="platform-org-action reactivate" disabled={actionBusy===invoice.id||invoice.status==="PAID"||invoice.status==="VOID"} onClick={()=>void recordInvoicePayment(invoice)}>{actionBusy===invoice.id?"Saving…":"Record verified payment"}</button></td></tr>)}{!billingInvoices.length&&<tr><td colSpan={6} className="platform-empty">No invoices have been generated yet.</td></tr>}</tbody></table></div></section>
