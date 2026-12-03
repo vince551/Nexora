@@ -413,3 +413,12 @@
 @media(prefers-reduced-motion:reduce){
   .platform-metric,.platform-plan,.platform-session button,.platform-nav a,.platform-org-action,.platform-user-details{transition:none}
 }
+
+
+.platform-pagination{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 2px 2px;color:#687188;font-size:12px}
+.platform-pagination>div{display:flex;align-items:center;gap:10px}
+.platform-pagination strong{color:#26304a;font-size:11px;font-weight:750;white-space:nowrap}
+.platform-pagination button{border:1px solid #dce3ed;border-radius:8px;background:#fff;color:#34415a;padding:8px 11px;font-size:11px;font-weight:700;cursor:pointer}
+.platform-pagination button:hover:not(:disabled){border-color:#2563eb;color:#2563eb}
+.platform-pagination button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:620px){.platform-pagination{align-items:flex-start;flex-direction:column}.platform-pagination>div{width:100%;justify-content:space-between}}
