@@ -1816,7 +1816,7 @@ app.get("/api/my-employee", requireAuth, requireOrganization, requireFeature("em
 app.get("/api/performance-reviews", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   const reviews = await prisma.performanceReview.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ publishedAt: "desc" }],
   });
   return res.json({ success: true, reviews });
@@ -1837,7 +1837,7 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, requireFe
     const review = await prisma.$transaction(async tx => {
       const created = await tx.performanceReview.create({
         data: { ...parsed.data, organizationId: req.organizationId!, createdById: req.userId! },
-        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
       });
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_REVIEW_PUBLISHED", entityType: "PerformanceReview", entityId: created.id, metadata: { employeeId: employee.id, reviewPeriod: created.reviewPeriod, rating: created.rating } } });
       if (employee.userId) await tx.notification.create({
@@ -1862,7 +1862,7 @@ app.get("/api/assets", requireAuth, requireOrganization, requireFeature("assets"
   }
   const assets = await prisma.asset.findMany({
     where: { organizationId: req.organizationId! },
-    include: { assignments: { orderBy: { assignedAt: "desc" }, take: 10, include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } } } },
+    include: { assignments: { orderBy: { assignedAt: "desc" }, take: 10, include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } } } },
     orderBy: [{ status: "asc" }, { name: "asc" }],
   });
   return res.json({ success: true, assets });
@@ -1929,7 +1929,7 @@ app.post("/api/assets/:assetId/assign", requireAuth, requireOrganization, requir
     if (claimed.count !== 1) return null;
     const assignment = await tx.assetAssignment.create({
       data: { organizationId: req.organizationId!, assetId: req.params.assetId, employeeId: employee.id, assignedById: req.userId!, dueBackAt, notes: parsed.data.notes },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ASSET_ASSIGNED", entityType: "AssetAssignment", entityId: assignment.id, metadata: { assetId: req.params.assetId, employeeId: employee.id } } });
     return assignment;
@@ -1971,7 +1971,7 @@ app.get("/api/offboarding-cases", requireAuth, requireOrganization, requireFeatu
   }
   const cases = await prisma.offboardingCase.findMany({
     where: { organizationId: req.organizationId! },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: { orderBy: { createdAt: "asc" } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } }, tasks: { orderBy: { createdAt: "asc" } } },
     orderBy: [{ status: "asc" }, { lastWorkingDay: "asc" }],
   });
   return res.json({ success: true, cases });
@@ -1991,7 +1991,7 @@ app.post("/api/offboarding-cases", requireAuth, requireOrganization, requireFeat
     const record = await prisma.$transaction(async tx => {
       const created = await tx.offboardingCase.create({
         data: { organizationId: req.organizationId!, employeeId: employee.id, lastWorkingDay, reason: parsed.data.reason, notes: parsed.data.notes, createdById: req.userId!, tasks: { create: parsed.data.tasks.map(task => ({ title: task.title, description: task.description })) } },
-        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: true },
+        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } }, tasks: true },
       });
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_STARTED", entityType: "OffboardingCase", entityId: created.id, metadata: { employeeId: employee.id, lastWorkingDay: parsed.data.lastWorkingDay } } });
       return created;
@@ -2022,7 +2022,7 @@ app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, re
     const record = await tx.offboardingCase.update({
       where: { id: current.id },
       data: { ...parsed.data, ...(parsed.data.lastWorkingDay !== undefined ? { lastWorkingDay: lastWorkingDay! } : {}), ...(parsed.data.status !== undefined ? { completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } : {}) },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } }, tasks: { orderBy: { createdAt: "asc" } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } }, tasks: { orderBy: { createdAt: "asc" } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "OFFBOARDING_UPDATED", entityType: "OffboardingCase", entityId: record.id, metadata: { previousStatus: current.status, status: record.status } } });
     return { kind: "updated" as const, record };
@@ -2063,7 +2063,7 @@ app.get("/api/onboarding-tasks", requireAuth, requireOrganization, requireFeatur
   }
   const tasks = await prisma.onboardingTask.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
   });
   return res.json({ success: true, tasks });
@@ -2085,7 +2085,7 @@ app.post("/api/onboarding-tasks", requireAuth, requireOrganization, requireFeatu
   const task = await prisma.$transaction(async tx => {
     const created = await tx.onboardingTask.create({
       data: { organizationId: req.organizationId!, employeeId: employee.id, title: parsed.data.title, description: parsed.data.description, dueDate, createdById: req.userId! },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ONBOARDING_TASK_CREATED", entityType: "OnboardingTask", entityId: created.id, metadata: { employeeId: employee.id, title: created.title } } });
     if (employee.userId) await tx.notification.create({ data: { organizationId: req.organizationId!, userId: employee.userId, type: "ONBOARDING_TASK", title: "New onboarding task", message: `You have a new onboarding task: ${created.title}.`, href: "Onboarding" } });
@@ -2116,7 +2116,7 @@ app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, req
     const task = await tx.onboardingTask.update({
       where: { id: existing.id },
       data: { ...parsed.data, ...(parsed.data.dueDate !== undefined ? { dueDate } : {}), ...(parsed.data.status !== undefined ? { completedAt: parsed.data.status === "COMPLETED" ? new Date() : null } : {}) },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ONBOARDING_TASK_UPDATED", entityType: "OnboardingTask", entityId: task.id, metadata: { previousStatus: existing.status, status: task.status } } });
     return task;
@@ -2140,7 +2140,7 @@ app.delete("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, re
 app.get("/api/performance-goals", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
   const goals = await prisma.performanceGoal.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
   });
   return res.json({ success: true, goals });
@@ -2165,7 +2165,7 @@ app.post("/api/performance-goals", requireAuth, requireOrganization, requireFeat
   const goal = await prisma.$transaction(async tx => {
     const created = await tx.performanceGoal.create({
       data: { organizationId: req.organizationId!, employeeId: employee.id, title: parsed.data.title, description: parsed.data.description, dueDate, createdById: req.userId! },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_CREATED", entityType: "PerformanceGoal", entityId: created.id, metadata: { employeeId: employee.id, title: created.title } } });
     return created;
@@ -2192,7 +2192,7 @@ app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, re
     const updated = await tx.performanceGoal.update({
       where: { id: existing.id },
       data: { ...parsed.data, ...(parsed.data.progress !== undefined ? { status: parsed.data.progress === 100 ? "COMPLETED" : existing.status === "COMPLETED" ? "ACTIVE" : existing.status } : {}), ...(parsed.data.dueDate !== undefined ? { dueDate } : {}) },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PERFORMANCE_GOAL_UPDATED", entityType: "PerformanceGoal", entityId: existing.id, metadata: { previousProgress: existing.progress, progress: updated.progress, previousStatus: existing.status, status: updated.status } } });
     return updated;
@@ -2212,7 +2212,7 @@ app.get("/api/documents", requireAuth, requireOrganization, requireFeature("docu
     select: {
       id: true, employeeId: true, title: true, fileName: true, mimeType: true,
       sizeBytes: true, category: true, createdAt: true,
-      employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } },
+      employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -2365,7 +2365,7 @@ app.delete("/api/documents/:documentId", requireAuth, requireOrganization, requi
 app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const employees = await prisma.employee.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}) },
-    include: { user: { select: { id: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
+    include: { user: { select: { id: true, profileImageData: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
     orderBy: { name: "asc" },
   });
   return res.json({ success: true, employees });
@@ -2518,7 +2518,7 @@ app.get("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asyn
   if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to view leave requests." });
   const requests = await prisma.leaveRequest.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ status: "asc" }, { startDate: "asc" }, { createdAt: "desc" }],
   });
   return res.json({ success: true, requests });
@@ -2547,7 +2547,7 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
     if (overlap) return { kind: "overlap" as const };
     const created = await tx.leaveRequest.create({
       data: { organizationId: req.organizationId!, employeeId: employee.id, type: parsed.data.type, startDate, endDate, reason: parsed.data.reason },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "LEAVE_REQUEST_CREATED", entityType: "LeaveRequest", entityId: created.id } });
     const recipients = await tx.membership.findMany({
@@ -2582,7 +2582,7 @@ app.patch("/api/leave-requests/:requestId/cancel", requireAuth, requireOrganizat
     if (claimed.count !== 1) return null;
     const request = await tx.leaveRequest.findFirst({
       where: { id: existing.id, organizationId: req.organizationId!, employeeId: employee.id },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     if (!request) throw new Error("LEAVE_REQUEST_DISAPPEARED_AFTER_CLAIM");
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "LEAVE_REQUEST_CANCELLED", entityType: "LeaveRequest", entityId: request.id } });
@@ -2596,7 +2596,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   if (!canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to review leave requests." });
   const parsed = leaveReviewSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
-  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, employee: { select: { userId: true } } } });
+  const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, employee: { select: { userId: true , user: { select: { profileImageData: true } } } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
   const outcome = await prisma.$transaction(async (tx) => {
@@ -2626,7 +2626,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
     if (claimed.count !== 1) return null;
     const updated = await tx.leaveRequest.findFirst({
       where: { id: existing.id, organizationId: req.organizationId! },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     if (!updated) throw new Error("LEAVE_REQUEST_DISAPPEARED_AFTER_REVIEW");
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "LEAVE_REQUEST_APPROVED" : "LEAVE_REQUEST_REJECTED", entityType: "LeaveRequest", entityId: updated.id, metadata: { reviewNote: parsed.data.reviewNote } } });
@@ -2656,7 +2656,7 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
   if (!date) return res.status(400).json({ success: false, message: "Date must use YYYY-MM-DD format." });
   const records = await prisma.attendance.findMany({
     where: { organizationId: req.organizationId!, date, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ checkInAt: "asc" }, { createdAt: "asc" }],
   });
   const totalEmployees = req.role === "EMPLOYEE" ? (ownEmployee ? 1 : 0) : await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE" } });
@@ -2745,7 +2745,7 @@ app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, req
   }
   const existing = await prisma.attendance.findFirst({
     where: { id: req.params.attendanceId, organizationId: req.organizationId! },
-    include: { employee: { select: { id: true, name: true } } },
+    include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Attendance record not found in this workspace." });
   const updated = await prisma.$transaction(async (tx) => {
@@ -3163,7 +3163,7 @@ app.get("/api/my-payroll-statements", requireAuth, requireOrganization, requireF
     include: {
       items: {
         where: { employeeId: employee.id },
-        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+        include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
       },
     },
     orderBy: { periodStart: "desc" },
@@ -3181,7 +3181,7 @@ app.get("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("p
   }
   const runs = await prisma.payrollRun.findMany({
     where: { organizationId: req.organizationId! },
-    include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } }, orderBy: { employee: { name: "asc" } } } },
+    include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } }, orderBy: { employee: { name: "asc" } } } },
     orderBy: { periodStart: "desc" },
   });
   return res.json({ success: true, runs });
@@ -3249,7 +3249,7 @@ app.post("/api/payroll-runs/:runId/generate-from-compensation", requireAuth, req
         OR: [{ effectiveTo: null }, { effectiveTo: { gte: start } }],
         employee: { organizationId: req.organizationId!, status: "ACTIVE" },
       },
-      include: { employee: { select: { id: true, name: true, status: true } } },
+      include: { employee: { select: { id: true, name: true, status: true , user: { select: { profileImageData: true } } } } },
       orderBy: [{ effectiveFrom: "desc" }, { createdAt: "desc" }],
     });
 
@@ -3353,7 +3353,7 @@ app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, req
       where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: employee.id } },
       create: { payrollRunId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
       update: { grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_ITEM_SAVED", entityType: "PayrollItem", entityId: saved.id, metadata: { runId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay } } });
     return { kind: "saved" as const, item: saved };
@@ -3423,7 +3423,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
     const updated = await tx.payrollRun.update({
       where: { id: run.id },
       data: { status: "APPROVED", approvedById: req.userId!, approvedAt: new Date() },
-      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true } } } } },
+      include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, userId: true , user: { select: { profileImageData: true } } } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_RUN_APPROVED", entityType: "PayrollRun", entityId: updated.id } });
     const notifications = updated.items.flatMap(item => item.employee.userId ? [{
@@ -3450,7 +3450,7 @@ app.get("/api/compensation", requireAuth, requireOrganization, requireFeature("p
   }
   const records = await prisma.compensation.findMany({
     where: { organizationId: req.organizationId!, effectiveTo: null },
-    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ employee: { name: "asc" } }, { effectiveFrom: "desc" }],
   });
   return res.json({ success: true, records });
@@ -3500,7 +3500,7 @@ app.post("/api/compensation", requireAuth, requireOrganization, requireFeature("
     }
     const created = await tx.compensation.create({
       data: { organizationId: req.organizationId!, employeeId: employee.id, amount: parsed.data.amount, currency: parsed.data.currency, frequency: parsed.data.frequency, effectiveFrom, notes: parsed.data.notes, createdById: req.userId! },
-      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true } } },
+      include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "COMPENSATION_UPDATED", entityType: "Compensation", entityId: created.id, metadata: { employeeId: employee.id, amount: parsed.data.amount, currency: parsed.data.currency, frequency: parsed.data.frequency } } });
     return { kind: "created" as const, record: created };
@@ -3651,7 +3651,7 @@ app.get("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftSc
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const shifts = await prisma.workShift.findMany({
     where: { organizationId: req.organizationId!, shiftDate: { gte: from, lte: to }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } }, template: { select: { id: true, name: true, color: true } } },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
     orderBy: [{ shiftDate: "asc" }, { startAt: "asc" }], take: 1000,
   });
   return res.json({ success: true, shifts });
@@ -3675,7 +3675,7 @@ app.post("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftS
   if (overlap) return res.status(409).json({ success: false, message: "This assignment overlaps another scheduled shift for the employee." });
   const shift = await prisma.workShift.create({
     data: { organizationId: req.organizationId!, employeeId: employee.id, templateId: parsed.data.templateId ?? null, shiftDate, startAt, endAt, breakMinutes: parsed.data.breakMinutes, notes: parsed.data.notes, createdById: req.userId! },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } }, template: { select: { id: true, name: true, color: true } } },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_ASSIGNED", entityType: "WorkShift", entityId: shift.id, metadata: { employeeId: employee.id, shiftDate: parsed.data.shiftDate } } });
   if (employee.userId) {
@@ -3692,7 +3692,7 @@ app.patch("/api/shifts/:shiftId/status", requireAuth, requireOrganization, requi
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid shift status." });
   const existing = await prisma.workShift.findFirst({ where: { id: req.params.shiftId, organizationId: req.organizationId! }, select: { id: true, status: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Shift not found in this workspace." });
-  const shift = await prisma.workShift.update({ where: { id: existing.id }, data: { status: parsed.data.status }, include: { employee: { select: { id: true, name: true, department: true } }, template: { select: { id: true, name: true, color: true } } } });
+  const shift = await prisma.workShift.update({ where: { id: existing.id }, data: { status: parsed.data.status }, include: { employee: { select: { id: true, name: true, department: true , user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_STATUS_UPDATED", entityType: "WorkShift", entityId: shift.id, metadata: { from: existing.status, to: shift.status } } });
   return res.json({ success: true, shift });
 }));
@@ -3784,7 +3784,7 @@ app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shi
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const timesheets = await prisma.timesheet.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } } },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ periodStart: "desc" }, { createdAt: "desc" }], take: 500,
   });
   return res.json({ success: true, timesheets });
@@ -3829,7 +3829,7 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
     where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } },
     create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays },
     update: { periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true } } },
+    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_GENERATED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: employee.id, periodStart: parsed.data.periodStart, workedMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes } } });
   return res.status(201).json({ success: true, timesheet });
@@ -3841,7 +3841,7 @@ app.post("/api/timesheets/:timesheetId/submit", requireAuth, requireOrganization
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
   if (req.role !== "EMPLOYEE" && !canManageShifts(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to submit this timesheet." });
   if (!["DRAFT", "REJECTED"].includes(existing.status)) return res.status(409).json({ success: false, message: "Only draft or returned timesheets can be submitted." });
-  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: "SUBMITTED", submittedAt: new Date(), reviewNote: "", reviewedAt: null, reviewedById: null }, include: { employee: { select: { id: true, name: true } } } });
+  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: "SUBMITTED", submittedAt: new Date(), reviewNote: "", reviewedAt: null, reviewedById: null }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_SUBMITTED", entityType: "Timesheet", entityId: timesheet.id } });
   return res.json({ success: true, timesheet });
 }));
@@ -3854,7 +3854,7 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
   if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
-  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true } } } });
+  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
   return res.json({ success: true, timesheet });
 }));
