@@ -281,6 +281,7 @@ export default function App() {
   const [offboardingCases, setOffboardingCases] = useState<OffboardingCase[]>([]);
   const [offboardingLoading, setOffboardingLoading] = useState(false);
   const [offboardingSaving, setOffboardingSaving] = useState(false);
+  const [offboardingTaskSavingId, setOffboardingTaskSavingId] = useState("");
   const [offboardingEmployeeId, setOffboardingEmployeeId] = useState("");
   const [offboardingDate, setOffboardingDate] = useState("");
   const [offboardingReason, setOffboardingReason] = useState("");
@@ -676,11 +677,34 @@ export default function App() {
   }
 
   async function updateOffboardingTask(taskId: string, status: "PENDING" | "IN_PROGRESS" | "COMPLETED") {
-    if (!activeOrganization?.id) return;
+    if (!activeOrganization?.id || offboardingTaskSavingId) return;
+    const previousCases = offboardingCases;
+    setOffboardingTaskSavingId(taskId);
+    setOffboardingCases(current => current.map(record => ({
+      ...record,
+      status: record.status === "COMPLETED" ? record.status : "IN_PROGRESS",
+      tasks: record.tasks.map(task => task.id === taskId ? { ...task, status, completedAt: status === "COMPLETED" ? new Date().toISOString() : null } : task),
+    })));
     try {
-      await apiRequest(`/api/offboarding-tasks/${taskId}`, { method: "PATCH", body: JSON.stringify({ status }) }, activeOrganization.id);
-      await loadOffboardingCases(); setNotice("Clearance task updated.");
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not update the clearance task."); }
+      const result = await apiRequest<{ success: boolean; task: OffboardingCase["tasks"][number] }>(
+        `/api/offboarding-tasks/${taskId}`,
+        { method: "PATCH", body: JSON.stringify({ status }) },
+        activeOrganization.id,
+      );
+      if (!result?.success || result.task?.id !== taskId || result.task.status !== status) {
+        throw new Error("The server did not confirm the selected clearance status. Refresh and try again.");
+      }
+      setOffboardingCases(current => current.map(record => ({
+        ...record,
+        tasks: record.tasks.map(task => task.id === taskId ? { ...task, ...result.task } : task),
+      })));
+      setNotice("Clearance task saved.");
+    } catch (error) {
+      setOffboardingCases(previousCases);
+      setNotice(error instanceof Error ? error.message : "Could not update the clearance task.");
+    } finally {
+      setOffboardingTaskSavingId("");
+    }
   }
 
   async function closeOffboardingCase(record: OffboardingCase) {
@@ -1666,7 +1690,7 @@ export default function App() {
           {offboardingLoading?<div className="empty">Loading offboarding cases…</div>:offboardingCases.length===0?<div className="empty">No offboarding cases have been started.</div>:<div className="offboarding-case-list">{offboardingCases.map(record=><article className="offboarding-case" key={record.id}>
             <div className="offboarding-case-heading"><div><h3>{record.employee.name}</h3><p>{record.employee.jobTitle} · {record.employee.department}</p><small>Last working day: {new Date(record.lastWorkingDay).toLocaleDateString([],{day:"numeric",month:"short",year:"numeric"})} · {record.reason||"No reason recorded"}</small></div><span className={`offboarding-case-status offboarding-case-${record.status.toLowerCase().replace("_","-")}`}>{record.status.replace("_"," ")}</span></div>
             {record.notes&&<p className="offboarding-notes">{record.notes}</p>}
-            <div className="offboarding-task-list">{record.tasks.map(task=><div className="offboarding-task" key={task.id}><div><strong>{task.title}</strong><small>{task.description}</small></div><select aria-label={`Clearance status: ${task.title}`} value={task.status} disabled={record.status==="COMPLETED"} onChange={event=>void updateOffboardingTask(task.id,event.target.value as "PENDING"|"IN_PROGRESS"|"COMPLETED")}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select></div>)}</div>
+            <div className="offboarding-task-list">{record.tasks.map(task=><div className="offboarding-task" key={task.id}><div><strong>{task.title}</strong><small>{task.description}</small></div><select aria-label={`Clearance status: ${task.title}`} value={task.status} disabled={record.status==="COMPLETED"||offboardingTaskSavingId===task.id||Boolean(offboardingTaskSavingId)} onChange={event=>void updateOffboardingTask(task.id,event.target.value as "PENDING"|"IN_PROGRESS"|"COMPLETED")}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select></div>)}</div>
             {record.status!=="COMPLETED"&&canStartOffboarding&&<div className="offboarding-case-footer"><span>{record.tasks.filter(task=>task.status==="COMPLETED").length} of {record.tasks.length} clearance tasks complete</span><button className="btn primary" disabled={record.tasks.length===0||record.tasks.some(task=>task.status!=="COMPLETED")} onClick={()=>void closeOffboardingCase(record)}>Close offboarding case</button></div>}
           </article>)}</div>}
         </div>
