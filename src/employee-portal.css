@@ -153,3 +153,29 @@
 .employee-access-message p{color:#8290a2;font-size:13px;line-height:1.7}
 .ep-signout{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border:1px solid #e6eaf0;border-radius:9px;background:#fff;color:#758196;cursor:pointer}
 .ep-signout:hover{border-color:#f2d5d2;background:#fff5f4;color:#b42318}
+
+/* Employee workspace header follows the company topbar pattern. */
+.ep-brand-mark{overflow:hidden;background:#fff;box-shadow:none;border:1px solid #edf0f6}
+.ep-brand-mark img{display:block;width:100%;height:100%;object-fit:contain;padding:3px}
+.ep-topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:66px;margin:-31px -34px 5px;padding:0 34px;border-bottom:1px solid #edf0f6;background:rgba(255,255,255,.94);backdrop-filter:blur(16px)}
+.ep-breadcrumbs{display:flex;align-items:center;gap:11px;color:#9aa3b3;font-size:11px;font-weight:550}
+.ep-breadcrumbs b{color:#d0d5df;font-weight:500}
+.ep-breadcrumbs strong{color:#263650;font-weight:750}
+.ep-topbar-actions{display:flex;align-items:center;gap:12px}
+.ep-topbar-icon,.ep-topbar-profile,.ep-topbar-menu{position:relative;display:grid;place-items:center;width:37px;height:37px;border:1px solid #e9edf3;border-radius:11px;background:#fff;color:#68758b;cursor:pointer}
+.ep-topbar-icon i{position:absolute;top:7px;right:7px;width:7px;height:7px;border:1.5px solid #fff;border-radius:50%;background:#16a36a}
+.ep-topbar-profile{overflow:hidden;border-radius:50%;background:#edf5ff;color:#2765a7;font-size:11px;font-weight:850}
+.ep-topbar-profile img,.ep-account-avatar img,.ep-photo-preview img{width:100%;height:100%;object-fit:cover}
+.ep-topbar-menu{display:none}
+.ep-account-avatar{overflow:hidden}
+.ep-photo-editor{display:flex;align-items:center;gap:14px;padding:13px;border:1px solid #edf1f5;border-radius:12px;background:#fafcff}
+.ep-photo-preview{display:grid;place-items:center;flex:0 0 64px;width:64px;height:64px;overflow:hidden;border:1px solid #e3eaf2;border-radius:50%;background:#eaf2fb;color:#326da4;font-size:17px;font-weight:850}
+.ep-photo-editor>div:last-child{display:grid;gap:6px}
+.ep-photo-editor strong{color:#2b4562;font-size:11px}
+.ep-photo-editor small{color:#8491a2;font-size:9px}
+.ep-photo-button{display:inline-flex!important;align-items:center;gap:6px!important;width:max-content;padding:7px 10px;border:1px solid #dce6f0;border-radius:8px;background:#fff;color:#326da4!important;font-size:9px!important;cursor:pointer}
+.ep-photo-button input{display:none}
+.ep-photo-remove{width:max-content;border:0;background:none;color:#b4534a;font-size:9px;cursor:pointer}
+@media(max-width:1150px){.ep-topbar{margin:-26px -22px 5px;padding:0 22px}}
+@media(max-width:850px){.ep-topbar{position:sticky;top:0;min-height:60px;margin:-24px -20px 4px;padding:0 20px}.ep-topbar-menu{display:grid}.ep-breadcrumbs{margin-right:auto}.ep-topbar-actions{gap:8px}}
+@media(max-width:620px){.ep-topbar{margin:-21px -13px 4px;padding:0 13px;min-height:56px}.ep-breadcrumbs{font-size:10px;gap:8px}}
