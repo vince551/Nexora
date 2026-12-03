@@ -5,7 +5,7 @@ import nexoraLogo from "../logo.jpg";
 import "./index.css";
 
 const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
-faviconLink.type = "image/jpeg";
+faviconLink.type = "image/webp";
 faviconLink.href = "/favicon.jpg";
 
 const appleTouchIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "apple-touch-icon" }));
