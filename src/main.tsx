@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import AuthGate from "./AuthGate";
+import nexoraLogo from "../logo.jpg";
 import "./index.css";
 
 const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
@@ -17,11 +18,8 @@ function BootScreen() {
   return (
     <main className="nexora-boot-screen" aria-label="Loading Nexora">
       <div className="nexora-boot-content">
-        <div className="nexora-boot-emblem" aria-hidden="true">
-          <span>N</span><i /><b />
-        </div>
-        <div className="nexora-boot-wordmark">NEXORA</div>
-        <p>People, moving forward.</p>
+        <div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div>
+        <p className="nexora-boot-slogan">People, moving forward.</p>
         <div className="nexora-boot-progress" aria-hidden="true"><span /></div>
         <small>Preparing your workspace</small>
       </div>
