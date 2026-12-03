@@ -1378,3 +1378,518 @@ table thead th,
  .support-backdrop{padding:9px}
 }
 @media(max-width:380px){.support-modal{padding:19px 12px 12px}.support-modal>h2{font-size:20px}}
+
+
+/* Nexora people operations — onboarding, offboarding and document vault polish */
+.workspace-view:has(.onboarding-task-form),
+.workspace-view:has(.onboarding-status),
+.workspace-view:has(.offboarding-case-list),
+.workspace-view:has(.document-filters){
+  display:grid;
+  gap:18px;
+}
+.workspace-view:has(.onboarding-task-form) .view-intro,
+.workspace-view:has(.onboarding-status) .view-intro,
+.workspace-view:has(.offboarding-case-list) .view-intro,
+.workspace-view:has(.document-filters) .view-intro{
+  align-items:center;
+  margin-bottom:0;
+}
+.workspace-view:has(.onboarding-task-form) .view-intro h2,
+.workspace-view:has(.onboarding-status) .view-intro h2,
+.workspace-view:has(.offboarding-case-list) .view-intro h2,
+.workspace-view:has(.document-filters) .view-intro h2{
+  color:#1c2d46;
+  font:800 20px/1.3 Manrope,sans-serif;
+  letter-spacing:-.45px;
+}
+.workspace-view:has(.onboarding-task-form) .view-intro p,
+.workspace-view:has(.onboarding-status) .view-intro p,
+.workspace-view:has(.offboarding-case-list) .view-intro p,
+.workspace-view:has(.document-filters) .view-intro p{
+  max-width:660px;
+  margin-top:6px;
+  color:#78879c;
+  font-size:11px;
+  line-height:1.7;
+}
+.workspace-view:has(.onboarding-task-form) .view-summary,
+.workspace-view:has(.onboarding-status) .view-summary,
+.workspace-view:has(.offboarding-case-list) .view-summary,
+.workspace-view:has(.document-filters) .view-summary{
+  gap:12px;
+  margin:0;
+}
+.workspace-view:has(.onboarding-task-form) .view-summary>div,
+.workspace-view:has(.onboarding-status) .view-summary>div,
+.workspace-view:has(.offboarding-case-list) .view-summary>div,
+.workspace-view:has(.document-filters) .view-summary>div{
+  min-width:0;
+  padding:15px 17px;
+  border:1px solid #e5ebf3;
+  border-radius:13px;
+  background:linear-gradient(145deg,#fff 0%,#f8fbff 100%);
+  box-shadow:0 5px 16px rgba(29,53,82,.035);
+}
+.workspace-view:has(.onboarding-task-form) .view-summary>div span,
+.workspace-view:has(.onboarding-status) .view-summary>div span,
+.workspace-view:has(.offboarding-case-list) .view-summary>div span,
+.workspace-view:has(.document-filters) .view-summary>div span{
+  color:#8290a4;
+  font-size:9px;
+  font-weight:750;
+  letter-spacing:.55px;
+  text-transform:uppercase;
+}
+.workspace-view:has(.onboarding-task-form) .view-summary>div strong,
+.workspace-view:has(.onboarding-status) .view-summary>div strong,
+.workspace-view:has(.offboarding-case-list) .view-summary>div strong,
+.workspace-view:has(.document-filters) .view-summary>div strong{
+  display:block;
+  margin-top:7px;
+  color:#263b59;
+  font:800 23px/1 Manrope,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+.workspace-view:has(.onboarding-task-form) .panel.simple-panel,
+.workspace-view:has(.onboarding-status) .panel.simple-panel,
+.workspace-view:has(.offboarding-case-list) .panel.simple-panel,
+.workspace-view:has(.document-filters) .panel.simple-panel{
+  padding:21px;
+  border:1px solid #e5ebf3;
+  border-radius:15px;
+  background:#fff;
+  box-shadow:0 7px 22px rgba(29,53,82,.04);
+}
+.workspace-view:has(.onboarding-task-form) .panel-title,
+.workspace-view:has(.onboarding-status) .panel-title,
+.workspace-view:has(.offboarding-case-list) .panel-title,
+.workspace-view:has(.document-filters) .panel-title{
+  align-items:center;
+  gap:14px;
+  margin-bottom:15px;
+}
+.workspace-view:has(.onboarding-task-form) .panel-title h2,
+.workspace-view:has(.onboarding-status) .panel-title h2,
+.workspace-view:has(.offboarding-case-list) .panel-title h2,
+.workspace-view:has(.document-filters) .panel-title h2,
+.workspace-view:has(.offboarding-case-list) .offboarding-form h2,
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form h2{
+  margin:0 0 5px;
+  color:#243751;
+  font:750 14px/1.4 Manrope,sans-serif;
+}
+.workspace-view:has(.onboarding-task-form) .panel-title p,
+.workspace-view:has(.onboarding-status) .panel-title p,
+.workspace-view:has(.offboarding-case-list) .panel-title p,
+.workspace-view:has(.document-filters) .panel-title p,
+.workspace-view:has(.offboarding-case-list) .offboarding-form>div p,
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form>div p{
+  margin:0;
+  color:#8794a7;
+  font-size:10px;
+  line-height:1.6;
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form,
+.workspace-view:has(.offboarding-case-list) .offboarding-form{
+  gap:15px 17px;
+  padding:22px;
+  border:1px solid #dfe9f4;
+  border-radius:16px;
+  background:linear-gradient(145deg,#fff 0%,#f7faff 100%);
+  box-shadow:0 9px 26px rgba(29,53,82,.045);
+  position:relative;
+  overflow:hidden;
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form:before,
+.workspace-view:has(.offboarding-case-list) .offboarding-form:before{
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:3px;
+  background:linear-gradient(90deg,#347bc4,#83b5e5 65%,#dceafb);
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form>div,
+.workspace-view:has(.offboarding-case-list) .offboarding-form>div{
+  padding-bottom:2px;
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form>label,
+.workspace-view:has(.offboarding-case-list) .offboarding-form>label{
+  gap:8px;
+  color:#50617a;
+  font-size:10px;
+  font-weight:750;
+  letter-spacing:.15px;
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form input,
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form select,
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form textarea,
+.workspace-view:has(.offboarding-case-list) .offboarding-form input,
+.workspace-view:has(.offboarding-case-list) .offboarding-form select,
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea{
+  min-height:42px;
+  padding:10px 12px;
+  border:1px solid #dfe7f0;
+  border-radius:9px;
+  background:#fff;
+  color:#2c3d56;
+  font:500 11px/1.5 'DM Sans',sans-serif;
+  box-shadow:0 2px 5px rgba(28,51,80,.025);
+  transition:border-color .16s,box-shadow .16s;
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form textarea,
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea{
+  min-height:94px;
+  line-height:1.65;
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form input:focus,
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form select:focus,
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form textarea:focus,
+.workspace-view:has(.offboarding-case-list) .offboarding-form input:focus,
+.workspace-view:has(.offboarding-case-list) .offboarding-form select:focus,
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea:focus{
+  outline:0;
+  border-color:#83b2e2;
+  box-shadow:0 0 0 3px rgba(54,126,194,.11);
+}
+.workspace-view:has(.onboarding-task-form) .onboarding-task-form>button,
+.workspace-view:has(.offboarding-case-list) .offboarding-form>button{
+  min-height:42px;
+  padding:0 18px;
+  border-radius:9px;
+  font-size:10px;
+  font-weight:750;
+}
+.workspace-view:has(.onboarding-status) .table-scroll,
+.workspace-view:has(.document-filters) .table-scroll{
+  overflow-x:auto;
+  border:1px solid #e7edf4;
+  border-radius:12px;
+  background:#fff;
+}
+.workspace-view:has(.onboarding-status) .table-scroll table,
+.workspace-view:has(.document-filters) .table-scroll table{
+  width:100%;
+  border-collapse:separate;
+  border-spacing:0;
+}
+.workspace-view:has(.onboarding-status) .table-scroll thead,
+.workspace-view:has(.document-filters) .table-scroll thead{
+  background:#f5f8fc;
+}
+.workspace-view:has(.onboarding-status) .table-scroll th,
+.workspace-view:has(.document-filters) .table-scroll th{
+  padding:13px 14px;
+  border-bottom:1px solid #e7edf4;
+  color:#78889e;
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.65px;
+  text-align:left;
+  white-space:nowrap;
+}
+.workspace-view:has(.onboarding-status) .table-scroll td,
+.workspace-view:has(.document-filters) .table-scroll td{
+  padding:13px 14px;
+  border-bottom:1px solid #edf1f6;
+  color:#53647c;
+  font-size:10px;
+  line-height:1.55;
+  vertical-align:middle;
+}
+.workspace-view:has(.onboarding-status) .table-scroll tbody tr:last-child td,
+.workspace-view:has(.document-filters) .table-scroll tbody tr:last-child td{border-bottom:0}
+.workspace-view:has(.onboarding-status) .table-scroll tbody tr:hover,
+.workspace-view:has(.document-filters) .table-scroll tbody tr:hover{background:#f8fbff}
+.workspace-view:has(.onboarding-status) .table-scroll td strong,
+.workspace-view:has(.onboarding-status) .table-scroll td small,
+.workspace-view:has(.document-filters) .table-scroll td strong,
+.workspace-view:has(.document-filters) .table-scroll td small{display:block}
+.workspace-view:has(.onboarding-status) .table-scroll td strong,
+.workspace-view:has(.document-filters) .table-scroll td strong{color:#30435e;font-size:10px}
+.workspace-view:has(.onboarding-status) .table-scroll td small,
+.workspace-view:has(.document-filters) .table-scroll td small{margin-top:3px;color:#92a0b2;font-size:9px}
+.workspace-view:has(.onboarding-status) .onboarding-status{
+  padding:6px 9px;
+  border:1px solid transparent;
+  font-size:9px;
+  letter-spacing:.15px;
+}
+.workspace-view:has(.onboarding-status) .onboarding-status-pending{border-color:#f4e3c6;background:#fff8ed;color:#a56a1c}
+.workspace-view:has(.onboarding-status) .onboarding-status-in-progress{border-color:#dce9fb;background:#f0f6ff;color:#2d69ad}
+.workspace-view:has(.onboarding-status) .onboarding-status-completed{border-color:#dcefe6;background:#f0faf5;color:#287b5d}
+.workspace-view:has(.onboarding-status) .onboarding-actions{gap:10px}
+.workspace-view:has(.onboarding-status) .onboarding-actions select,
+.workspace-view:has(.offboarding-case-list) .offboarding-task select{
+  min-height:35px;
+  border:1px solid #dfe7f0;
+  border-radius:8px;
+  background:#fff;
+  color:#52627a;
+  font-size:10px;
+}
+.workspace-view:has(.onboarding-status) .onboarding-actions .text-action{font-weight:700}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-list{gap:13px}
+.workspace-view:has(.offboarding-case-list) .offboarding-case{
+  padding:18px 19px;
+  border:1px solid #e4eaf2;
+  border-radius:14px;
+  background:linear-gradient(180deg,#fff 0%,#fcfdff 100%);
+  box-shadow:0 5px 17px rgba(29,53,82,.035);
+  transition:border-color .16s,box-shadow .16s;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case:hover{
+  border-color:#d3e1f0;
+  box-shadow:0 8px 22px rgba(29,53,82,.055);
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading h3{
+  color:#253954;
+  font:750 14px/1.4 Manrope,sans-serif;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading p{color:#64758d;font-size:10px}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading small{color:#93a0b1;font-size:9px;line-height:1.6}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-status{
+  padding:6px 9px;
+  border:1px solid transparent;
+  font-size:8px;
+  letter-spacing:.45px;
+  text-transform:uppercase;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-open{border-color:#f3e3c9;background:#fff8ed;color:#a66d22}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-in-progress{border-color:#dce9fb;background:#f0f6ff;color:#2d69ad}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-completed{border-color:#dcefe6;background:#f0faf5;color:#287b5d}
+.workspace-view:has(.offboarding-case-list) .offboarding-notes{
+  border:1px solid #edf1f6;
+  border-radius:9px;
+  background:#f7f9fc;
+  color:#64748b;
+  font-size:10px;
+  line-height:1.65;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task{
+  padding:12px 0;
+  border-color:#edf1f6;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task strong{color:#3c506b;font-size:10px}
+.workspace-view:has(.offboarding-case-list) .offboarding-task small{color:#8a98ab;font-size:9px;line-height:1.55}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer{
+  padding-top:14px;
+  border-color:#e9eef4;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer>span{color:#718198;font-size:10px;font-weight:650}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer .btn{
+  min-height:38px;
+  padding:0 14px;
+  border-radius:9px;
+  font-size:10px;
+}
+.workspace-view:has(.document-filters) .document-upload-form{
+  gap:15px 17px;
+  margin-top:17px;
+}
+.workspace-view:has(.document-filters) .document-upload-form>label{
+  gap:8px;
+  color:#50617a;
+  font-size:10px;
+  font-weight:750;
+}
+.workspace-view:has(.document-filters) .document-upload-form input,
+.workspace-view:has(.document-filters) .document-upload-form select{
+  min-height:42px;
+  padding:10px 12px;
+  border:1px solid #dfe7f0;
+  border-radius:9px;
+  background:#fbfcfe;
+  color:#2c3d56;
+  font:500 11px 'DM Sans',sans-serif;
+}
+.workspace-view:has(.document-filters) .document-upload-form input[type=file]{
+  padding:8px;
+  background:#fff;
+  color:#74839a;
+}
+.workspace-view:has(.document-filters) .document-upload-form input:focus,
+.workspace-view:has(.document-filters) .document-upload-form select:focus{
+  outline:0;
+  border-color:#83b2e2;
+  box-shadow:0 0 0 3px rgba(54,126,194,.11);
+}
+.workspace-view:has(.document-filters) .document-upload-footer{
+  padding-top:12px;
+  border-top:1px solid #edf1f6;
+}
+.workspace-view:has(.document-filters) .document-upload-footer small{
+  color:#8a98ab;
+  font-size:9px;
+  line-height:1.6;
+}
+.workspace-view:has(.document-filters) .document-upload-footer .btn{
+  min-height:40px;
+  border-radius:9px;
+  font-size:10px;
+}
+.workspace-view:has(.document-filters) .document-expiry-alert{
+  padding:17px 19px;
+  border:1px solid #f1dfbf;
+  border-left:3px solid #d69a3d;
+  border-radius:13px;
+  background:linear-gradient(120deg,#fffaf1,#fffdf9);
+  box-shadow:0 5px 16px rgba(123,83,24,.035);
+}
+.workspace-view:has(.document-filters) .document-expiry-alert>strong{
+  color:#8b5c1d;
+  font:750 12px Manrope,sans-serif;
+}
+.workspace-view:has(.document-filters) .document-expiry-alert>p{
+  color:#876f4f;
+  font-size:10px;
+  line-height:1.65;
+}
+.workspace-view:has(.document-filters) .document-expiry-alert>div{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:7px 12px;
+  margin:12px 0;
+}
+.workspace-view:has(.document-filters) .document-expiry-alert>div span{
+  padding:7px 9px;
+  border:1px solid rgba(217,171,99,.2);
+  border-radius:7px;
+  background:rgba(255,255,255,.65);
+  color:#80663f;
+  font-size:9px;
+  line-height:1.5;
+}
+.workspace-view:has(.document-filters) .document-expiry-alert .btn{
+  min-height:35px;
+  border-radius:8px;
+  font-size:9px;
+}
+.workspace-view:has(.document-filters) .document-filters{
+  display:grid;
+  grid-template-columns:minmax(220px,1.5fr) repeat(2,minmax(150px,1fr)) auto;
+  align-items:end;
+  gap:10px;
+  padding:2px 0 15px;
+}
+.workspace-view:has(.document-filters) .document-search,
+.workspace-view:has(.document-filters) .document-category-filter{
+  min-width:0;
+  min-height:40px;
+  height:40px;
+  border:1px solid #e1e8f0;
+  border-radius:9px;
+  background:#fbfcfe;
+}
+.workspace-view:has(.document-filters) .document-search{padding:0 11px}
+.workspace-view:has(.document-filters) .document-search:focus-within{
+  border-color:#83b2e2;
+  box-shadow:0 0 0 3px rgba(54,126,194,.09);
+}
+.workspace-view:has(.document-filters) .document-search input{font:500 10px 'DM Sans',sans-serif}
+.workspace-view:has(.document-filters) .document-category-filter{
+  display:grid;
+  align-content:center;
+  gap:2px;
+  padding:4px 9px;
+}
+.workspace-view:has(.document-filters) .document-category-filter>span{
+  color:#92a0b2;
+  font-size:8px;
+  font-weight:800;
+  letter-spacing:.45px;
+  text-transform:uppercase;
+}
+.workspace-view:has(.document-filters) .document-category-filter select{
+  width:100%;
+  min-width:0;
+  border:0;
+  outline:0;
+  background:transparent;
+  color:#52627a;
+  font:600 9px 'DM Sans',sans-serif;
+}
+.workspace-view:has(.document-filters) .document-result-count{
+  align-self:center;
+  color:#8997aa;
+  font-size:9px;
+  white-space:nowrap;
+}
+.workspace-view:has(.document-filters) .document-expiry-cell{gap:6px;min-width:155px}
+.workspace-view:has(.document-filters) .document-expiry-edit{
+  gap:6px;
+  margin-top:3px;
+}
+.workspace-view:has(.document-filters) .document-expiry-edit input{
+  min-width:0;
+  min-height:32px;
+  border:1px solid #e2e8f0;
+  border-radius:7px;
+  background:#fff;
+  color:#64748b;
+  font-size:9px;
+}
+.workspace-view:has(.document-filters) .document-expiry-edit .btn{
+  min-height:32px;
+  padding:0 9px;
+  border-radius:7px;
+  font-size:9px;
+}
+.workspace-view:has(.document-filters) .document-expiry-cell .status{
+  width:max-content;
+  font-size:8px;
+}
+.workspace-view:has(.document-filters) .document-filters~.table-scroll{margin-top:0}
+.workspace-view:has(.document-filters) .demo-note,
+.workspace-view:has(.onboarding-status) .demo-note,
+.workspace-view:has(.offboarding-case-list) .demo-note{
+  margin:0;
+  color:#8997aa;
+  font-size:9px;
+  line-height:1.65;
+}
+@media(max-width:900px){
+  .workspace-view:has(.document-filters) .document-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace-view:has(.document-filters) .document-search{grid-column:1/-1}
+  .workspace-view:has(.document-filters) .document-result-count{grid-column:1/-1}
+}
+@media(max-width:700px){
+  .workspace-view:has(.onboarding-task-form) .view-summary,
+  .workspace-view:has(.onboarding-status) .view-summary,
+  .workspace-view:has(.offboarding-case-list) .view-summary,
+  .workspace-view:has(.document-filters) .view-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace-view:has(.onboarding-task-form) .panel.simple-panel,
+  .workspace-view:has(.onboarding-status) .panel.simple-panel,
+  .workspace-view:has(.offboarding-case-list) .panel.simple-panel,
+  .workspace-view:has(.document-filters) .panel.simple-panel{padding:16px}
+  .workspace-view:has(.onboarding-task-form) .onboarding-task-form,
+  .workspace-view:has(.offboarding-case-list) .offboarding-form{padding:18px 15px}
+  .workspace-view:has(.onboarding-status) .table-scroll table{min-width:620px}
+  .workspace-view:has(.document-filters) .table-scroll table{min-width:850px}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case{padding:15px}
+  .workspace-view:has(.document-filters) .document-expiry-alert>div{grid-template-columns:1fr}
+}
+@media(max-width:480px){
+  .workspace-view:has(.onboarding-task-form) .view-intro,
+  .workspace-view:has(.onboarding-status) .view-intro,
+  .workspace-view:has(.offboarding-case-list) .view-intro,
+  .workspace-view:has(.document-filters) .view-intro{align-items:flex-start;flex-direction:column;gap:9px}
+  .workspace-view:has(.onboarding-task-form) .view-summary,
+  .workspace-view:has(.onboarding-status) .view-summary,
+  .workspace-view:has(.offboarding-case-list) .view-summary,
+  .workspace-view:has(.document-filters) .view-summary{gap:8px}
+  .workspace-view:has(.onboarding-task-form) .view-summary>div,
+  .workspace-view:has(.onboarding-status) .view-summary>div,
+  .workspace-view:has(.offboarding-case-list) .view-summary>div,
+  .workspace-view:has(.document-filters) .view-summary>div{padding:12px}
+  .workspace-view:has(.onboarding-task-form) .view-summary>div strong,
+  .workspace-view:has(.onboarding-status) .view-summary>div strong,
+  .workspace-view:has(.offboarding-case-list) .view-summary>div strong,
+  .workspace-view:has(.document-filters) .view-summary>div strong{font-size:20px}
+  .workspace-view:has(.document-filters) .document-filters{grid-template-columns:1fr}
+  .workspace-view:has(.document-filters) .document-search,
+  .workspace-view:has(.document-filters) .document-result-count{grid-column:auto}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case-heading{flex-direction:column}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case-footer .btn{width:100%}
+  .workspace-view:has(.onboarding-status) .onboarding-actions{align-items:stretch}
+  .workspace-view:has(.onboarding-status) .onboarding-actions select{width:100%;max-width:none}
+}
