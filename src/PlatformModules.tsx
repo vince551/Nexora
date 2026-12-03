@@ -47,14 +47,14 @@ export default function PlatformModules() {
 
   return <>
     {error&&<div className="platform-alert platform-action-alert">{error}</div>}
-    <section className="platform-section">
+    <section className="platform-section" id="platform-subscriptions">
       <div className="platform-section-head"><div><h2>Subscription management</h2><p>Manage subscription lifecycle, assign plans and review trial or payment status. M-Pesa collection is currently sandbox-only.</p></div><label className="platform-search"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search subscriptions…"/></label></div>
       <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Workspace</th><th>Plan</th><th>Status</th><th>Billing</th><th>Trial ends</th><th>Plan / status</th></tr></thead><tbody>
         {visibleSubscriptions.map(item=><tr key={item.id}><td><strong>{item.organization.name}</strong><small>{item.organization.slug}</small></td><td>{item.plan.name}</td><td>{item.status.replaceAll("_"," ")}</td><td>{item.billingInterval}</td><td>{item.trialEndsAt?new Date(item.trialEndsAt).toLocaleDateString():"—"}</td><td><div className="platform-user-actions"><select aria-label={"Change plan for "+item.organization.name} disabled={busy===item.id} value={item.plan.id} onChange={e=>void changeStatus(item,{planId:e.target.value})}>{plans.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><select aria-label={"Change status for "+item.organization.name} value={item.status} disabled={busy===item.id} onChange={e=>void changeStatus(item,{status:e.target.value})}>{["ACTIVE","TRIALING","PAST_DUE","CANCELED","EXPIRED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></div></td></tr>)}
         {!visibleSubscriptions.length&&<tr><td colSpan={6} className="platform-empty">No subscriptions found.</td></tr>}
       </tbody></table></div>
     </section>
-    <section className="platform-section">
+    <section className="platform-section" id="platform-analytics">
       <div className="platform-section-head"><div><h2>Platform analytics</h2><p>New account growth over the last 30 days and subscription distribution.</p></div></div>
       {analytics&&<>
         <div className="platform-analytics-grid">
@@ -66,11 +66,11 @@ export default function PlatformModules() {
         <div className="platform-breakdown"><div><h3>Subscriptions by status</h3>{analytics.subscriptionsByStatus.map(x=><p key={x.status}><span>{x.status.replaceAll("_"," ")}</span><strong>{x.count}</strong></p>)}</div><div><h3>Subscriptions by plan</h3>{analytics.subscriptionsByPlan.map(x=><p key={x.code}><span>{x.plan}</span><strong>{x.count}</strong></p>)}</div></div>
       </>}
     </section>
-    <section className="platform-section">
+    <section className="platform-section" id="platform-health">
       <div className="platform-section-head"><div><h2>System health</h2><p>Point-in-time checks, not historical uptime monitoring.</p></div><span className={"platform-status "+(health?.status==="operational"?"active":"inactive")}>{health?.status??"Checking"}</span></div>
       <div className="platform-health-grid"><div><Server size={18}/><span>API</span><strong>{health?.api??"—"}</strong></div><div><CreditCard size={18}/><span>Database</span><strong>{health?.database??"—"}</strong></div><div><Activity size={18}/><span>Process uptime</span><strong>{health?Math.floor(health.uptimeSeconds/3600)+"h "+Math.floor(health.uptimeSeconds%3600/60)+"m":"—"}</strong></div><div><RefreshCw size={18}/><span>Last check</span><strong>{health?new Date(health.checkedAt).toLocaleTimeString():"—"}</strong></div></div>
     </section>
-    <section className="platform-section">
+    <section className="platform-section" id="platform-audit">
       <div className="platform-section-head"><div><h2>Platform audit trail</h2><p>Latest administrative actions recorded by the API.</p></div><label className="platform-search"><input value={auditSearch} onChange={e=>setAuditSearch(e.target.value)} placeholder="Search audit trail…"/></label></div>
       <div className="platform-audit-filter"><select value={entity} onChange={e=>setEntity(e.target.value)}><option value="">All entity types</option><option value="ORGANIZATION">Organizations</option><option value="USER">Users</option><option value="SUBSCRIPTION">Subscriptions</option></select></div>
       <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Action</th><th>Entity</th><th>Entity ID</th><th>Reason</th><th>Administrator ID</th><th>Date</th></tr></thead><tbody>
