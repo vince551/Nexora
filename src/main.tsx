@@ -5,11 +5,11 @@ import nexoraLogo from "../logo.jpg";
 import "./index.css";
 
 const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
-faviconLink.type = "image/svg+xml";
-faviconLink.href = "/favicon.svg";
+faviconLink.type = "image/jpeg";
+faviconLink.href = "/favicon.jpg";
 
 const appleTouchIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "apple-touch-icon" }));
-appleTouchIconLink.href = "/favicon.svg";
+appleTouchIconLink.href = "/pwa-icon.svg";
 
 const App = lazy(() => import("./App"));
 const PlatformPortal = lazy(() => import("./PlatformPortal"));
