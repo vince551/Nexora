@@ -2146,6 +2146,21 @@ export default function App() {
     </main>;
   }
 
+  if (activeOrganization?.role === "EMPLOYEE") {
+    return <div className="employee-app-shell">
+      {activeOrganization.id && entitlementInfo?.featureAccess.employeeSelfService === true
+        ? <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} user={user} updateProfile={updateProfile} onSignOut={() => void logout()} />
+        : <main className="employee-access-message">
+            <section>
+              <span className="eyebrow">NEXORA / EMPLOYEE ACCESS</span>
+              <h1>{entitlementInfo ? "Employee self-service is unavailable" : "Verifying workspace access"}</h1>
+              <p>{entitlementInfo ? `Your employer's ${entitlementInfo.plan.name} plan does not include employee self-service. Please contact your workspace administrator.` : "Nexora could not verify your workspace plan. Refresh the page or contact your workspace administrator."}</p>
+              <button className="btn secondary" onClick={() => void logout()}><LogOut size={15}/> Sign out</button>
+            </section>
+          </main>}
+    </div>;
+  }
+
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
       <a className="brand" href="#overview" onClick={() => setActive("Overview")}><span className="brand-mark"><img src={nexoraIcon} alt="" width="29" height="29" style={{ objectFit: "contain" }} /></span><span className="brand-word">nexora<span>.</span><small>PEOPLE, MOVING FORWARD</small></span></a>
