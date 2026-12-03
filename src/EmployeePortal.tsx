@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw } from "lucide-react";
+import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, BriefcaseBusiness, Menu } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./employee-portal.css";
 
@@ -17,6 +17,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   updateProfile: (name: string, email: string) => Promise<void>;
 }) {
   const [tab, setTab] = useState<Tab>("home");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [leave, setLeave] = useState<Leave[]>([]);
@@ -123,8 +124,17 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   ];
 
   return <section className="employee-portal">
-    <header className="ep-header"><div><span className="ep-kicker">NEXORA · EMPLOYEE SELF-SERVICE</span><h2>{tab==="home" ? "Welcome back, "+(employee?.name?.split(" ")[0] || user?.name?.split(" ")[0] || "there") : nav.find(item=>item.id===tab)?.label}</h2><p>{organizationName} · Your personal workforce workspace</p></div><button className="btn secondary" onClick={()=>void loadPortal()} disabled={loading}><RefreshCw size={15}/> Refresh</button></header>
-    <nav className="ep-nav" aria-label="Employee portal">{nav.map(item=><button key={item.id} className={tab===item.id?"active":""} onClick={()=>setTab(item.id)}><item.icon size={16}/>{item.label}</button>)}</nav>
+    <aside className={"ep-sidebar " + (mobileNavOpen ? "ep-sidebar-open" : "")}>
+      <div className="ep-brand"><span className="ep-brand-mark">N</span><span><strong>nexora<span>.</span></strong><small>EMPLOYEE SPACE</small></span></div>
+      <div className="ep-workspace"><span className="ep-workspace-icon"><BriefcaseBusiness size={17}/></span><span><strong>{organizationName}</strong><small>Personal workspace</small></span></div>
+      <div className="ep-nav-label">MY WORKSPACE</div>
+      <nav className="ep-nav" aria-label="Employee portal">{nav.map(item=><button type="button" key={item.id} className={tab===item.id?"active":""} onClick={()=>{setTab(item.id);setMobileNavOpen(false)}}><item.icon size={17}/><span>{item.label}</span>{tab===item.id&&<i/>}</button>)}</nav>
+      <div className="ep-sidebar-bottom"><div className="ep-account-avatar">{(employee?.name||user?.name||"E").split(" ").map(part=>part[0]||"").join("").slice(0,2).toUpperCase()}</div><div className="ep-account-copy"><strong>{employee?.name||user?.name||"Employee"}</strong><small>{employee?.jobTitle||"Team member"}</small></div><span className="ep-account-status"/></div>
+      <div className="ep-sidebar-foot">SECURE EMPLOYEE SELF-SERVICE</div>
+    </aside>
+    {mobileNavOpen&&<button type="button" className="ep-mobile-scrim" aria-label="Close employee navigation" onClick={()=>setMobileNavOpen(false)}/>}
+    <main className="ep-main">
+      <header className="ep-header"><div className="ep-header-title"><button type="button" className="ep-mobile-menu" aria-label="Open employee navigation" onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><div><span className="ep-kicker">NEXORA / EMPLOYEE SELF-SERVICE</span><h2>{tab==="home" ? "Welcome back, "+(employee?.name?.split(" ")[0] || user?.name?.split(" ")[0] || "there") : nav.find(item=>item.id===tab)?.label}</h2><p>{organizationName} · Your personal workforce workspace</p></div></div><button className="btn secondary ep-refresh" onClick={()=>void loadPortal()} disabled={loading}><RefreshCw size={15}/> <span>{loading?"Refreshing…":"Refresh"}</span></button></header>
     {notice && <div className="ep-alert success"><CheckCircle2 size={16}/>{notice}<button onClick={()=>setNotice("")}>×</button></div>}
     {error && <div className="ep-alert error"><CircleAlert size={16}/>{error}<button onClick={()=>setError("")}>×</button></div>}
     {loading && !employee ? <div className="ep-empty">Loading your employee workspace…</div> : <>
@@ -141,5 +151,6 @@ export default function EmployeePortal({ organizationId, organizationName, user,
       {tab==="pay" && <article className="ep-card"><h3>My payslips</h3><p className="ep-muted">Only approved payroll statements are shown here.</p>{statements.map(item=><div className="ep-pay-row" key={item.id}><div><strong>{dateLabel(item.run.periodStart)} – {dateLabel(item.run.periodEnd)}</strong><small>Approved {item.run.approvedAt?dateLabel(item.run.approvedAt):"—"}</small><small>Gross {money(item.grossPay,item.run.currency)} · Deductions {money(item.deductions,item.run.currency)}</small></div><strong>{money(item.netPay,item.run.currency)}</strong></div>)}{!statements.length&&<div className="ep-empty">No approved payslips are available yet.</div>}<p className="ep-footnote">Amounts reflect values approved and entered by your payroll team. Nexora does not independently calculate statutory deductions.</p></article>}
       {tab==="profile" && <div className="ep-grid"><article className="ep-card"><h3>Employment record</h3><div className="ep-profile-list"><span>Employee name<strong>{employee?.name??"—"}</strong></span><span>Work email<strong>{employee?.email??"—"}</strong></span><span>Job title<strong>{employee?.jobTitle??"—"}</strong></span><span>Department<strong>{employee?.department??"—"}</strong></span><span>Status<strong>{employee?.status?.replaceAll("_"," ")??"—"}</strong></span><span>Workspace<strong>{organizationName}</strong></span></div><p className="ep-footnote">Employment details are maintained by HR. Contact HR to correct your job title, department or employment status.</p></article><article className="ep-card"><h3>Sign-in account</h3><form className="ep-form" onSubmit={saveProfile}><label>Full name<input value={profileName} onChange={e=>setProfileName(e.target.value)} minLength={2} maxLength={100} required/></label><label>Email address<input type="email" value={profileEmail} onChange={e=>setProfileEmail(e.target.value)} required/></label><button className="btn primary" disabled={busy==="profile"}>{busy==="profile"?"Saving…":"Save account details"}</button></form></article></div>}
     </>}
+    </main>
   </section>;
 }
