@@ -1935,3 +1935,389 @@ table thead th,
   .auth-channel-link strong{font-size:11px}
   .auth-channel-link small{font-size:9px}
 }
+
+
+/* Refined Nexora community link on the authentication screen */
+.auth-channel-link{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  width:100%;
+  min-height:82px;
+  margin:22px 0 0;
+  padding:15px 16px;
+  border:1px solid #bfe5d0;
+  border-radius:16px;
+  background:linear-gradient(115deg,#eaf8f0 0%,#f5fbf7 52%,#ffffff 100%);
+  box-shadow:0 8px 24px rgba(24,111,70,.075),inset 0 1px 0 rgba(255,255,255,.9);
+  text-align:left;
+  transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;
+}
+.auth-channel-link>svg:first-child{
+  flex:none;
+  width:43px;height:43px;
+  padding:11px;
+  border-radius:13px;
+  color:#fff;
+  background:linear-gradient(145deg,#25a765,#12834e);
+  box-shadow:0 5px 12px rgba(18,131,78,.2);
+}
+.auth-channel-link>span{
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+}
+.auth-channel-link strong{
+  color:#164f35;
+  font:800 13px Manrope,sans-serif;
+  letter-spacing:-.2px;
+}
+.auth-channel-link small{
+  max-width:34ch;
+  color:#617e6d;
+  font-size:10px;
+  line-height:1.55;
+}
+.auth-channel-link>svg:last-child{
+  flex:none;
+  width:32px;height:32px;
+  padding:8px;
+  border:1px solid #d4eadc;
+  border-radius:10px;
+  background:#fff;
+  color:#188451;
+  transition:transform .2s ease,background .2s ease;
+}
+.auth-channel-link:hover{
+  transform:translateY(-2px);
+  border-color:#82c9a0;
+  box-shadow:0 12px 28px rgba(24,111,70,.13);
+  background:linear-gradient(115deg,#e3f6eb 0%,#f1faf4 55%,#fff 100%);
+}
+.auth-channel-link:hover>svg:last-child{transform:translateX(3px);background:#e8f7ee}
+.auth-channel-link:focus-visible{outline:3px solid rgba(27,151,88,.25);outline-offset:3px}
+@media(max-width:480px){
+  .auth-channel-link{gap:11px;min-height:76px;padding:12px}
+  .auth-channel-link>svg:first-child{width:38px;height:38px;padding:10px}
+  .auth-channel-link strong{font-size:12px}
+  .auth-channel-link small{font-size:9px}
+}
+
+/* Offboarding: structured case creation, clearance register and progress */
+.workspace-view:has(.offboarding-case-list) .view-intro{
+  align-items:flex-start;
+  margin-bottom:20px;
+}
+.workspace-view:has(.offboarding-case-list) .view-intro>div{max-width:720px}
+.workspace-view:has(.offboarding-case-list) .view-intro h2{
+  color:#202b43;
+  font:800 clamp(22px,2vw,28px) Manrope,sans-serif;
+  letter-spacing:-.8px;
+}
+.workspace-view:has(.offboarding-case-list) .view-intro p{
+  max-width:620px;
+  line-height:1.7;
+}
+.workspace-view:has(.offboarding-case-list) .demo-tag{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:8px 11px;
+  border:1px solid #f0dfc7;
+  border-radius:999px;
+  background:#fff8ee;
+  color:#9a6a2c;
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.65px;
+}
+.workspace-view:has(.offboarding-case-list) .view-summary{
+  gap:13px;
+  margin:0 0 20px;
+}
+.workspace-view:has(.offboarding-case-list) .view-summary>div{
+  position:relative;
+  overflow:hidden;
+  min-height:88px;
+  padding:16px 18px;
+  border:1px solid #e9edf3;
+  border-radius:14px;
+  background:linear-gradient(145deg,#fff 0%,#fbfcfe 100%);
+  box-shadow:0 5px 16px rgba(27,39,67,.035);
+}
+.workspace-view:has(.offboarding-case-list) .view-summary>div:after{
+  content:"";
+  position:absolute;
+  right:-18px;bottom:-27px;
+  width:76px;height:76px;
+  border-radius:50%;
+  background:rgba(215,151,75,.07);
+}
+.workspace-view:has(.offboarding-case-list) .view-summary>div span{
+  display:block;
+  margin-bottom:9px;
+  color:#818b9d;
+  font-size:10px;
+  font-weight:600;
+}
+.workspace-view:has(.offboarding-case-list) .view-summary>div strong{
+  color:#26324a;
+  font:800 25px Manrope,sans-serif;
+  letter-spacing:-.8px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:16px;
+  margin-bottom:20px;
+  padding:22px;
+  border:1px solid #e7ebf1;
+  border-radius:16px;
+  background:linear-gradient(150deg,#fff 0%,#fbfcfe 100%);
+  box-shadow:0 8px 24px rgba(25,39,66,.045);
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>div:first-child{
+  grid-column:1/-1;
+  padding-bottom:14px;
+  border-bottom:1px solid #edf0f4;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>div:first-child h2,
+.workspace-view:has(.offboarding-case-list) .simple-panel>.panel-title h2{
+  margin:0;
+  color:#26324a;
+  font:800 15px Manrope,sans-serif;
+  letter-spacing:-.25px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>div:first-child p,
+.workspace-view:has(.offboarding-case-list) .simple-panel>.panel-title p{
+  margin:6px 0 0;
+  color:#8791a2;
+  font-size:10px;
+  line-height:1.6;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form label{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  min-width:0;
+  color:#59657b;
+  font-size:10px;
+  font-weight:700;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form input,
+.workspace-view:has(.offboarding-case-list) .offboarding-form select,
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea{
+  width:100%;
+  min-width:0;
+  min-height:42px;
+  padding:10px 12px;
+  border:1px solid #e1e6ed;
+  border-radius:9px;
+  background:#fff;
+  color:#28344c;
+  font-size:11px;
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea{
+  min-height:88px;
+  resize:vertical;
+  line-height:1.6;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form input:focus,
+.workspace-view:has(.offboarding-case-list) .offboarding-form select:focus,
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea:focus{
+  border-color:#7eb99a;
+  outline:0;
+  box-shadow:0 0 0 3px rgba(36,146,86,.10);
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>button{
+  grid-column:1/-1;
+  justify-self:start;
+  min-height:42px;
+  padding:0 17px;
+  border-radius:9px;
+}
+.workspace-view:has(.offboarding-case-list)>.simple-panel{
+  padding:21px;
+  border:1px solid #e8ecf2;
+  border-radius:16px;
+  box-shadow:0 7px 22px rgba(25,39,66,.04);
+}
+.workspace-view:has(.offboarding-case-list)>.simple-panel>.panel-title{
+  align-items:center;
+  padding-bottom:16px;
+  border-bottom:1px solid #edf0f4;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-list{
+  display:grid;
+  gap:13px;
+  padding-top:16px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case{
+  min-width:0;
+  padding:18px;
+  border:1px solid #e8edf2;
+  border-radius:13px;
+  background:linear-gradient(145deg,#fff 0%,#fcfdff 100%);
+  box-shadow:0 3px 12px rgba(27,39,67,.025);
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case:hover{
+  border-color:#d5e3da;
+  box-shadow:0 7px 18px rgba(27,39,67,.055);
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:14px;
+  padding-bottom:14px;
+  border-bottom:1px solid #eff1f4;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading h3{
+  margin:0;
+  color:#253149;
+  font:800 14px Manrope,sans-serif;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading p{
+  margin:5px 0;
+  color:#66748a;
+  font-size:10px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-heading small{
+  display:block;
+  color:#929bab;
+  font-size:9px;
+  line-height:1.6;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-status{
+  flex:none;
+  padding:6px 9px;
+  border:1px solid #e8eaf0;
+  border-radius:999px;
+  background:#f7f8fa;
+  color:#6f7889;
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.35px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-open{
+  border-color:#f0dfbd;background:#fff8eb;color:#a16d22;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-in-progress{
+  border-color:#cfe2f4;background:#eff7ff;color:#3975a8;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-completed{
+  border-color:#cce9d8;background:#eff9f2;color:#25834f;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-notes{
+  margin:13px 0 0;
+  padding:10px 12px;
+  border-left:3px solid #d6e8dc;
+  border-radius:0 8px 8px 0;
+  background:#f7faf8;
+  color:#68776e;
+  font-size:10px;
+  line-height:1.65;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task-list{
+  display:grid;
+  gap:8px;
+  margin-top:14px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-width:0;
+  padding:11px 12px;
+  border:1px solid #edf0f3;
+  border-radius:9px;
+  background:#fbfcfd;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task>div{
+  display:grid;
+  gap:4px;
+  min-width:0;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task strong{
+  color:#39465d;
+  font-size:10px;
+  font-weight:700;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task small{
+  color:#9099a8;
+  font-size:9px;
+  line-height:1.5;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-task select{
+  flex:none;
+  width:126px;
+  min-height:34px;
+  padding:6px 8px;
+  border:1px solid #e1e6ec;
+  border-radius:8px;
+  background:#fff;
+  color:#536078;
+  font-size:9px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-top:14px;
+  padding-top:13px;
+  border-top:1px solid #edf0f3;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer>span{
+  color:#788396;
+  font-size:10px;
+  font-weight:600;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer .btn{
+  min-height:36px;
+  border-radius:8px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-case-footer .btn:disabled{
+  cursor:not-allowed;
+  opacity:.48;
+  box-shadow:none;
+}
+.workspace-view:has(.offboarding-case-list) .demo-note{
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+  margin-top:14px;
+  padding:12px 14px;
+  border:1px solid #e8edf1;
+  border-radius:10px;
+  background:#f8fafb;
+  color:#778395;
+  font-size:9px;
+  line-height:1.65;
+}
+.workspace-view:has(.offboarding-case-list) .demo-note svg{flex:none;margin-top:1px;color:#648d75}
+@media(max-width:760px){
+  .workspace-view:has(.offboarding-case-list) .offboarding-form{grid-template-columns:1fr;padding:16px}
+  .workspace-view:has(.offboarding-case-list) .offboarding-form>div:first-child,
+  .workspace-view:has(.offboarding-case-list) .offboarding-form>button{grid-column:auto}
+  .workspace-view:has(.offboarding-case-list)>.simple-panel{padding:15px}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case{padding:14px}
+}
+@media(max-width:480px){
+  .workspace-view:has(.offboarding-case-list) .view-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case-heading{flex-direction:column}
+  .workspace-view:has(.offboarding-case-list) .offboarding-task{align-items:stretch;flex-direction:column}
+  .workspace-view:has(.offboarding-case-list) .offboarding-task select{width:100%}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case-footer{align-items:stretch;flex-direction:column}
+  .workspace-view:has(.offboarding-case-list) .offboarding-case-footer .btn{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth-channel-link,.auth-channel-link>svg:last-child,
+  .workspace-view:has(.offboarding-case-list) .offboarding-case{transition:none}
+}
