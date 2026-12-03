@@ -2891,7 +2891,6 @@ table thead th,
 .top-profile-trigger:hover{transform:translateY(-1px);box-shadow:0 5px 14px rgba(32,65,108,.16)}
 .top-profile-trigger>span{font-size:11px;font-weight:850;letter-spacing:.02em}
 .top-profile-trigger>img{width:100%;height:100%;border-radius:50%;object-fit:cover}
-.top-profile-trigger>i{position:absolute;right:-3px;bottom:-3px;display:grid;place-items:center;width:17px;height:17px;border:2px solid #fff;border-radius:50%;background:#285f9d;color:#fff;font-style:normal}
 .account .avatar img{width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .profile-editor-modal{max-height:min(88vh,850px);overflow-y:auto}
 .profile-photo-editor{display:flex;align-items:center;gap:16px;margin:18px 0 22px;padding:15px;border:1px solid #e4eaf2;border-radius:14px;background:linear-gradient(145deg,#f9fbff,#f3f7fc)}
