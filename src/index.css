@@ -2412,3 +2412,99 @@ table thead th,
   .nexora-boot-screen:before,.nexora-boot-screen:after,.nexora-boot-logo-wrap,.nexora-boot-progress span,
   .workspace-view:has(.offboarding-case-list) .view-summary>div{animation:none;transition:none}
 }
+
+
+/* Offboarding case creation — focused form hierarchy */
+.workspace-view:has(.offboarding-case-list) .offboarding-form{
+  gap:17px 20px;
+  padding:25px;
+  background:
+    radial-gradient(ellipse at 92% 0%,rgba(55,126,195,.075),transparent 34%),
+    linear-gradient(145deg,#fff 0%,#f8fbff 100%);
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:18px;
+  padding:0 0 16px!important;
+  border-bottom:1px solid #e8eef6;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form-kicker{
+  display:inline-flex;
+  margin-bottom:7px;
+  color:#5482b4;
+  font-size:8px;
+  font-weight:850;
+  letter-spacing:1.15px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form-heading h2{
+  margin:0 0 5px;
+  color:#203653;
+  font:800 16px/1.35 Manrope,sans-serif;
+  letter-spacing:-.35px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form-heading p{
+  max-width:520px;
+  margin:0;
+  color:#8290a4;
+  font-size:10px;
+  line-height:1.65;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-checklist-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  flex:0 0 auto;
+  padding:9px 11px;
+  border:1px solid #dce9f7;
+  border-radius:9px;
+  background:#f1f7fd;
+  color:#3975b1;
+  font-size:9px;
+  font-weight:800;
+  white-space:nowrap;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>label{
+  gap:8px;
+  color:#50617a;
+  font-size:10px;
+  font-weight:750;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form input,
+.workspace-view:has(.offboarding-case-list) .offboarding-form select,
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea{
+  min-height:44px;
+  border-color:#dce5f0;
+  border-radius:10px;
+  background:rgba(255,255,255,.92);
+  font-size:11px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form textarea{
+  min-height:100px;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>button{
+  min-height:44px;
+  padding:0 20px;
+  border-radius:10px;
+  box-shadow:0 5px 13px rgba(37,99,163,.14);
+  transition:transform .16s ease,box-shadow .16s ease,filter .16s ease;
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>button:not(:disabled):hover{
+  transform:translateY(-1px);
+  box-shadow:0 8px 17px rgba(37,99,163,.19);
+  filter:brightness(1.03);
+}
+.workspace-view:has(.offboarding-case-list) .offboarding-form>button:disabled{
+  cursor:not-allowed;
+  opacity:.58;
+  box-shadow:none;
+}
+@media(max-width:700px){
+  .workspace-view:has(.offboarding-case-list) .offboarding-form{padding:18px}
+  .workspace-view:has(.offboarding-case-list) .offboarding-form-heading{align-items:flex-start;flex-direction:column;gap:12px}
+  .workspace-view:has(.offboarding-case-list) .offboarding-checklist-badge{align-self:flex-start}
+}
+@media(prefers-reduced-motion:reduce){
+  .workspace-view:has(.offboarding-case-list) .offboarding-form>button{transition:none}
+}
