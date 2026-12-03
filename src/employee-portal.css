@@ -48,3 +48,99 @@
 .ep-help-links a{display:inline-flex;align-items:center;gap:6px;color:#347bb6;font-size:10px;font-weight:750;text-decoration:none}
 .ep-help-links a:hover{text-decoration:underline}
 @media(max-width:600px){.ep-calendar-day{min-height:52px;padding:6px 3px;font-size:9px}.ep-calendar-day small{font-size:7px}.ep-task,.ep-goal,.ep-notice{align-items:flex-start;flex-wrap:wrap}.ep-task select{max-width:100%;width:100%}.ep-goal label{width:100%}.ep-notice .btn{margin-left:auto}}
+
+
+/* Match the company workspace shell: integrated white sidebar, no outer portal card. */
+.employee-portal{
+  display:block;
+  min-height:100vh;
+  margin:0;
+  overflow:visible;
+  border:0;
+  border-radius:0;
+  background:#f5f9fd;
+  color:#17324f;
+  box-shadow:none;
+}
+.ep-sidebar{
+  position:fixed;
+  inset:0 auto 0 0;
+  z-index:70;
+  width:250px;
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  overflow:hidden;
+  padding:25px 17px 15px;
+  background:#fff;
+  border-right:1px solid #edf0f6;
+  color:#18223b;
+  box-shadow:none;
+}
+.ep-brand{gap:10px;padding:0 7px 28px;border:0}
+.ep-brand-mark{
+  width:38px;height:38px;border:0;border-radius:12px;
+  background:linear-gradient(140deg,#2563eb 0%,#16a36a 100%);
+  box-shadow:0 7px 18px #2563eb24;color:#fff;
+}
+.ep-brand strong{color:#18223b;font:800 23px Manrope,sans-serif;letter-spacing:-1.2px}
+.ep-brand strong span{color:#16a36a}
+.ep-brand small{color:#a1a8b8;font:600 8px 'DM Sans',sans-serif;letter-spacing:1.3px}
+.ep-workspace{
+  width:100%;margin:0 0 27px;padding:10px;gap:10px;
+  border:1px solid #eceef5;border-radius:11px;background:#fbfcff;
+}
+.ep-workspace-icon{flex:0 0 32px;width:32px;height:32px;border-radius:8px;background:#eaf7f0;color:#118152}
+.ep-workspace strong{color:#25304b;font-size:12px}
+.ep-workspace small{color:#929aab;font-size:10px}
+.ep-nav-label{padding:0 11px 10px;color:#a5adbd;font-size:9px;letter-spacing:1.3px}
+.employee-portal .ep-nav{
+  flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  display:grid;align-content:start;gap:4px;padding:0 2px 8px 0;
+  border:0;border-radius:0;background:transparent;
+  scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent;
+}
+.employee-portal .ep-nav button{
+  position:relative;display:flex;align-items:center;gap:12px;
+  width:100%;min-height:44px;height:44px;padding:0 12px;
+  border:0;border-radius:9px;background:transparent;color:#7b8499;
+  text-align:left;font:500 12px 'DM Sans',sans-serif;
+  box-shadow:none;transition:background .15s,color .15s;
+}
+.employee-portal .ep-nav button svg{color:currentColor}
+.employee-portal .ep-nav button:hover{background:#edf5ff;color:#1d5fc4}
+.employee-portal .ep-nav button.active{
+  border:0;border-radius:9px;background:#eaf7f0;color:#118152;
+  font-weight:700;box-shadow:none;
+}
+.employee-portal .ep-nav button.active:before{
+  position:absolute;left:0;width:3px;height:21px;border-radius:0 4px 4px 0;
+  background:#16a36a;content:"";
+}
+.employee-portal .ep-nav button.active svg{color:#118152}
+.employee-portal .ep-nav button i{width:6px;height:6px;background:#16a36a;box-shadow:0 0 0 3px #16a36a1c}
+.ep-sidebar-bottom{flex:0 0 auto;margin-top:auto;padding:13px 3px 0;border-top:1px solid #edf0f6}
+.ep-account-avatar{border:0;border-radius:11px;background:#eaf7f0;color:#118152}
+.ep-account-copy strong{color:#25304b;font-size:11px}
+.ep-account-copy small{color:#9aa1b0;font-size:9px}
+.ep-account-status{background:#43bea1;box-shadow:0 0 0 3px #43bea11c}
+.ep-sidebar-foot{padding:8px 3px 0;color:#a2a9b7;font-size:8px}
+.ep-main{
+  display:grid;align-content:start;gap:18px;min-width:0;min-height:100vh;
+  margin-left:250px;padding:31px 34px 22px;
+  background:#f5f9fd;
+}
+.ep-header{padding:2px 0 19px;border-bottom:1px solid #edf0f6}
+.ep-header h2{color:#17324f}
+.ep-kicker{color:#8e96aa}
+.ep-mobile-scrim{position:fixed;inset:0;z-index:65;background:#111a3270}
+@media(max-width:1150px){
+  .ep-sidebar{width:225px}
+  .ep-main{margin-left:225px;padding:26px 22px 22px}
+}
+@media(max-width:850px){
+  .ep-sidebar{width:min(290px,86vw);padding:20px 14px 12px;transform:translateX(-100%);transition:transform .22s ease;box-shadow:none}
+  .ep-sidebar.ep-sidebar-open{position:fixed;inset:0 auto 0 0;width:min(320px,88vw);transform:translateX(0);box-shadow:12px 0 45px #15204020}
+  .ep-main{margin-left:0;min-height:100vh;padding:24px 20px 22px}
+}
+@media(max-width:620px){.ep-main{padding:21px 13px 22px}}
