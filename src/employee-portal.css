@@ -144,3 +144,12 @@
   .ep-main{margin-left:0;min-height:100vh;padding:24px 20px 22px}
 }
 @media(max-width:620px){.ep-main{padding:21px 13px 22px}}
+
+/* Standalone employee workspace shell */
+.employee-app-shell{min-height:100vh;background:#f5f9fd}
+.employee-access-message{display:grid;place-items:center;min-height:100vh;padding:24px;background:#f5f9fd}
+.employee-access-message>section{width:min(100%,520px);padding:32px;border:1px solid #e4eaf1;border-radius:16px;background:#fff;box-shadow:0 12px 35px #17304d0d}
+.employee-access-message h1{margin:10px 0;color:#17324f;font-size:25px}
+.employee-access-message p{color:#8290a2;font-size:13px;line-height:1.7}
+.ep-signout{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border:1px solid #e6eaf0;border-radius:9px;background:#fff;color:#758196;cursor:pointer}
+.ep-signout:hover{border-color:#f2d5d2;background:#fff5f4;color:#b42318}
