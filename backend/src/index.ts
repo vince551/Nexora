@@ -514,22 +514,28 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
 
 app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
   const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
-  const organizations = await prisma.organization.findMany({
-    where: search ? { OR: [
-      { name: { contains: search, mode: "insensitive" } },
-      { slug: { contains: search, mode: "insensitive" } },
-    ] } : undefined,
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    select: {
-      id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
-      _count: { select: { employees: true, memberships: true } },
-      subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
-    },
-  });
+  const pageValue = Number(req.query.page ?? 1);
+  const limitValue = Number(req.query.limit ?? 25);
+  const page = Number.isInteger(pageValue) ? Math.max(1, Math.min(pageValue, 10000)) : 1;
+  const take = Number.isInteger(limitValue) ? Math.max(1, Math.min(limitValue, 100)) : 25;
+  const where = search ? { OR: [
+    { name: { contains: search, mode: "insensitive" as const } },
+    { slug: { contains: search, mode: "insensitive" as const } },
+  ] } : undefined;
+  const [total, records] = await Promise.all([
+    prisma.organization.count({ where }),
+    prisma.organization.findMany({
+      where, orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
+      select: {
+        id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+        _count: { select: { employees: true, memberships: true } },
+        subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
+      },
+    }),
+  ]);
   return res.json({
     success: true,
-    organizations: organizations.map(org => ({
+    organizations: records.map(org => ({
       id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
       isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
@@ -537,6 +543,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
       planCode: org.subscription?.plan.code ?? null,
       subscriptionStatus: org.subscription?.status ?? "MISSING",
     })),
+    pagination: { page, limit: take, total, pages: Math.max(1, Math.ceil(total / take)) },
   });
 }));
 
@@ -662,22 +669,33 @@ const platformSubscriptionUpdateSchema = z.object({
 
 app.get("/api/platform/subscriptions", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
   const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
-  const subscriptions = await prisma.organizationSubscription.findMany({
-    where: search ? { organization: { OR: [
-      { name: { contains: search, mode: "insensitive" } },
-      { slug: { contains: search, mode: "insensitive" } },
-    ] } } : undefined,
-    orderBy: { updatedAt: "desc" }, take: 100,
-    select: {
-      id: true, status: true, billingInterval: true, isGrandfathered: true, startedAt: true,
-      currentPeriodStart: true, currentPeriodEnd: true, trialEndsAt: true, canceledAt: true, updatedAt: true,
-      organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
-      plan: { select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, currency: true } },
-    },
+  const pageValue = Number(req.query.page ?? 1);
+  const limitValue = Number(req.query.limit ?? 25);
+  const page = Number.isInteger(pageValue) ? Math.max(1, Math.min(pageValue, 10000)) : 1;
+  const take = Number.isInteger(limitValue) ? Math.max(1, Math.min(limitValue, 100)) : 25;
+  const where = search ? { organization: { OR: [
+    { name: { contains: search, mode: "insensitive" as const } },
+    { slug: { contains: search, mode: "insensitive" as const } },
+  ] } } : undefined;
+  const [total, records] = await Promise.all([
+    prisma.organizationSubscription.count({ where }),
+    prisma.organizationSubscription.findMany({
+      where, orderBy: { updatedAt: "desc" }, skip: (page - 1) * take, take,
+      select: {
+        id: true, status: true, billingInterval: true, isGrandfathered: true, startedAt: true,
+        currentPeriodStart: true, currentPeriodEnd: true, trialEndsAt: true, canceledAt: true, updatedAt: true,
+        organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
+        plan: { select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, currency: true } },
+      },
+    }),
+  ]);
+  return res.json({
+    success: true,
+    subscriptions: records.map(item => ({
+      ...item, plan: { ...item.plan, monthlyPrice: item.plan.monthlyPrice?.toString() ?? null, yearlyPrice: item.plan.yearlyPrice?.toString() ?? null },
+    })),
+    pagination: { page, limit: take, total, pages: Math.max(1, Math.ceil(total / take)) },
   });
-  return res.json({ success: true, subscriptions: subscriptions.map(item => ({
-    ...item, plan: { ...item.plan, monthlyPrice: item.plan.monthlyPrice?.toString() ?? null, yearlyPrice: item.plan.yearlyPrice?.toString() ?? null },
-  })) });
 }));
 
 app.patch("/api/platform/subscriptions/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
