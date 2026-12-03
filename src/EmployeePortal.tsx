@@ -24,13 +24,14 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
+  const [calendarAttendance, setCalendarAttendance] = useState<Attendance[]>([]);
   const [leave, setLeave] = useState<Leave[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [statements, setStatements] = useState<Statement[]>([]);
   const [balances, setBalances] = useState<Array<{type:string; entitlement:number; usedDays:number; pendingDays:number; remainingDays:number; isPaid:boolean}>>([]);
   const [notifications,setNotifications]=useState<NoticeItem[]>([]); const [tasks,setTasks]=useState<TaskItem[]>([]); const [goals,setGoals]=useState<GoalItem[]>([]); const [reviews,setReviews]=useState<ReviewItem[]>([]);
-  const [calendarMonth,setCalendarMonth]=useState(new Date().toISOString().slice(0,7)); const [supportCategory,setSupportCategory]=useState("OTHER"); const [supportSubject,setSupportSubject]=useState(""); const [supportMessage,setSupportMessage]=useState("");
+  const [calendarMonth,setCalendarMonth]=useState(`${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,"0")}`); const [supportCategory,setSupportCategory]=useState("OTHER"); const [supportSubject,setSupportSubject]=useState(""); const [supportMessage,setSupportMessage]=useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -44,10 +45,12 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const [profileEmail, setProfileEmail] = useState(user?.email ?? "");
   const portalLoadSequence = useRef(0);
 
-  const today = new Date().toISOString().slice(0,10);
+  const localDate = (value: Date) => `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,"0")}-${String(value.getDate()).padStart(2,"0")}`;
+  const localMonth = (value: Date) => `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,"0")}`;
+  const today = localDate(new Date());
   const monthStart = new Date(); monthStart.setDate(1);
-  const from = monthStart.toISOString().slice(0,10);
-  const to = new Date(monthStart.getFullYear(), monthStart.getMonth()+1, 0).toISOString().slice(0,10);
+  const from = localDate(monthStart);
+  const to = localDate(new Date(monthStart.getFullYear(), monthStart.getMonth()+1, 0));
   const dateLabel = (value: string) => new Date(value).toLocaleDateString([], { day:"numeric", month:"short", year:"numeric", timeZone:"UTC" });
   const timeLabel = (value: string | null) => value ? new Date(value).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "—";
   const money = (value: string | number, currency: string) => new Intl.NumberFormat(undefined,{style:"currency",currency,maximumFractionDigits:2}).format(Number(value));
@@ -59,7 +62,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
       apiRequest<{employee:Employee}>("/api/my-employee", {}, organizationId),
       apiRequest<{records:Attendance[]}>("/api/my-attendance-history?from="+from+"&to="+to, {}, organizationId),
       apiRequest<{requests:Leave[]}>("/api/leave-requests", {}, organizationId),
-      apiRequest<{shifts:Shift[]}>("/api/shifts?from="+today+"&to="+new Date(Date.now()+30*86400000).toISOString().slice(0,10), {}, organizationId),
+      apiRequest<{shifts:Shift[]}>("/api/shifts?from="+today+"&to="+localDate(new Date(Date.now()+30*86400000)), {}, organizationId),
       apiRequest<{documents:Document[]}>("/api/documents", {}, organizationId),
       apiRequest<{statements:Statement[]}>("/api/my-payroll-statements", {}, organizationId),
       apiRequest<{balances:Array<{leaveTypes:Array<{type:string;entitlement:number;usedDays:number;pendingDays:number;remainingDays:number;isPaid:boolean}>}>}>("/api/leave-balances?year="+new Date().getFullYear(), {}, organizationId),
@@ -85,7 +88,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   }, [organizationId, from, to, today]);
 
   useEffect(() => {
-    setEmployee(null); setAttendance([]); setLeave([]); setShifts([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
+    setEmployee(null); setAttendance([]); setCalendarAttendance([]); setLeave([]); setShifts([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
   }, [organizationId]);
   useEffect(() => { void loadPortal(); return () => { portalLoadSequence.current += 1; }; }, [loadPortal]);
   useEffect(() => { setProfileName(user?.name ?? ""); setProfileEmail(user?.email ?? ""); }, [user?.name,user?.email]);
@@ -95,7 +98,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
     const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0,10);
     let active = true;
     void apiRequest<{records:Attendance[]}>("/api/my-attendance-history?from="+start+"&to="+end, {}, organizationId)
-      .then(result => { if (active) setAttendance(result.records); })
+      .then(result => { if (active) setCalendarAttendance(result.records); })
       .catch(() => { if (active) setError("Attendance calendar could not be refreshed."); });
     return () => { active = false; };
   }, [calendarMonth, organizationId]);
@@ -104,7 +107,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const pendingLeave = leave.filter(item => item.status === "PENDING").length;
   const upcomingShifts = useMemo(() => shifts.filter(item => item.shiftDate.slice(0,10) >= today).slice(0,4), [shifts,today]);
   const unreadCount=notifications.filter(item=>!item.readAt).length;
-  const calendarDays=useMemo(()=>{const [y,m]=calendarMonth.split("-").map(Number);const count=new Date(y,m,0).getDate();return Array.from({length:count},(_,i)=>{const key=[y,String(m).padStart(2,"0"),String(i+1).padStart(2,"0")].join("-");return {key,day:i+1,weekday:new Date(y,m-1,i+1).getDay(),records:attendance.filter(a=>a.date.slice(0,10)===key)};});},[calendarMonth,attendance]);
+  const calendarDays=useMemo(()=>{const [y,m]=calendarMonth.split("-").map(Number);const count=new Date(y,m,0).getDate();return Array.from({length:count},(_,i)=>{const key=[y,String(m).padStart(2,"0"),String(i+1).padStart(2,"0")].join("-");return {key,day:i+1,weekday:new Date(y,m-1,i+1).getDay(),records:calendarAttendance.filter(a=>a.date.slice(0,10)===key)};});},[calendarMonth,calendarAttendance]);
 
   async function recordAttendance(action: "check-in" | "check-out") {
     setBusy(action); setNotice(""); setError("");
@@ -147,7 +150,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   async function updateTaskStatus(task:TaskItem,status:string){setBusy(task.id);setError("");try{await apiRequest("/api/onboarding-tasks/"+task.id,{method:"PATCH",body:JSON.stringify({status})},organizationId);setTasks(current=>current.map(item=>item.id===task.id?{...item,status,completedAt:status==="COMPLETED"?new Date().toISOString():null}:item));setNotice("Task status updated.");}catch(e){setError(e instanceof Error?e.message:"Could not update task.");}finally{setBusy("");}}
   async function updateGoalProgress(goal:GoalItem,progress:number){setBusy(goal.id);setError("");try{await apiRequest("/api/performance-goals/"+goal.id,{method:"PATCH",body:JSON.stringify({progress})},organizationId);setGoals(current=>current.map(item=>item.id===goal.id?{...item,progress}:item));setNotice("Goal progress saved.");}catch(e){setError(e instanceof Error?e.message:"Could not update goal progress.");}finally{setBusy("");}}
   async function markNoticeRead(item:NoticeItem){try{if(!item.readAt)await apiRequest("/api/notifications/"+item.id+"/read",{method:"PATCH"},organizationId);setNotifications(current=>current.map(n=>n.id===item.id?{...n,readAt:n.readAt??new Date().toISOString()}:n));}catch(e){setError(e instanceof Error?e.message:"Could not update notification.");}}
-  async function submitSupport(event:FormEvent<HTMLFormElement>){event.preventDefault();setBusy("support");setError("");try{const result=await apiRequest<{ticket:{reference:string}}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name:employee?.name||user?.name||"Employee",email:user?.email||employee?.email||"",category:supportCategory,subject:supportSubject.trim(),message:supportMessage.trim()})});setNotice("Support request recorded. Reference: "+result.ticket.reference);setSupportSubject("");setSupportMessage("");}catch(e){setError(e instanceof Error?e.message:"Support request could not be submitted.");}finally{setBusy("");}}
+  async function submitSupport(event:FormEvent<HTMLFormElement>){event.preventDefault();setBusy("support");setError("");try{const result=await apiRequest<{ticket:{reference:string}}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name:employee?.name||user?.name||"Employee",email:user?.email||employee?.email||"",category:supportCategory,subject:supportSubject.trim(),message:supportMessage.trim()})},organizationId);setNotice("Support request recorded. Reference: "+result.ticket.reference);setSupportSubject("");setSupportMessage("");}catch(e){setError(e instanceof Error?e.message:"Support request could not be submitted.");}finally{setBusy("");}}
 
   const nav: Array<{id:Tab;label:string;icon:typeof Activity}> = [
     {id:"home",label:"Home",icon:Activity},{id:"attendance",label:"Attendance",icon:Clock3},{id:"calendar",label:"Attendance calendar",icon:CalendarDays},{id:"leave",label:"Leave",icon:CalendarDays},
@@ -175,7 +178,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
         <article className="ep-card"><div className="ep-card-heading"><div><span className="ep-kicker">TIME OFF</span><h3>Leave balance</h3></div><CalendarDays size={21}/></div>{balances.length?balances.slice(0,3).map(item=><div className="ep-balance" key={item.type}><span>{item.type.replaceAll("_"," ")}</span><strong>{item.remainingDays} days left</strong></div>):<p className="ep-muted">No leave policies have been configured.</p>}<button className="ep-link" onClick={()=>setTab("leave")}>Manage leave <ArrowRight size={14}/></button></article>
         <article className="ep-card"><div className="ep-card-heading"><div><span className="ep-kicker">UP NEXT</span><h3>Upcoming shifts</h3></div><CalendarDays size={21}/></div>{upcomingShifts.length?upcomingShifts.map(shift=><div className="ep-list-row" key={shift.id}><div><strong>{dateLabel(shift.shiftDate)}</strong><small>{shift.template?.name ?? "Scheduled shift"}</small></div><span>{timeLabel(shift.startAt)} – {timeLabel(shift.endAt)}</span></div>):<p className="ep-muted">No upcoming shifts assigned.</p>}<button className="ep-link" onClick={()=>setTab("schedule")}>View schedule <ArrowRight size={14}/></button></article></div>
       </>}
-      {tab==="calendar" && <article className="ep-card"><div className="ep-card-heading"><div><h3>Attendance calendar</h3><p>Your recorded attendance for the selected month.</p></div><CalendarDays size={21}/></div><div className="ep-calendar-tools"><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()-1);setCalendarMonth(d.toISOString().slice(0,7));}}>Previous</button><strong>{new Date(calendarMonth+"-01T00:00:00").toLocaleDateString([],{month:"long",year:"numeric"})}</strong><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()+1);setCalendarMonth(d.toISOString().slice(0,7));}}>Next</button></div><div className="ep-calendar"><div className="ep-calendar-week">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div><div className="ep-calendar-grid">{Array.from({length:calendarDays[0]?.weekday??0},(_,i)=><span key={"blank"+i}/>)}{calendarDays.map(day=><div key={day.key} className={"ep-calendar-day "+(day.records.length?"recorded":"")+(day.key===today?" today":"")}><strong>{day.day}</strong>{day.records.length>0&&<small>Present</small>}</div>)}</div></div><p className="ep-footnote">Markers show saved attendance records only; an unmarked day is not automatically treated as an absence.</p></article>}
+      {tab==="calendar" && <article className="ep-card"><div className="ep-card-heading"><div><h3>Attendance calendar</h3><p>Your recorded attendance for the selected month.</p></div><CalendarDays size={21}/></div><div className="ep-calendar-tools"><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()-1);setCalendarMonth(localMonth(d));}}>Previous</button><strong>{new Date(calendarMonth+"-01T00:00:00").toLocaleDateString([],{month:"long",year:"numeric"})}</strong><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()+1);setCalendarMonth(localMonth(d));}}>Next</button></div><div className="ep-calendar"><div className="ep-calendar-week">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div><div className="ep-calendar-grid">{Array.from({length:calendarDays[0]?.weekday??0},(_,i)=><span key={"blank"+i}/>)}{calendarDays.map(day=><div key={day.key} className={"ep-calendar-day "+(day.records.length?"recorded":"")+(day.key===today?" today":"")}><strong>{day.day}</strong>{day.records.length>0&&<small>Present</small>}</div>)}</div></div><p className="ep-footnote">Markers show saved attendance records only; an unmarked day is not automatically treated as an absence.</p></article>}
       {tab==="attendance" && <article className="ep-card"><h3>My attendance history</h3><p className="ep-muted">Your recorded check-ins and check-outs for this month.</p><div className="ep-table-wrap"><table><thead><tr><th>Date</th><th>Check in</th><th>Check out</th><th>Note</th></tr></thead><tbody>{attendance.map(item=><tr key={item.id}><td>{dateLabel(item.date)}</td><td>{timeLabel(item.checkInAt)}</td><td>{timeLabel(item.checkOutAt)}</td><td>{item.note||"—"}</td></tr>)}</tbody></table>{!attendance.length&&<div className="ep-empty">No attendance records found for this month.</div>}</div></article>}
       {tab==="leave" && <div className="ep-grid"><article className="ep-card"><h3>Request time off</h3><form className="ep-form" onSubmit={submitLeave}><label>Leave type<select value={leaveType} onChange={e=>setLeaveType(e.target.value)}>{["ANNUAL","SICK","PERSONAL","MATERNITY","PATERNITY","UNPAID","OTHER"].map(type=><option key={type} value={type}>{type.replaceAll("_"," ")}</option>)}</select></label><div className="ep-form-row"><label>Start date<input type="date" value={leaveStart} onChange={e=>setLeaveStart(e.target.value)} required/></label><label>End date<input type="date" value={leaveEnd} min={leaveStart} onChange={e=>setLeaveEnd(e.target.value)} required/></label></div><label>Reason<textarea rows={3} maxLength={1000} value={leaveReason} onChange={e=>setLeaveReason(e.target.value)} placeholder="Add a short explanation (optional)"/></label><button className="btn primary" disabled={busy==="leave"}>{busy==="leave"?"Submitting…":"Submit leave request"}</button></form></article><article className="ep-card"><h3>My leave balances</h3>{balances.length?balances.map(item=><div className="ep-balance" key={item.type}><span>{item.type.replaceAll("_"," ")}</span><strong>{item.remainingDays} / {item.entitlement} days</strong></div>):<p className="ep-muted">Your HR team has not configured leave policies yet.</p>}</article><article className="ep-card ep-wide"><h3>Request history</h3><div className="ep-table-wrap"><table><thead><tr><th>Type</th><th>Dates</th><th>Status</th><th>HR note</th></tr></thead><tbody>{leave.map(item=><tr key={item.id}><td>{item.type.replaceAll("_"," ")}</td><td>{dateLabel(item.startDate)} – {dateLabel(item.endDate)}</td><td><span className={"ep-status "+item.status.toLowerCase()}>{item.status}</span></td><td>{item.reviewNote||"—"}</td></tr>)}</tbody></table>{!leave.length&&<div className="ep-empty">You have not submitted any leave requests.</div>}</div></article></div>}
       {tab==="tasks" && <article className="ep-card"><div className="ep-card-heading"><div><h3>My assigned tasks</h3><p>Tasks assigned to your employee record.</p></div><ClipboardList size={21}/></div>{tasks.length?tasks.map(task=><div className="ep-task" key={task.id}><div><strong>{task.title}</strong><p>{task.description||"No additional instructions."}</p><small>{task.dueDate?"Due "+dateLabel(task.dueDate):"No due date"}</small></div><select value={task.status} disabled={busy===task.id} onChange={e=>void updateTaskStatus(task,e.target.value)}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select></div>):<div className="ep-empty">No tasks have been assigned to you.</div>}</article>}
