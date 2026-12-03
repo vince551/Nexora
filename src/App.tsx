@@ -149,6 +149,8 @@ export default function App() {
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
   const [active, setActive] = useState("Overview");
+  const [workspaceSuspended, setWorkspaceSuspended] = useState(false);
+  const [workspaceSuspensionMessage, setWorkspaceSuspensionMessage] = useState("This workspace has been suspended by Nexora.");
   const [platformAccess, setPlatformAccess] = useState<PlatformAccess | null>(null);
   const [platformOverview, setPlatformOverview] = useState<PlatformOverview | null>(null);
   const [platformOrganizations, setPlatformOrganizations] = useState<PlatformOrganization[]>([]);
@@ -428,6 +430,34 @@ export default function App() {
     window.addEventListener("keydown", handleKeys);
     return () => window.removeEventListener("keydown", handleKeys);
   }, []);
+  useEffect(() => {
+    setWorkspaceSuspended(false);
+    setWorkspaceSuspensionMessage("This workspace has been suspended by Nexora.");
+    const handleWorkspaceSuspended = (event: Event) => {
+      const detail = (event as CustomEvent<{ organizationId?: string; message?: string }>).detail;
+      if (detail?.organizationId !== activeOrganization?.id) return;
+      setWorkspaceSuspensionMessage(detail.message || "This workspace has been suspended by Nexora.");
+      setWorkspaceSuspended(true);
+      setWorkspaceMenuOpen(false);
+      setMobileMenu(false);
+      setSearchOpen(false);
+      setShowAdd(false);
+      setNotificationOpen(false);
+    };
+    window.addEventListener("nexora:workspace-suspended", handleWorkspaceSuspended);
+    return () => window.removeEventListener("nexora:workspace-suspended", handleWorkspaceSuspended);
+  }, [activeOrganization?.id]);
+
+  useEffect(() => {
+    if (!activeOrganization?.id) return;
+    const verifyWorkspaceAccess = () => {
+      void apiRequest("/api/entitlements", {}, activeOrganization.id).catch(() => undefined);
+    };
+    verifyWorkspaceAccess();
+    const interval = window.setInterval(verifyWorkspaceAccess, 12000);
+    return () => window.clearInterval(interval);
+  }, [activeOrganization?.id]);
+
   useEffect(() => {
     void loadNotifications();
   }, [activeOrganization?.id]);
@@ -2054,6 +2084,22 @@ export default function App() {
     </section>;
     if (active === "Settings") return <section className="workspace-view"><div className="view-intro"><div><h2>Workspace settings</h2><p>Manage organization details, regional preferences and notification preferences.</p></div><span className="demo-tag">WORKSPACE SETTINGS</span></div><form className="settings-layout" onSubmit={saveWorkspaceSettings}><div className="panel settings-nav"><strong>Workspace</strong><button type="button" className={settingsTab==="general"?"settings-current":""} aria-pressed={settingsTab==="general"} onClick={()=>setSettingsTab("general")}>General</button><button type="button" className={settingsTab==="notifications"?"settings-current":""} aria-pressed={settingsTab==="notifications"} onClick={()=>setSettingsTab("notifications")}>Notifications</button></div><div className="panel simple-panel settings-form">{settingsLoading?<div className="empty">Loading workspace settings…</div>:<>{settingsTab==="general"?<><h2>General preferences</h2><p>These details define the regional defaults for this organization.</p><div className="workspace-branding"><div className="workspace-branding-preview">{activeOrganization?.logoData?<img src={activeOrganization.logoData} alt="Company logo preview"/>:<Building2 size={28}/>}</div><div className="workspace-branding-copy"><strong>Company logo</strong><small>PNG, JPEG or WebP · maximum 1 MB. Shown in the workspace switcher.</small><label className="logo-upload-btn">Choose logo<input type="file" accept="image/png,image/jpeg,image/webp" disabled={workspaceLogoSaving} onChange={async event=>{const file=event.target.files?.[0];event.target.value="";if(!file)return;if(file.size>1024*1024){setNotice("Logo must be 1 MB or smaller.");return;}if(!["image/png","image/jpeg","image/webp"].includes(file.type)){setNotice("Choose a PNG, JPEG or WebP image.");return;}setWorkspaceLogoSaving(true);try{const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("Could not read image."));reader.onerror=()=>reject(new Error("Could not read image."));reader.readAsDataURL(file)});await apiRequest("/api/settings/logo",{method:"PATCH",body:JSON.stringify({logoData:data})},activeOrganization?.id);updateOrganizationLogo(activeOrganization!.id,data);setNotice("Company logo updated.");}catch(error){setNotice(error instanceof Error?error.message:"Could not update company logo.");}finally{setWorkspaceLogoSaving(false)}}}/></label>{activeOrganization?.logoData&&<button type="button" className="logo-remove-btn" disabled={workspaceLogoSaving} onClick={async()=>{setWorkspaceLogoSaving(true);try{await apiRequest("/api/settings/logo",{method:"PATCH",body:JSON.stringify({logoData:null})},activeOrganization.id);updateOrganizationLogo(activeOrganization.id,null);setNotice("Company logo removed.");}catch(error){setNotice(error instanceof Error?error.message:"Could not remove logo.");}finally{setWorkspaceLogoSaving(false)}}}>Remove logo</button>}</div></div><label>Workspace name<input value={settingsName} onChange={event=>setSettingsName(event.target.value)} aria-label="Workspace name" required minLength={2} maxLength={120}/></label><label>Timezone<input value={settingsTimezone} onChange={event=>setSettingsTimezone(event.target.value)} aria-label="Timezone" placeholder="Africa/Nairobi" required maxLength={80}/><small>Use an IANA timezone, such as Africa/Nairobi or Europe/London.</small></label><label>Currency code<input value={settingsCurrency} onChange={event=>setSettingsCurrency(event.target.value.toUpperCase().replace(/[^A-Z]/g,"").slice(0,3))} aria-label="Currency code" placeholder="KES" required minLength={3} maxLength={3}/><small>Three-letter ISO currency code used for workspace defaults.</small></label></>:<><h2>Notification preferences</h2><p>Choose which organization-level notification preferences should be enabled.</p><label className="setting-toggle"><span><strong>Email notifications</strong><small>Save the organization preference for email notifications. Actual email delivery becomes available when an email provider is configured.</small></span><input type="checkbox" checked={settingsEmailNotifications} onChange={event=>setSettingsEmailNotifications(event.target.checked)} aria-label="Email notifications"/></label><label className="setting-toggle"><span><strong>Weekly summary</strong><small>Enable the organization preference for a weekly workforce summary.</small></span><input type="checkbox" checked={settingsWeeklySummary} onChange={event=>setSettingsWeeklySummary(event.target.checked)} aria-label="Weekly summary"/></label><div className="settings-subheading"><strong>In-app notification categories</strong><small>These preferences apply to everyone in this workspace. Disabled categories are hidden from the notification bell and unread count.</small></div><label className="setting-toggle"><span><strong>All in-app notifications</strong><small>Master switch for the workspace notification centre.</small></span><input type="checkbox" checked={notificationPreferences.inAppNotifications} onChange={event=>setNotificationPreferences(current=>({...current,inAppNotifications:event.target.checked}))} aria-label="All in-app notifications"/></label><label className="setting-toggle"><span><strong>Leave updates</strong><small>Leave requests and approval decisions.</small></span><input type="checkbox" checked={notificationPreferences.notifyLeaveUpdates} disabled={!notificationPreferences.inAppNotifications} onChange={event=>setNotificationPreferences(current=>({...current,notifyLeaveUpdates:event.target.checked}))} aria-label="Leave updates"/></label><label className="setting-toggle"><span><strong>Shift updates</strong><small>Shift swap requests, decisions and assignments.</small></span><input type="checkbox" checked={notificationPreferences.notifyShiftUpdates} disabled={!notificationPreferences.inAppNotifications} onChange={event=>setNotificationPreferences(current=>({...current,notifyShiftUpdates:event.target.checked}))} aria-label="Shift updates"/></label><label className="setting-toggle"><span><strong>Document updates</strong><small>New employee documents shared by HR.</small></span><input type="checkbox" checked={notificationPreferences.notifyDocumentUpdates} disabled={!notificationPreferences.inAppNotifications} onChange={event=>setNotificationPreferences(current=>({...current,notifyDocumentUpdates:event.target.checked}))} aria-label="Document updates"/></label><label className="setting-toggle"><span><strong>People and performance updates</strong><small>Onboarding tasks and published performance reviews.</small></span><input type="checkbox" checked={notificationPreferences.notifyPeopleUpdates} disabled={!notificationPreferences.inAppNotifications} onChange={event=>setNotificationPreferences(current=>({...current,notifyPeopleUpdates:event.target.checked}))} aria-label="People and performance updates"/></label><label className="setting-toggle"><span><strong>Payroll updates</strong><small>Published payslips and payroll statements.</small></span><input type="checkbox" checked={notificationPreferences.notifyPayrollUpdates} disabled={!notificationPreferences.inAppNotifications} onChange={event=>setNotificationPreferences(current=>({...current,notifyPayrollUpdates:event.target.checked}))} aria-label="Payroll updates"/></label></>}<button className="btn primary" type="submit" disabled={settingsSaving}>{settingsSaving?"Saving…":settingsTab==="general"?"Save general settings":"Save notification settings"}</button></>}</div></form></section>;
     return null;
+  }
+
+  if (workspaceSuspended && !platformAccess?.isPlatformAdmin) {
+    return <main className="workspace-suspended-screen">
+      <section className="workspace-suspended-card" role="alert" aria-live="assertive">
+        <div className="workspace-suspended-mark"><ShieldCheck size={30}/></div>
+        <span className="workspace-suspended-eyebrow">NEXORA WORKSPACE ACCESS</span>
+        <h1>Workspace suspended</h1>
+        <p>{workspaceSuspensionMessage}</p>
+        <div className="workspace-suspended-status"><span/> Access to this workspace is currently disabled</div>
+        <p className="workspace-suspended-help">Your workspace data is retained securely. Access will be restored automatically when the Nexora platform administrator reactivates this workspace.</p>
+        <a className="workspace-suspended-support" href="mailto:architectvince7@gmail.com?subject=Nexora%20workspace%20suspension">Contact Nexora support</a>
+        <button type="button" className="workspace-suspended-signout" onClick={() => void logout()}>Sign out</button>
+      </section>
+      <span className="workspace-suspended-brand">nexora<span>.</span> · PEOPLE, MOVING FORWARD</span>
+    </main>;
   }
 
   return <div className="app-shell">
