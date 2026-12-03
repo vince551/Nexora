@@ -146,7 +146,8 @@ export default function PlatformPortal() {
         <a href="#platform-analytics"><Activity size={15}/> Analytics</a>
         <a href="#platform-health"><Server size={15}/> System health</a>
         <a href="#platform-audit"><ShieldCheck size={15}/> Audit trail</a>
-      </nav>\n      <section className="platform-metrics">
+      </nav>
+      <section className="platform-metrics">
         <Metric icon={<Building2 size={19}/>} label="Organizations" value={overview.metrics.organizations}/>
         <Metric icon={<Users size={19}/>} label="Registered users" value={overview.metrics.users}/>
         <Metric icon={<UserRound size={19}/>} label="Employees" value={overview.metrics.employees}/>
