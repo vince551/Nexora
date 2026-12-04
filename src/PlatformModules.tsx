@@ -9,7 +9,7 @@ type Health = {status:string;checkedAt:string;uptimeSeconds:number;database:stri
 type Audit = {id:string;actorUserId:string;action:string;entityType:string;entityId:string;reason:string|null;createdAt:string};
 type Pagination = {page:number;limit:number;total:number;pages:number};
 
-export default function PlatformModules() {
+export default function PlatformModules({activePage}:{activePage:string}) {
   const [subscriptions,setSubscriptions]=useState<Subscription[]>([]);
   const [plans,setPlans]=useState<Plan[]>([]);
   const [analytics,setAnalytics]=useState<Analytics|null>(null);
@@ -62,6 +62,7 @@ export default function PlatformModules() {
 
   return <>
     {error&&<div className="platform-alert platform-action-alert">{error}</div>}
+    {activePage === "subscriptions" && <>
     <section className="platform-section" id="platform-subscriptions">
       <div className="platform-section-head"><div><h2>Subscription management</h2><p>Manage subscription lifecycle, assign plans and review trial or payment status. M-Pesa collection is currently sandbox-only.</p></div><label className="platform-search"><input value={search} onChange={e=>{setSearch(e.target.value);setSubscriptionPage(1)}} placeholder="Search all workspaces…"/></label></div>
       <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Workspace</th><th>Plan</th><th>Status</th><th>Billing</th><th>Trial ends</th><th>Plan / status</th></tr></thead><tbody>
@@ -70,6 +71,8 @@ export default function PlatformModules() {
       </tbody></table></div>
       <div className="platform-pagination"><span>{subscriptionLoading?"Loading subscriptions…":"Showing "+(subscriptions.length?((subscriptionPage-1)*subscriptionPagination.limit+1):0)+"–"+Math.min(subscriptionPage*subscriptionPagination.limit,subscriptionPagination.total)+" of "+subscriptionPagination.total+" subscriptions"}</span><div><button type="button" disabled={subscriptionLoading||subscriptionPage<=1} onClick={()=>setSubscriptionPage(page=>Math.max(1,page-1))}>Previous</button><strong>Page {subscriptionPagination.page} of {subscriptionPagination.pages}</strong><button type="button" disabled={subscriptionLoading||subscriptionPage>=subscriptionPagination.pages} onClick={()=>setSubscriptionPage(page=>Math.min(subscriptionPagination.pages,page+1))}>Next</button></div></div>
     </section>
+    </>}
+    {activePage === "analytics" && <>
     <section className="platform-section platform-analytics-section" id="platform-analytics">
       <div className="platform-section-head platform-analytics-heading">
         <div><span className="platform-analytics-kicker"><Activity size={13}/> PLATFORM INSIGHTS</span><h2>Platform analytics</h2><p>Account growth and subscription mix across the Nexora platform.</p></div>
@@ -99,10 +102,14 @@ export default function PlatformModules() {
         </>;
       })()}
     </section>
+    </>}
+    {activePage === "health" && <>
     <section className="platform-section" id="platform-health">
       <div className="platform-section-head"><div><h2>System health</h2><p>Point-in-time checks, not historical uptime monitoring.</p></div><span className={"platform-status "+(health?.status==="operational"?"active":"inactive")}>{health?.status??"Checking"}</span></div>
       <div className="platform-health-grid"><div><Server size={18}/><span>API</span><strong>{health?.api??"—"}</strong></div><div><CreditCard size={18}/><span>Database</span><strong>{health?.database??"—"}</strong></div><div><Activity size={18}/><span>Process uptime</span><strong>{health?Math.floor(health.uptimeSeconds/3600)+"h "+Math.floor(health.uptimeSeconds%3600/60)+"m":"—"}</strong></div><div><RefreshCw size={18}/><span>Last check</span><strong>{health?new Date(health.checkedAt).toLocaleTimeString():"—"}</strong></div></div>
     </section>
+    </>}
+    {activePage === "audit" && <>
     <section className="platform-section" id="platform-audit">
       <div className="platform-section-head"><div><h2>Platform audit trail</h2><p>Latest administrative actions recorded by the API.</p></div><label className="platform-search"><input value={auditSearch} onChange={e=>setAuditSearch(e.target.value)} placeholder="Search audit trail…"/></label></div>
       <div className="platform-audit-filter"><select value={entity} onChange={e=>setEntity(e.target.value)}><option value="">All entity types</option><option value="ORGANIZATION">Organizations</option><option value="USER">Users</option><option value="SUBSCRIPTION">Subscriptions</option></select></div>
@@ -111,5 +118,6 @@ export default function PlatformModules() {
         {!visibleLogs.length&&<tr><td colSpan={6} className="platform-empty">No audit records match these filters.</td></tr>}
       </tbody></table></div>
     </section>
+    </>}
   </>;
 }
