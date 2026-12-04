@@ -2956,3 +2956,64 @@ table thead th,
   .nx-admin-hero-meta{align-items:flex-start;flex-direction:column}
   .nx-admin-hero-context{padding:11px 13px}
 }
+
+
+/* Payroll tables — readable layouts across desktop, tablet and mobile. */
+.payroll-view{min-width:0}
+.payroll-view>.payroll-card{min-width:0;overflow:hidden}
+.payroll-view .payroll-table-scroll{
+  width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;
+  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;
+  border:1px solid #e9edf3;border-radius:10px;
+}
+.payroll-view .payroll-table{
+  width:100%;border-collapse:separate;border-spacing:0;table-layout:auto;
+  writing-mode:horizontal-tb;
+}
+.payroll-view .payroll-table th,
+.payroll-view .payroll-table td{
+  writing-mode:horizontal-tb;word-break:normal;overflow-wrap:normal;
+  white-space:nowrap;vertical-align:middle;
+}
+.payroll-view .payroll-table th{
+  padding:13px 15px;background:#f7f9fc;border-bottom:1px solid #e8edf3;
+  color:#8793a5;font-size:9px;font-weight:800;letter-spacing:.08em;
+}
+.payroll-view .payroll-table td{
+  padding:13px 15px;border-bottom:1px solid #edf1f5;
+  color:#526177;font-size:10px;line-height:1.45;
+}
+.payroll-view .payroll-table tbody tr:last-child td{border-bottom:0}
+.payroll-view .payroll-table tbody tr:hover{background:#f8fbff}
+.payroll-view .payroll-table .nx-employee-identity{min-width:185px}
+.payroll-view .compensation-table{min-width:760px}
+.payroll-view .payroll-periods-table{min-width:940px}
+.payroll-view .payroll-run-table{min-width:1050px}
+.payroll-view .payroll-run-table th:first-child,
+.payroll-view .payroll-run-table td:first-child{min-width:210px}
+.payroll-view .payroll-run-table th:nth-child(2),
+.payroll-view .payroll-run-table th:nth-child(3),
+.payroll-view .payroll-run-table th:nth-child(4),
+.payroll-view .payroll-run-table td:nth-child(2),
+.payroll-view .payroll-run-table td:nth-child(3),
+.payroll-view .payroll-run-table td:nth-child(4){min-width:135px}
+.payroll-view .payroll-run-table th:nth-child(5),
+.payroll-view .payroll-run-table td:nth-child(5){min-width:230px;max-width:300px;white-space:normal;overflow-wrap:anywhere}
+.payroll-view .payroll-run-table td:last-child{min-width:112px}
+.payroll-view .payroll-card .panel-title{align-items:flex-start;flex-wrap:wrap}
+.payroll-view .payroll-card .panel-title>div{min-width:0}
+@media(max-width:760px){
+  .payroll-view>.payroll-card{padding:16px}
+  .payroll-view .payroll-card .panel-title{gap:10px;margin-bottom:13px}
+  .payroll-view .payroll-table th{padding:12px 13px;font-size:8px}
+  .payroll-view .payroll-table td{padding:12px 13px;font-size:10px}
+  .payroll-view .compensation-table{min-width:720px}
+  .payroll-view .payroll-periods-table{min-width:900px}
+  .payroll-view .payroll-run-table{min-width:1020px}
+}
+@media(max-width:420px){
+  .payroll-view>.payroll-card{padding:14px 12px}
+  .payroll-view .payroll-card .panel-title h2{font-size:14px}
+  .payroll-view .payroll-card .panel-title p{font-size:9px;line-height:1.5}
+  .payroll-view .payroll-table-scroll{border-radius:8px}
+}
