@@ -3801,7 +3801,7 @@ app.get("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftSc
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const shifts = await prisma.workShift.findMany({
     where: { organizationId: req.organizationId!, shiftDate: { gte: from, lte: to }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, department: true, jobTitle: true, status: true, user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
     orderBy: [{ shiftDate: "asc" }, { startAt: "asc" }], take: 1000,
   });
   return res.json({ success: true, shifts });
@@ -3858,8 +3858,8 @@ app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("sh
   const enriched = await Promise.all(requests.map(async request => {
     const [shift, requester, target] = await Promise.all([
       prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId! }, select: { id: true, shiftDate: true, startAt: true, endAt: true, status: true } }),
-      prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, department: true } }),
-      request.targetEmployeeId ? prisma.employee.findFirst({ where: { id: request.targetEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, department: true } }) : null,
+      prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true, user: { select: { profileImageData: true } } } }),
+      request.targetEmployeeId ? prisma.employee.findFirst({ where: { id: request.targetEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true, user: { select: { profileImageData: true } } } }) : null,
     ]);
     return { ...request, shift, requester, target };
   }));
