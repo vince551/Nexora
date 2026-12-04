@@ -204,3 +204,34 @@
 .nx-admin-auth-loading>div{display:grid;gap:4px}
 .nx-admin-auth-loading strong{font-size:12px;color:#35516f}
 .nx-admin-auth-loading small{font-size:10px;color:#8290a1}
+
+
+/* Employee topbar mirrors the company workspace: breadcrumb left, alerts and avatar right. */
+.ep-breadcrumbs{flex:1;min-width:0}
+.ep-topbar-actions{margin-left:auto;flex:0 0 auto}
+.ep-notification-wrap{position:relative;display:grid;place-items:center}
+.ep-topbar-divider{width:1px;height:27px;background:#e9edf3}
+.ep-notification-dismiss{position:fixed;inset:0;z-index:29;border:0;background:transparent;cursor:default}
+.ep-notification-menu{position:absolute;top:calc(100% + 13px);right:-48px;z-index:30;width:min(370px,calc(100vw - 28px));overflow:hidden;border:1px solid #e5eaf1;border-radius:14px;background:#fff;box-shadow:0 18px 50px #1c35521f}
+.ep-notification-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 16px;border-bottom:1px solid #edf0f5}
+.ep-notification-head>div{display:grid;gap:4px}
+.ep-notification-head strong{color:#253650;font-size:12px}
+.ep-notification-head small{color:#8c98a9;font-size:10px}
+.ep-notification-head>button{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;background:#f5f7fa;color:#778398;font-size:19px;cursor:pointer}
+.ep-notification-list{max-height:340px;overflow:auto}
+.ep-notification-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:13px 15px;border:0;border-bottom:1px solid #f0f2f6;background:#fff;text-align:left;cursor:pointer}
+.ep-notification-item:hover{background:#f8fafc}
+.ep-notification-item.unread{background:#f5f9ff}
+.ep-notification-dot{flex:0 0 7px;width:7px;height:7px;margin-top:5px;border-radius:50%;background:transparent}
+.ep-notification-item.unread .ep-notification-dot{background:#3d83c8;box-shadow:0 0 0 3px #3d83c81a}
+.ep-notification-item>span:last-child{display:grid;gap:4px;min-width:0}
+.ep-notification-item strong{color:#293b55;font-size:10px}
+.ep-notification-item small{color:#77869a;font-size:10px;line-height:1.5}
+.ep-notification-item time{color:#a0aaba;font-size:9px}
+.ep-notification-empty{display:grid;justify-items:center;gap:7px;padding:28px 16px;color:#9aa6b6}
+.ep-notification-empty strong{color:#43536a;font-size:11px}
+.ep-notification-empty small{font-size:10px}
+.ep-notification-footer{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:12px;border:0;background:#fff;color:#3977b7;font-size:10px;font-weight:750;cursor:pointer}
+.ep-notification-footer:hover{background:#f7faff}
+@media(max-width:850px){.ep-notification-menu{right:-48px}}
+@media(max-width:480px){.ep-notification-menu{right:-54px}.ep-topbar-divider{height:23px}}
