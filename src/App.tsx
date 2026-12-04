@@ -1895,7 +1895,7 @@ export default function App() {
           <span className="department-symbol" style={{background: color + "20", color}}><Building2 size={20}/></span>
           <h3>{department.name}</h3><div className="department-count">{department.employeeCount}<span> people</span></div>
           <p>{department.description || "No department description yet."}</p>
-          <div className="department-meta"><span>{department.headEmployee ? <EmployeeIdentity employee={department.headEmployee} onClick={() => openEmployeeProfile(department.headEmployee)} subtitle={"Department head · " + department.name} size="sm" /> : "No department head assigned"}</span><button onClick={() => setSelectedDepartment(department)}>View members <ArrowUpRight size={13}/></button></div>
+          <div className="department-meta"><span>{department.headEmployee ? <EmployeeIdentity employee={department.headEmployee} onClick={() => department.headEmployee && openEmployeeProfile(department.headEmployee)} subtitle={"Department head · " + department.name} size="sm" /> : "No department head assigned"}</span><button onClick={() => setSelectedDepartment(department)}>View members <ArrowUpRight size={13}/></button></div>
           <div className="department-meta">{canManageDepartments && <button onClick={() => openDepartmentEditor(department)}>Edit department <Settings2 size={13}/></button>}</div>
         </article>;
       })}</div>}
