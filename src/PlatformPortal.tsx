@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Activity, Building2, LoaderCircle, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle, CreditCard, LayoutDashboard, ReceiptText, Server } from "lucide-react";
+import { Activity, Building2, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle, CreditCard, LayoutDashboard, ReceiptText, Server } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import "./platform-original.css";
 import PlatformModules from "./PlatformModules";
