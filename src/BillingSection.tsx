@@ -26,6 +26,8 @@ type PlanOption = { id: string; code: string; name: string; monthlyPrice: string
 export default function BillingSection({ canManage, organizationId, companyName, companyLogoData, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
   canManage: boolean;
   organizationId: string;
+  companyName?: string;
+  companyLogoData?: string | null;
   plans: PlanOption[];
   currentPlanId: string;
   selectedPlanId: string;
