@@ -235,3 +235,57 @@
 .ep-notification-footer:hover{background:#f7faff}
 @media(max-width:850px){.ep-notification-menu{right:-48px}}
 @media(max-width:480px){.ep-notification-menu{right:-54px}.ep-topbar-divider{height:23px}}
+
+
+/* Attendance workspace: clear daily actions, monthly metrics and compact mobile history. */
+.ep-attendance-summary article{align-content:start}
+.ep-attendance-summary article small{position:relative;z-index:1;color:#98a3b2;font-size:9px}
+.ep-attendance-summary .ep-attendance-status{font-size:19px}
+.ep-attendance-punch{display:grid;gap:16px}
+.ep-attendance-punch .ep-card-heading>svg{flex:0 0 auto;width:42px;height:42px;padding:10px;border:1px solid #e1edf8;border-radius:12px;background:#f0f6fc;color:#397db8}
+.ep-attendance-punch-state{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px;border:1px solid #e7edf4;border-radius:12px;background:#fafcff}
+.ep-attendance-punch-state>div:first-child{display:flex;align-items:center;gap:11px;min-width:0}
+.ep-attendance-punch-state>div:first-child>span{flex:0 0 10px;width:10px;height:10px;border-radius:50%;background:#aab5c3}
+.ep-attendance-punch-state>div:first-child>span.active{background:#3b83c6;box-shadow:0 0 0 5px #3b83c61a}
+.ep-attendance-punch-state>div:first-child>span.complete{background:#20a36b;box-shadow:0 0 0 5px #20a36b1a}
+.ep-attendance-punch-state>div:first-child>div{display:grid;gap:5px;min-width:0}
+.ep-attendance-punch-state strong{color:#2b4562;font-size:12px}
+.ep-attendance-punch-state small{color:#8492a3;font-size:10px}
+.ep-attendance-punch-actions{display:flex;gap:8px;flex:0 0 auto}
+.ep-attendance-note{display:grid;gap:7px;max-width:560px;color:#53677f;font-size:10px;font-weight:750}
+.ep-attendance-note input{width:100%;min-height:39px;padding:0 11px;border:1px solid #dce5ef;border-radius:9px;background:#fbfcfe;color:#263e58;font:500 11px Inter,system-ui,sans-serif}
+.ep-attendance-note input:focus{outline:0;border-color:#78a9d5;box-shadow:0 0 0 3px #4584be1a}
+.ep-attendance-history .ep-card-heading{margin-bottom:13px}
+.ep-attendance-month{padding:7px 10px;border:1px solid #e7edf4;border-radius:8px;background:#f8fafc;color:#73849a;font-size:9px;font-weight:750;white-space:nowrap}
+.ep-attendance-table{margin-top:0}
+.ep-attendance-table td strong{color:#2b4562;font-weight:750}
+.ep-attendance-mobile-list{display:none}
+.ep-attendance-empty{display:grid;justify-items:center;gap:8px;padding:35px 15px;color:#9aa6b6;text-align:center}
+.ep-attendance-empty strong{color:#43536a;font-size:12px}
+.ep-attendance-empty span{font-size:10px}
+@media(max-width:760px){
+ .ep-attendance-punch-state{align-items:stretch;flex-direction:column}
+ .ep-attendance-punch-actions{display:grid;grid-template-columns:1fr 1fr}
+ .ep-attendance-punch-actions .btn{justify-content:center;min-height:40px}
+}
+@media(max-width:600px){
+ .ep-attendance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ep-attendance-summary article{min-height:92px}
+ .ep-attendance-summary .ep-attendance-status{font-size:16px}
+ .ep-attendance-table{display:none}
+ .ep-attendance-mobile-list{display:grid}
+ .ep-attendance-mobile-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid #edf1f5}
+ .ep-attendance-mobile-date{display:grid;justify-items:center;gap:2px;padding:6px 3px;border-radius:9px;background:#f1f6fc}
+ .ep-attendance-mobile-date strong{color:#2b5d8c;font-size:16px}
+ .ep-attendance-mobile-date span{color:#8290a2;font-size:8px}
+ .ep-attendance-mobile-times{display:flex;gap:13px;min-width:0}
+ .ep-attendance-mobile-times>span{display:grid;gap:3px}
+ .ep-attendance-mobile-times small{color:#9aa5b4;font-size:8px;font-weight:800}
+ .ep-attendance-mobile-times strong{color:#405b77;font-size:10px}
+ .ep-attendance-mobile-row>.ep-status{font-size:7px}
+ .ep-attendance-mobile-row>p{grid-column:2/-1;margin:0;color:#8290a2;font-size:9px;overflow-wrap:anywhere}
+}
+@media(max-width:370px){
+ .ep-attendance-mobile-row{grid-template-columns:38px minmax(0,1fr);gap:8px}
+ .ep-attendance-mobile-row>.ep-status{grid-column:2;justify-self:start}
+}
