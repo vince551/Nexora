@@ -2522,9 +2522,26 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
   const existing = await prisma.employee.findFirst({
     where: { id: req.params.employeeId, organizationId: req.organizationId! },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, status: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (existing.status === "TERMINATED" && parsed.data.status && parsed.data.status !== "TERMINATED") {
+    const subscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId: req.organizationId! },
+      include: { plan: { select: { maxEmployees: true } } },
+    });
+    if (!subscription) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified. Please contact support." });
+    if (!subscription.isGrandfathered && subscription.plan.maxEmployees !== null) {
+      const employeeCount = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+      if (employeeCount >= subscription.plan.maxEmployees) {
+        return res.status(402).json({
+          success: false, code: "PLAN_LIMIT_REACHED",
+          message: "This workspace has reached its employee limit. Upgrade the subscription before reactivating this employee.",
+          limit: subscription.plan.maxEmployees, used: employeeCount,
+        });
+      }
+    }
+  }
   if (parsed.data.status === "TERMINATED" && existing.userId) {
     const linkedMembership = await prisma.membership.findUnique({
       where: { userId_organizationId: { userId: existing.userId, organizationId: req.organizationId! } },
