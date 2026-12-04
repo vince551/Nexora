@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, Save } fro
 import { apiRequest } from "./lib/api";
 import "./billing.css";
 import nexoraLogo from "../logo.jpg";
+import { CompanyIdentity } from "./Identity";
 
 type BillingProfile = {
   legalName: string; billingEmail: string; billingPhone: string;
@@ -22,7 +23,7 @@ const money = (currency: string, value: string) => `${currency} ${Number(value).
 
 type PlanOption = { id: string; code: string; name: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; sortOrder: number };
 
-export default function BillingSection({ canManage, organizationId, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
+export default function BillingSection({ canManage, organizationId, companyName, companyLogoData, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
   canManage: boolean;
   organizationId: string;
   plans: PlanOption[];
@@ -170,7 +171,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
   if (!canManage) return <section className="billing-panel"><h3>Billing access restricted</h3><p>Only workspace owners and administrators can manage company billing.</p></section>;
 
   return <section className="billing-section">
-    <div className="billing-heading"><div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
+    <div className="billing-heading"><div className="billing-heading-identity">{companyName && <CompanyIdentity name={companyName} logoData={companyLogoData} subtitle="Company billing workspace" />}<div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div></div><button className="btn secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
     {error && <div className="billing-alert error"><AlertCircle size={16}/>{error}</div>}
     {success && <div className="billing-alert success"><CheckCircle2 size={16}/>{success}</div>}
     {openInvoice && <div className="billing-alert info"><AlertCircle size={16}/><span><strong>Unresolved invoice: {openInvoice.invoiceNumber}.</strong> {openInvoice.status === "OVERDUE" ? "This invoice is overdue." : "This invoice is still open."} Use the invoice listed below to review its payment status. Nexora will not create another upgrade invoice until this one is resolved.</span></div>}
