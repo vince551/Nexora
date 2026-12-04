@@ -370,3 +370,44 @@
 .ep-trend-foot{display:flex;justify-content:space-between;align-items:center;margin-top:17px;padding-top:13px;border-top:1px solid #edf1f5;color:#8492a3;font-size:10px}
 .ep-trend-foot strong{color:#344c68;font-size:13px}
 @media(max-width:600px){.ep-calendar-legend{gap:9px 12px}.ep-weekly-row{grid-template-columns:minmax(88px,1fr) minmax(55px,1.2fr) 34px;gap:8px}.ep-weekly-label span{font-size:8px}.ep-weekly-label strong{font-size:9px}}
+
+
+/* Attendance + mobile refinement: keep metrics honest and prevent narrow-screen overflow. */
+.ep-attendance-summary article{min-width:0}
+.ep-attendance-summary article>span{overflow-wrap:anywhere}
+.ep-weekly-row{min-width:0}
+.ep-weekly-label{overflow-wrap:anywhere}
+.ep-weekly-label span{line-height:1.45}
+.ep-attendance-punch-state>div:first-child>div{overflow-wrap:anywhere}
+.ep-attendance-mobile-times{flex-wrap:wrap}
+.ep-attendance-mobile-times>span{min-width:42px}
+@media(max-width:600px){
+  .ep-attendance-history{padding:13px}
+  .ep-attendance-history .ep-card-heading{gap:10px}
+  .ep-attendance-month-tools{flex-wrap:wrap}
+  .ep-weekly-row{grid-template-columns:minmax(0,1fr) minmax(48px,1.15fr) 32px;gap:7px}
+  .ep-weekly-track{height:7px}
+  .ep-trend-foot{gap:12px}
+  .ep-attendance-punch-state{gap:13px;padding:12px}
+  .ep-attendance-note{max-width:none}
+  .ep-calendar-day{min-width:0;min-height:46px;padding:5px 2px}
+  .ep-calendar-day small{overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:380px){
+  .ep-topbar{gap:6px}
+  .ep-breadcrumbs{min-width:0}
+  .ep-topbar-actions{gap:4px}
+  .ep-topbar-divider{display:none}
+  .ep-attendance-summary article{padding:10px;gap:7px}
+  .ep-attendance-summary article>span{font-size:8px}
+  .ep-attendance-summary article>strong{font-size:18px}
+  .ep-weekly-row{grid-template-columns:minmax(0,1fr) 52px 30px;gap:6px}
+  .ep-weekly-label strong{font-size:8px}
+  .ep-weekly-label span{font-size:7px}
+  .ep-attendance-mobile-row{grid-template-columns:36px minmax(0,1fr);gap:7px}
+  .ep-attendance-mobile-times{gap:9px}
+  .ep-attendance-mobile-row>.ep-status{grid-column:2;justify-self:start}
+  .ep-attendance-mobile-row>p{grid-column:2}
+  .ep-calendar-week span{font-size:8px}
+  .ep-calendar-day{min-height:40px;font-size:8px}
+}
