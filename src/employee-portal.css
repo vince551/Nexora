@@ -411,3 +411,14 @@
   .ep-calendar-week span{font-size:8px}
   .ep-calendar-day{min-height:40px;font-size:8px}
 }
+
+/* Employee shift schedule and swap request controls */
+.ep-shift{align-items:flex-start;gap:16px;padding:16px 0}
+.ep-shift-main{display:grid;gap:6px;min-width:0}
+.ep-shift-main>strong{color:#294662;font-size:12px;font-weight:800}
+.ep-shift-main>small{color:#8392a4;font-size:10px}
+.ep-shift-time{color:#315f8a;font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}
+.ep-shift-side{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;max-width:52%}
+.ep-shift-swap{white-space:nowrap;min-height:32px;padding:7px 10px!important}
+.ep-shift-review{flex:0 0 100%;margin:0;color:#7b8797;font-size:10px;line-height:1.5}
+@media(max-width:560px){.ep-shift{align-items:stretch;flex-direction:column;gap:10px}.ep-shift-side{max-width:none;justify-content:flex-start}.ep-shift-swap{width:100%;justify-content:center}}
