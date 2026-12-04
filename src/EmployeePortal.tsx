@@ -27,6 +27,8 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [calendarAttendance, setCalendarAttendance] = useState<Attendance[]>([]);
+  const [calendarShifts, setCalendarShifts] = useState<Shift[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
   const [leave, setLeave] = useState<Leave[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -100,9 +102,16 @@ export default function EmployeePortal({ organizationId, organizationName, user,
     const start = calendarMonth + "-01";
     const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0,10);
     let active = true;
-    void apiRequest<{records:Attendance[]}>("/api/my-attendance-history?from="+start+"&to="+end, {}, organizationId)
-      .then(result => { if (active) setCalendarAttendance(result.records); })
-      .catch(() => { if (active) setError("Attendance calendar could not be refreshed."); });
+    setCalendarLoading(true);
+    Promise.all([
+      apiRequest<{records:Attendance[]}>("/api/my-attendance-history?from="+start+"&to="+end, {}, organizationId),
+      apiRequest<{shifts:Shift[]}>("/api/shifts?from="+start+"&to="+end, {}, organizationId),
+    ]).then(([attendanceResult, shiftResult]) => {
+      if (!active) return;
+      setCalendarAttendance(attendanceResult.records);
+      setCalendarShifts(shiftResult.shifts);
+    }).catch(() => { if (active) setError("Attendance calendar could not be refreshed."); })
+      .finally(() => { if (active) setCalendarLoading(false); });
     return () => { active = false; };
   }, [calendarMonth, organizationId]);
 
@@ -110,7 +119,44 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const pendingLeave = leave.filter(item => item.status === "PENDING").length;
   const upcomingShifts = useMemo(() => shifts.filter(item => item.shiftDate.slice(0,10) >= today).slice(0,4), [shifts,today]);
   const unreadCount=notifications.filter(item=>!item.readAt).length;
-  const calendarDays=useMemo(()=>{const [y,m]=calendarMonth.split("-").map(Number);const count=new Date(y,m,0).getDate();return Array.from({length:count},(_,i)=>{const key=[y,String(m).padStart(2,"0"),String(i+1).padStart(2,"0")].join("-");return {key,day:i+1,weekday:new Date(y,m-1,i+1).getDay(),records:calendarAttendance.filter(a=>a.date.slice(0,10)===key)};});},[calendarMonth,calendarAttendance]);
+  const calendarDays=useMemo(()=>{
+    const [y,m]=calendarMonth.split("-").map(Number);
+    const count=new Date(y,m,0).getDate();
+    const shiftByDate=new Map(calendarShifts.map(shift=>[shift.shiftDate.slice(0,10),shift]));
+    return Array.from({length:count},(_,i)=>{
+      const key=[y,String(m).padStart(2,"0"),String(i+1).padStart(2,"0")].join("-");
+      const weekday=new Date(y,m-1,i+1).getDay();
+      const records=calendarAttendance.filter(item=>item.date.slice(0,10)===key);
+      const record=records.find(item=>item.checkInAt) ?? records[0];
+      const approvedLeave=leave.filter(item=>item.status==="APPROVED"&&item.startDate.slice(0,10)<=key&&item.endDate.slice(0,10)>=key);
+      const shift=shiftByDate.get(key);
+      const late=!!(record?.checkInAt&&shift?.startAt&&new Date(record.checkInAt).getTime()>new Date(shift.startAt).getTime());
+      const absent=key<today&&!!shift&&!record?.checkInAt&&!approvedLeave.length;
+      const status=record?.checkInAt?(late?"late":"present"):approvedLeave.length?"leave":absent?"absent":"";
+      return {key,day:i+1,weekday,records,record,approvedLeave,shift,late,absent,status};
+    });
+  },[calendarMonth,calendarAttendance,calendarShifts,leave,today]);
+  const attendanceInsights=useMemo(()=>{
+    const scheduledDays=calendarDays.filter(day=>day.shift&&!day.approvedLeave.length);
+    const attendedDays=scheduledDays.filter(day=>day.record?.checkInAt);
+    const lateDays=calendarDays.filter(day=>day.late);
+    const approvedLeaveDays=calendarDays.filter(day=>day.approvedLeave.length&&new Date(day.key+"T00:00:00").getDay()!==0&&new Date(day.key+"T00:00:00").getDay()!==6);
+    const completedDays=calendarAttendance.filter(item=>item.checkInAt&&item.checkOutAt).length;
+    const weeks=new Map<number,{label:string;scheduled:number;attended:number;late:number}>();
+    calendarDays.forEach(day=>{
+      const index=Math.floor((day.weekday+day.day-1)/7);
+      if(!weeks.has(index))weeks.set(index,{label:"Week "+(index+1),scheduled:0,attended:0,late:0});
+      const week=weeks.get(index)!;
+      if(day.shift&&!day.approvedLeave.length){week.scheduled++;if(day.record?.checkInAt)week.attended++;if(day.late)week.late++;}
+    });
+    return {
+      attendanceRate:scheduledDays.length?Math.round(attendedDays.length/scheduledDays.length*100):null,
+      lateCount:lateDays.length,
+      leaveDays:approvedLeaveDays.length,
+      completedDays,
+      weeks:Array.from(weeks.values()).filter(week=>week.scheduled>0),
+    };
+  },[calendarDays,calendarAttendance]);
 
   async function recordAttendance(action: "check-in" | "check-out") {
     setBusy(action); setNotice(""); setError("");
@@ -182,14 +228,15 @@ export default function EmployeePortal({ organizationId, organizationName, user,
         <article className="ep-card"><div className="ep-card-heading"><div><span className="ep-kicker">TIME OFF</span><h3>Leave balance</h3></div><CalendarDays size={21}/></div>{balances.length?balances.slice(0,3).map(item=><div className="ep-balance" key={item.type}><span>{item.type.replaceAll("_"," ")}</span><strong>{item.remainingDays} days left</strong></div>):<p className="ep-muted">No leave policies have been configured.</p>}<button className="ep-link" onClick={()=>setTab("leave")}>Manage leave <ArrowRight size={14}/></button></article>
         <article className="ep-card"><div className="ep-card-heading"><div><span className="ep-kicker">UP NEXT</span><h3>Upcoming shifts</h3></div><CalendarDays size={21}/></div>{upcomingShifts.length?upcomingShifts.map(shift=><div className="ep-list-row" key={shift.id}><div><strong>{dateLabel(shift.shiftDate)}</strong><small>{shift.template?.name ?? "Scheduled shift"}</small></div><span>{timeLabel(shift.startAt)} – {timeLabel(shift.endAt)}</span></div>):<p className="ep-muted">No upcoming shifts assigned.</p>}<button className="ep-link" onClick={()=>setTab("schedule")}>View schedule <ArrowRight size={14}/></button></article></div>
       </>}
-      {tab==="calendar" && <article className="ep-card"><div className="ep-card-heading"><div><h3>Attendance calendar</h3><p>Your recorded attendance for the selected month.</p></div><CalendarDays size={21}/></div><div className="ep-calendar-tools"><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()-1);setCalendarMonth(localMonth(d));}}>Previous</button><strong>{new Date(calendarMonth+"-01T00:00:00").toLocaleDateString([],{month:"long",year:"numeric"})}</strong><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()+1);setCalendarMonth(localMonth(d));}}>Next</button></div><div className="ep-calendar"><div className="ep-calendar-week">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div><div className="ep-calendar-grid">{Array.from({length:calendarDays[0]?.weekday??0},(_,i)=><span key={"blank"+i}/>)}{calendarDays.map(day=><div key={day.key} className={"ep-calendar-day "+(day.records.length?"recorded":"")+(day.key===today?" today":"")}><strong>{day.day}</strong>{day.records.length>0&&<small>Present</small>}</div>)}</div></div><p className="ep-footnote">Markers show saved attendance records only; an unmarked day is not automatically treated as an absence.</p></article>}
+      {tab==="calendar" && <article className="ep-card ep-attendance-calendar-card"><div className="ep-card-heading"><div><h3>Attendance calendar</h3><p>Attendance, scheduled absences and approved time off.</p></div><CalendarDays size={21}/></div><div className="ep-calendar-tools"><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()-1);setCalendarMonth(localMonth(d));}}>Previous</button><strong>{new Date(calendarMonth+"-01T00:00:00").toLocaleDateString([],{month:"long",year:"numeric"})}</strong><button className="btn secondary" disabled={calendarMonth>=localMonth(new Date())} onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()+1);setCalendarMonth(localMonth(d));}}>Next</button></div><div className="ep-calendar-legend"><span><i className="present"/>Present</span><span><i className="late"/>Late</span><span><i className="absent"/>Absent</span><span><i className="leave"/>Approved leave</span></div>{calendarLoading?<div className="ep-attendance-empty"><RefreshCw size={20}/><span>Loading this month…</span></div>:<div className="ep-calendar"><div className="ep-calendar-week">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div><div className="ep-calendar-grid">{Array.from({length:calendarDays[0]?.weekday??0},(_,i)=><span key={"blank"+i}/>)}{calendarDays.map(day=><div key={day.key} className={"ep-calendar-day "+(day.status||"")+(day.key===today?" today":"")} title={day.status==="absent"?"Scheduled shift with no check-in":day.status==="leave"?"Approved leave":day.status==="late"?"Checked in after scheduled start":day.status==="present"?"Attendance recorded":"No scheduled shift or attendance record"}><strong>{day.day}</strong>{day.status&&<small>{day.status==="leave"?"Leave":day.status==="absent"?"Absent":day.status==="late"?"Late":"Present"}</small>}</div>)}</div></div>}<p className="ep-footnote">An absence is shown only when a shift was scheduled and no check-in was recorded. Late status compares check-in time with the assigned shift start; no grace period is assumed.</p></article>}
       {tab==="attendance" && <>
         <div className="ep-summary ep-attendance-summary">
-          <article><span>Days recorded</span><strong>{calendarAttendance.length}</strong><small>{new Date(calendarMonth+"-01T00:00:00").toLocaleDateString([],{month:"long"})}</small></article>
-          <article><span>Checked in</span><strong>{calendarAttendance.filter(item=>!!item.checkInAt).length}</strong><small>Selected month</small></article>
-          <article><span>Completed days</span><strong>{calendarAttendance.filter(item=>!!item.checkInAt&&!!item.checkOutAt).length}</strong><small>Selected month</small></article>
-          <article><span>Today’s status</span><strong className="ep-attendance-status">{todayRecord?.checkOutAt?"Completed":todayRecord?.checkInAt?"Checked in":"Not started"}</strong><small>{todayRecord?.checkInAt?timeLabel(todayRecord.checkInAt)+(todayRecord.checkOutAt?" – "+timeLabel(todayRecord.checkOutAt):""):"No check-in recorded"}</small></article>
+          <article><span>Attendance rate</span><strong>{attendanceInsights.attendanceRate===null?"—":attendanceInsights.attendanceRate+"%"}</strong><small>Of scheduled shifts</small></article>
+          <article><span>Days recorded</span><strong>{calendarAttendance.length}</strong><small>Selected month</small></article>
+          <article><span>Late arrivals</span><strong>{attendanceInsights.lateCount}</strong><small>After scheduled start</small></article>
+          <article><span>Approved leave</span><strong>{attendanceInsights.leaveDays}</strong><small>Weekdays this month</small></article>
         </div>
+        <article className="ep-card ep-attendance-trends"><div className="ep-card-heading"><div><h3>Attendance insights</h3><p>Weekly attendance against assigned shifts.</p></div><Activity size={21}/></div>{attendanceInsights.weeks.length?<div className="ep-weekly-trends">{attendanceInsights.weeks.map(week=><div className="ep-weekly-row" key={week.label}><div className="ep-weekly-label"><strong>{week.label}</strong><span>{week.attended}/{week.scheduled} attended · {week.late} late</span></div><div className="ep-weekly-track"><i style={{width:Math.round(week.attended/week.scheduled*100)+"%"}}/></div><b>{Math.round(week.attended/week.scheduled*100)}%</b></div>)}</div>:<div className="ep-attendance-empty"><Activity size={22}/><strong>No scheduled shifts for this month</strong><span>Attendance trends will appear when HR assigns shifts.</span></div>}<div className="ep-trend-foot"><span>Completed check-outs</span><strong>{attendanceInsights.completedDays}</strong></div></article>
         <article className="ep-card ep-attendance-punch">
           <div className="ep-card-heading"><div><span className="ep-kicker">DAILY TIME RECORD</span><h3>Today’s attendance</h3><p>{new Date().toLocaleDateString([],{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p></div><Clock3 size={22}/></div>
           <div className="ep-attendance-punch-state"><div><span className={todayRecord?.checkOutAt?"complete":todayRecord?.checkInAt?"active":"idle"}/><div><strong>{todayRecord?.checkOutAt?"Your day is complete":todayRecord?.checkInAt?"You’re checked in":"Ready when you are"}</strong><small>{todayRecord?.checkInAt?"Checked in at "+timeLabel(todayRecord.checkInAt):"Record your arrival to start today’s attendance."}</small></div></div><div className="ep-attendance-punch-actions"><button className="btn primary" disabled={!!busy||!!todayRecord?.checkInAt} onClick={()=>void recordAttendance("check-in")}>{busy==="check-in"?"Recording…":"Check in"}</button><button className="btn secondary" disabled={!!busy||!todayRecord?.checkInAt||!!todayRecord?.checkOutAt} onClick={()=>void recordAttendance("check-out")}>{busy==="check-out"?"Recording…":"Check out"}</button></div></div>
