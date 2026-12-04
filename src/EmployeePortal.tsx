@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, BriefcaseBusiness, Menu, Bell, ClipboardList, Target, Headset, Check, Mail, LogOut, Camera } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import { apiRequest } from "./lib/api";
+import { CompanyIdentity } from "./Identity";
 import "./employee-portal.css";
 
 type UserInfo = { name: string; email: string; profileImageData?: string | null };
@@ -17,8 +18,8 @@ type GoalItem = { id:string; title:string; description:string; dueDate:string|nu
 type ReviewItem = { id:string; reviewPeriod:string; rating:number; summary:string; strengths:string; improvements:string; nextPeriodGoals:string; publishedAt:string };
 type Tab = "home" | "attendance" | "calendar" | "leave" | "schedule" | "tasks" | "performance" | "updates" | "documents" | "pay" | "help" | "profile";
 
-export default function EmployeePortal({ organizationId, organizationName, user, updateProfile, onSignOut }: {
-  organizationId: string; organizationName: string; user: UserInfo | null;
+export default function EmployeePortal({ organizationId, organizationName, organizationLogo, user, updateProfile, onSignOut }: {
+  organizationId: string; organizationName: string; organizationLogo?: string | null; user: UserInfo | null;
   updateProfile: (name: string, email: string, profileImageData?: string | null) => Promise<void>; onSignOut: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("home");
@@ -210,7 +211,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   return <section className="employee-portal">
     <aside className={"ep-sidebar " + (mobileNavOpen ? "ep-sidebar-open" : "")}>
       <div className="ep-brand"><span className="ep-brand-mark"><img src={nexoraLogo} alt="Nexora" /></span><span><strong>nexora<span>.</span></strong><small>EMPLOYEE SPACE</small></span></div>
-      <div className="ep-workspace"><span className="ep-workspace-icon"><BriefcaseBusiness size={17}/></span><span><strong>{organizationName}</strong><small>Personal workspace</small></span></div>
+      <div className="ep-workspace"><CompanyIdentity name={organizationName} logoData={organizationLogo} subtitle="Personal workspace" /></div>
       <div className="ep-nav-label">MY WORKSPACE</div>
       <nav className="ep-nav" aria-label="Employee portal">{nav.map(item=><button type="button" key={item.id} className={tab===item.id?"active":""} onClick={()=>{setTab(item.id);setMobileNavOpen(false)}}><item.icon size={17}/><span>{item.label}</span>{tab===item.id&&<i/>}</button>)}</nav>
       <div className="ep-sidebar-bottom"><div className="ep-account-avatar">{user?.profileImageData?<img src={user.profileImageData} alt="" />:(employee?.name||user?.name||"E").split(" ").map(part=>part[0]||"").join("").slice(0,2).toUpperCase()}</div><div className="ep-account-copy"><strong>{employee?.name||user?.name||"Employee"}</strong><small>{employee?.jobTitle||"Team member"}</small></div><span className="ep-account-status"/><button type="button" className="ep-signout" onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut size={16}/></button></div>
