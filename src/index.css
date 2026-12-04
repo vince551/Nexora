@@ -2903,3 +2903,22 @@ table thead th,
 .profile-photo-upload input{display:none}
 .profile-photo-remove{padding:3px 0;border:0;background:transparent;color:#b45b53;font-size:10px;font-weight:750;cursor:pointer}
 @media(max-width:600px){.top-profile-trigger{width:35px;height:35px}.profile-photo-editor{align-items:flex-start;padding:12px}.profile-photo-preview{width:66px;height:66px}.profile-editor-modal{width:min(100% - 24px,520px);padding:22px 18px}}
+
+
+/* Shared, clickable profile identities used throughout Nexora. */
+.nx-employee-identity,.nx-company-identity{display:inline-flex;align-items:center;gap:10px;min-width:0;max-width:100%;text-align:left;color:inherit;vertical-align:middle}
+.nx-employee-identity-button{border:0;background:transparent;padding:0;font:inherit;cursor:pointer;border-radius:10px}
+.nx-employee-identity-button:hover .nx-identity-copy strong{text-decoration:underline;text-underline-offset:3px}
+.nx-employee-identity-button:focus-visible{outline:2px solid var(--accent,#2563eb);outline-offset:3px}
+.nx-identity-avatar,.nx-company-identity-logo{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;overflow:hidden;border-radius:50%;background:var(--surface-soft,#eef2f7);color:var(--text-secondary,#475569);font-size:12px;font-weight:800}
+.nx-identity-avatar-sm{width:32px;height:32px;font-size:10px}
+.nx-identity-avatar-md{width:40px;height:40px}
+.nx-identity-avatar-lg{width:52px;height:52px;font-size:15px}
+.nx-identity-avatar img,.nx-company-identity-logo img{width:100%;height:100%;object-fit:cover;display:block}
+.nx-identity-copy{display:grid;gap:2px;min-width:0}
+.nx-identity-copy strong{font-size:inherit;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.nx-identity-copy small{font-size:11px;color:var(--text-muted,#64748b);line-height:1.35;overflow-wrap:anywhere}
+.nx-company-identity-logo{width:38px;height:38px;border-radius:10px;font-size:11px}
+.nx-company-identity{max-width:100%}
+.offboarding-person-identity .nx-identity-copy strong{font-size:16px}
+@media(max-width:700px){.nx-employee-identity{gap:8px}.nx-identity-avatar-md{width:36px;height:36px}.nx-identity-copy small{font-size:10px}}

@@ -198,6 +198,16 @@ const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(as
   // Grandfathered workspaces retain access to existing modules while new plans use
   // the centrally managed feature catalogue.
   if (subscription.isGrandfathered) return next();
+  const now = new Date();
+  const trialExpired = subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now;
+  const canceledAndEnded = subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now);
+  const paidPeriodExpired = subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now;
+  if (subscription.status === "EXPIRED" || trialExpired || paidPeriodExpired || canceledAndEnded) {
+    return res.status(402).json({
+      success: false, code: "SUBSCRIPTION_INACTIVE",
+      message: "This workspace subscription has expired. Renew the subscription to restore access to this feature.",
+    });
+  }
   const features = subscription.plan.features as Record<string, unknown>;
   if (!featureValueEnabled(features[feature], minimumLevel)) {
     return res.status(403).json({
@@ -484,7 +494,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
     orderBy: { createdAt: "desc" },
     take: 8,
     select: {
-      id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+      id: true, name: true, logoData: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
       _count: { select: { employees: true, memberships: true } },
       subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
     },
@@ -502,7 +512,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
       subscribers: plan._count.subscriptions,
     })),
     recentOrganizations: recentOrganizations.map(org => ({
-      id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      id: org.id, name: org.name, logoData: org.logoData, slug: org.slug, createdAt: org.createdAt,
       isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
       plan: org.subscription?.plan.name ?? "Unassigned",
@@ -527,7 +537,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
     prisma.organization.findMany({
       where, orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
       select: {
-        id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+        id: true, name: true, logoData: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
         _count: { select: { employees: true, memberships: true } },
         subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
       },
@@ -536,7 +546,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
   return res.json({
     success: true,
     organizations: records.map(org => ({
-      id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      id: org.id, name: org.name, logoData: org.logoData, slug: org.slug, createdAt: org.createdAt,
       isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
       plan: org.subscription?.plan.name ?? "Unassigned",
@@ -551,7 +561,7 @@ const organizationStatusSchema = z.object({ action: z.enum(["SUSPEND", "REACTIVA
 
 app.get("/api/platform/organizations/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
   const organization = await prisma.organization.findUnique({ where: { id: req.params.id }, select: {
-    id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+    id: true, name: true, logoData: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
     _count: { select: { employees: true, memberships: true } },
     memberships: { take: 50, orderBy: { createdAt: "asc" }, select: { role: true, user: { select: { id: true, name: true, email: true } } } },
     subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
@@ -604,15 +614,15 @@ app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(asy
     prisma.user.findMany({
       where, orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
       select: {
-        id: true, name: true, email: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+        id: true, name: true, email: true, profileImageData: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
         platformAdmin: { select: { id: true } },
         _count: { select: { memberships: true, employeeLinks: true } },
-        memberships: { select: { role: true, organization: { select: { id: true, name: true, slug: true } } } },
+        memberships: { select: { role: true, organization: { select: { id: true, name: true, logoData: true, slug: true } } } },
       },
     }),
   ]);
   return res.json({ success: true, users: records.map(user => ({
-    id: user.id, name: user.name, email: user.email, createdAt: user.createdAt,
+    id: user.id, name: user.name, email: user.email, profileImageData: user.profileImageData, createdAt: user.createdAt,
     isSuspended: user.isSuspended, suspendedAt: user.suspendedAt, suspensionReason: user.suspensionReason,
     isPlatformAdmin: Boolean(user.platformAdmin), membershipsCount: user._count.memberships,
     employeeLinksCount: user._count.employeeLinks, memberships: user.memberships,
@@ -628,7 +638,7 @@ app.get("/api/platform/users/:id", requireAuth, requirePlatformAdmin, asyncRoute
       platformAdmin: { select: { id: true, createdAt: true } },
       memberships: { orderBy: { createdAt: "asc" }, select: {
         id: true, role: true, createdAt: true,
-        organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
+        organization: { select: { id: true, name: true, logoData: true, slug: true, isSuspended: true } },
       } },
       _count: { select: { employeeLinks: true, refreshSessions: true } },
     },
@@ -830,7 +840,7 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
     where: { organizationId: req.organizationId! },
     orderBy: { issueDate: "desc" }, take: 100,
     include: { payments: { orderBy: { createdAt: "desc" }, select: {
-      id: true, provider: true, status: true, amount: true, currency: true, providerReference: true, createdAt: true,
+      id: true, provider: true, status: true, amount: true, currency: true, providerReference: true, metadata: true, createdAt: true,
     } } },
   });
   return res.json({ success: true, invoices: invoices.map(invoice => ({
@@ -838,6 +848,102 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
     payments: invoice.payments.map(payment => ({ ...payment, amount: payment.amount.toString() })),
     status: invoice.status === "OPEN" && invoice.dueDate < new Date() ? "OVERDUE" : invoice.status,
   })) });
+}));
+
+app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can reconcile subscription payments." });
+  const invoice = await prisma.invoice.findFirst({
+    where: { id: req.params.id, organizationId: req.organizationId! },
+    include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
+  });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status === "PAID") return res.json({ success: true, state: "COMPLETE", alreadyPaid: true });
+  const payment = invoice.payments[0];
+  if (!payment) return res.status(404).json({ success: false, message: "There is no pending M-Pesa payment to reconcile." });
+  if (!payment.providerReference) {
+    const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+    return res.status(409).json({
+      success: false, code: "MANUAL_RECONCILIATION_REQUIRED",
+      message: "IntaSend did not return a payment invoice reference. Do not retry the STK push. Nexora support must search the provider account using reference " + String(metadata.api_ref ?? payment.id) + " before this payment can be safely resolved.",
+    });
+  }
+
+  const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
+  if (!secretKey.startsWith("ISSecretKey_test_") && !secretKey.startsWith("ISSecretKey_live_")) {
+    return res.status(503).json({ success: false, message: "Payment verification is temporarily unavailable." });
+  }
+  let verifiedInvoice: any;
+  try {
+    const response = await fetch("https://api.intasend.com/api/v1/payment/status/", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ invoice_id: payment.providerReference }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body?.invoice) {
+      return res.status(503).json({ success: false, message: "IntaSend could not confirm the payment status. Try again later." });
+    }
+    verifiedInvoice = body.invoice;
+  } catch {
+    return res.status(503).json({ success: false, message: "IntaSend could not be reached. The payment remains pending." });
+  }
+
+  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  const apiRef = String(metadata.api_ref ?? "");
+  const state = String(verifiedInvoice.state ?? "").toUpperCase();
+  if (
+    verifiedInvoice.invoice_id !== payment.providerReference ||
+    verifiedInvoice.api_ref !== apiRef ||
+    verifiedInvoice.currency !== payment.currency ||
+    decimalToCents(verifiedInvoice.value) !== decimalToCents(payment.amount)
+  ) {
+    await prisma.auditLog.create({
+      data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_RECONCILIATION_MISMATCH", entityType: "PaymentRecord", entityId: payment.id, metadata: { providerInvoiceId: payment.providerReference, state } },
+    });
+    return res.status(409).json({ success: false, message: "IntaSend's payment details do not match this invoice. Nexora support must review the transaction." });
+  }
+
+  if (state === "COMPLETE") {
+    await prisma.$transaction(async tx => {
+      const claimed = await tx.paymentRecord.updateMany({
+        where: { id: payment.id, status: "PENDING" },
+        data: { status: "SUCCEEDED", notes: "Payment status reconciled directly with IntaSend.", metadata: { ...metadata, provider_state: state, provider_ref: verifiedInvoice.provider_ref ?? null, mpesa_reference: verifiedInvoice.mpesa_reference ?? null } },
+      });
+      if (claimed.count !== 1) return;
+      const paid = await tx.invoice.updateMany({ where: { id: invoice.id, status: "OPEN" }, data: { status: "PAID", paidAt: new Date() } });
+      if (paid.count === 1) {
+        await tx.organizationSubscription.update({
+          where: { id: invoice.subscriptionId },
+          data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
+        });
+        await tx.auditLog.create({
+          data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
+        });
+      } else {
+        await tx.auditLog.create({
+          data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED_REVIEW_REQUIRED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
+        });
+      }
+    });
+    const finalInvoice = await prisma.invoice.findUnique({ where: { id: invoice.id }, select: { status: true } });
+    if (finalInvoice?.status !== "PAID") return res.status(409).json({ success: false, message: "IntaSend reports a completed payment, but Nexora could not safely apply it to this invoice. Support review is required." });
+    return res.json({ success: true, state, confirmed: true });
+  }
+
+  if (state === "FAILED" || state === "CANCELED") {
+    await prisma.paymentRecord.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "FAILED", notes: "IntaSend reconciled payment as " + state.toLowerCase() + ".", metadata: { ...metadata, provider_state: state, failed_reason: verifiedInvoice.failed_reason ?? null } },
+    });
+    return res.json({ success: true, state, failed: true });
+  }
+
+  await prisma.paymentRecord.updateMany({
+    where: { id: payment.id, status: "PENDING" },
+    data: { notes: "Payment checked with IntaSend; provider state remains " + (state || "unknown") + ".", metadata: { ...metadata, provider_state: state || "UNKNOWN" } },
+  });
+  return res.json({ success: true, state: state || "UNKNOWN", pending: true });
 }));
 
 app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -1273,7 +1379,7 @@ app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asy
   const invoices = await prisma.invoice.findMany({
     where: status && ["OPEN", "PAID", "VOID"].includes(status) ? { status: status as "OPEN" | "PAID" | "VOID" } : undefined,
     orderBy: { issueDate: "desc" }, take: 200,
-    include: { organization: { select: { id: true, name: true, slug: true } }, payments: { orderBy: { createdAt: "desc" } } },
+    include: { organization: { select: { id: true, name: true, logoData: true, slug: true } }, payments: { orderBy: { createdAt: "desc" } } },
   });
   return res.json({ success: true, invoices: invoices.map(invoice => ({
     ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString(),
@@ -1343,8 +1449,13 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   });
   if (!subscription) return res.status(503).json({ success: false, code: "SUBSCRIPTION_UNVERIFIED", message: "This workspace does not have a subscription record." });
   const features = subscription.plan.features as Record<string, unknown>;
-  const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, subscription.isGrandfathered || featureValueEnabled(value)]));
-  return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
+  const now = new Date();
+  const expired = subscription.status === "EXPIRED" ||
+    (subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now) ||
+    (subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now)) ||
+    (subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now);
+  const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, !expired && (subscription.isGrandfathered || featureValueEnabled(value))]));
+  return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
 }));
 
 app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -2401,7 +2512,16 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
     }
   }
   try {
-    const employee = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.organizationId! + ":employee-cap"})) IS NULL AS locked`;
+      const lockedSubscription = await tx.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+      if (!lockedSubscription) throw new Error("SUBSCRIPTION_UNVERIFIED");
+      if (!lockedSubscription.isGrandfathered && lockedSubscription.plan.maxEmployees !== null) {
+        const used = await tx.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+        if (used >= lockedSubscription.plan.maxEmployees) {
+          return { employee: null, capacity: { limit: lockedSubscription.plan.maxEmployees, used } };
+        }
+      }
       const created = await tx.employee.create({
         data: { ...parsed.data, email: normalizedEmail, organizationId: req.organizationId! },
       });
@@ -2413,9 +2533,11 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
       await tx.auditLog.create({
         data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_CREATED", entityType: "Employee", entityId: created.id },
       });
-      return created;
+      return { employee: created, capacity: null };
     });
-    return res.status(201).json({ success: true, employee });
+    if (!outcome.employee && outcome.capacity) return res.status(402).json({ success: false, code: "PLAN_LIMIT_REACHED", message: "Your plan has reached its active employee limit. Upgrade your subscription to add employees.", limit: outcome.capacity.limit, used: outcome.capacity.used });
+    if (!outcome.employee) return res.status(503).json({ success: false, code: "SUBSCRIPTION_UNVERIFIED", message: "Workspace subscription could not be verified. Please contact support." });
+    return res.status(201).json({ success: true, employee: outcome.employee });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
       return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
@@ -2432,9 +2554,26 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
   const existing = await prisma.employee.findFirst({
     where: { id: req.params.employeeId, organizationId: req.organizationId! },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, status: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (existing.status === "TERMINATED" && parsed.data.status && parsed.data.status !== "TERMINATED") {
+    const subscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId: req.organizationId! },
+      include: { plan: { select: { maxEmployees: true } } },
+    });
+    if (!subscription) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified. Please contact support." });
+    if (!subscription.isGrandfathered && subscription.plan.maxEmployees !== null) {
+      const employeeCount = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+      if (employeeCount >= subscription.plan.maxEmployees) {
+        return res.status(402).json({
+          success: false, code: "PLAN_LIMIT_REACHED",
+          message: "This workspace has reached its employee limit. Upgrade the subscription before reactivating this employee.",
+          limit: subscription.plan.maxEmployees, used: employeeCount,
+        });
+      }
+    }
+  }
   if (parsed.data.status === "TERMINATED" && existing.userId) {
     const linkedMembership = await prisma.membership.findUnique({
       where: { userId_organizationId: { userId: existing.userId, organizationId: req.organizationId! } },
@@ -2445,7 +2584,16 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
     }
   }
   try {
-    const employee = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
+      if (existing.status === "TERMINATED" && parsed.data.status && parsed.data.status !== "TERMINATED") {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.organizationId! + ":employee-cap"})) IS NULL AS locked`;
+        const lockedSubscription = await tx.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+        if (!lockedSubscription) return { employee: null, capacity: null, unverified: true };
+        if (!lockedSubscription.isGrandfathered && lockedSubscription.plan.maxEmployees !== null) {
+          const used = await tx.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+          if (used >= lockedSubscription.plan.maxEmployees) return { employee: null, capacity: { limit: lockedSubscription.plan.maxEmployees, used }, unverified: false };
+        }
+      }
       const offboarding = parsed.data.status === "TERMINATED" && !!existing.userId;
       const updated = await tx.employee.update({
         where: { id: existing.id },
@@ -2477,9 +2625,11 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           metadata: { ...parsed.data, ...(offboarding ? { workspaceAccessRevoked: true } : {}) },
         },
       });
-      return updated;
+      return { employee: updated, capacity: null, unverified: false };
     });
-    return res.json({ success: true, employee });
+    if (!outcome.employee && outcome.capacity) return res.status(402).json({ success: false, code: "PLAN_LIMIT_REACHED", message: "This workspace has reached its employee limit. Upgrade the subscription before reactivating this employee.", limit: outcome.capacity.limit, used: outcome.capacity.used });
+    if (!outcome.employee) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified. Please contact support." });
+    return res.json({ success: true, employee: outcome.employee });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
       return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
@@ -3651,7 +3801,7 @@ app.get("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftSc
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const shifts = await prisma.workShift.findMany({
     where: { organizationId: req.organizationId!, shiftDate: { gte: from, lte: to }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
+    include: { employee: { select: { id: true, name: true, email: true, department: true, jobTitle: true, status: true, user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
     orderBy: [{ shiftDate: "asc" }, { startAt: "asc" }], take: 1000,
   });
   return res.json({ success: true, shifts });
@@ -3708,8 +3858,8 @@ app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("sh
   const enriched = await Promise.all(requests.map(async request => {
     const [shift, requester, target] = await Promise.all([
       prisma.workShift.findFirst({ where: { id: request.shiftId, organizationId: req.organizationId! }, select: { id: true, shiftDate: true, startAt: true, endAt: true, status: true } }),
-      prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, department: true } }),
-      request.targetEmployeeId ? prisma.employee.findFirst({ where: { id: request.targetEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, department: true } }) : null,
+      prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true, user: { select: { profileImageData: true } } } }),
+      request.targetEmployeeId ? prisma.employee.findFirst({ where: { id: request.targetEmployeeId, organizationId: req.organizationId! }, select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true, user: { select: { profileImageData: true } } } }) : null,
     ]);
     return { ...request, shift, requester, target };
   }));
@@ -3784,7 +3934,7 @@ app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shi
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const timesheets = await prisma.timesheet.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } } },
+    include: { employee: { select: { id: true, name: true, email: true, department: true, jobTitle: true, status: true, user: { select: { profileImageData: true } } } } },
     orderBy: [{ periodStart: "desc" }, { createdAt: "desc" }], take: 500,
   });
   return res.json({ success: true, timesheets });
@@ -3868,7 +4018,7 @@ app.get("/api/audit-logs", requireAuth, requireOrganization, requireFeature("aud
   const take = Number.isInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 50;
   const logs = await prisma.auditLog.findMany({
     where: { organizationId: req.organizationId! },
-    include: { user: { select: { name: true, email: true } } },
+    include: { user: { select: { name: true, email: true, profileImageData: true } } },
     orderBy: { createdAt: "desc" },
     take,
   });

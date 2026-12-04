@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, Save } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, RefreshCw, Save } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./billing.css";
 import nexoraLogo from "../logo.jpg";
+import { CompanyIdentity } from "./Identity";
 
 type BillingProfile = {
   legalName: string; billingEmail: string; billingPhone: string;
@@ -13,7 +14,7 @@ type Invoice = {
   subtotal: string; taxAmount: string; total: string; description: string;
   issueDate: string; dueDate: string; paidAt: string | null;
   billingSnapshot: BillingProfile;
-  payments: Array<{ id: string; provider: string; status: string; amount: string; providerReference: string | null; createdAt: string }>;
+  payments: Array<{ id: string; provider: string; status: string; amount: string; providerReference: string | null; metadata?: Record<string, unknown> | null; createdAt: string }>;
 };
 const emptyProfile: BillingProfile = {
   legalName: "", billingEmail: "", billingPhone: "", address: "", taxPin: "", billingContactName: "",
@@ -22,9 +23,11 @@ const money = (currency: string, value: string) => `${currency} ${Number(value).
 
 type PlanOption = { id: string; code: string; name: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; sortOrder: number };
 
-export default function BillingSection({ canManage, organizationId, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
+export default function BillingSection({ canManage, organizationId, companyName, companyLogoData, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
   canManage: boolean;
   organizationId: string;
+  companyName?: string;
+  companyLogoData?: string | null;
   plans: PlanOption[];
   currentPlanId: string;
   selectedPlanId: string;
@@ -44,6 +47,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
   const [issuing, setIssuing] = useState(false);
   const [phoneNumbers, setPhoneNumbers] = useState<Record<string, string>>({});
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
+  const [reconcilingInvoiceId, setReconcilingInvoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const loadRequestId = useRef(0);
@@ -121,6 +125,16 @@ export default function BillingSection({ canManage, organizationId, plans, curre
     } finally { setPayingInvoiceId(null); }
   }
 
+  async function reconcileInvoice(invoice: Invoice) {
+    setReconcilingInvoiceId(invoice.id); setError(""); setSuccess("");
+    try {
+      const result = await apiRequest<{ state: string; confirmed?: boolean; pending?: boolean; failed?: boolean }>(`/api/billing/invoices/${invoice.id}/reconcile`, { method: "POST" }, organizationId);
+      setSuccess(result.confirmed ? "IntaSend confirmed the payment. Your subscription has been updated." : result.failed ? "IntaSend confirmed that the payment did not complete. You can now try again." : "Payment status checked: " + result.state + ". The invoice remains open until payment is confirmed.");
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not reconcile the payment."); }
+    finally { setReconcilingInvoiceId(null); }
+  }
+
   function printInvoice(invoice: Invoice) {
     const w = window.open("", "_blank", "width=760,height=900");
     if (!w) { setError("Allow pop-ups to print this invoice."); return; }
@@ -170,7 +184,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
   if (!canManage) return <section className="billing-panel"><h3>Billing access restricted</h3><p>Only workspace owners and administrators can manage company billing.</p></section>;
 
   return <section className="billing-section">
-    <div className="billing-heading"><div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
+    <div className="billing-heading"><div className="billing-heading-identity">{companyName && <CompanyIdentity name={companyName} logoData={companyLogoData} subtitle="Company billing workspace" />}<div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div></div><button className="btn secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
     {error && <div className="billing-alert error"><AlertCircle size={16}/>{error}</div>}
     {success && <div className="billing-alert success"><CheckCircle2 size={16}/>{success}</div>}
     {openInvoice && <div className="billing-alert info"><AlertCircle size={16}/><span><strong>Unresolved invoice: {openInvoice.invoiceNumber}.</strong> {openInvoice.status === "OVERDUE" ? "This invoice is overdue." : "This invoice is still open."} Use the invoice listed below to review its payment status. Nexora will not create another upgrade invoice until this one is resolved.</span></div>}
@@ -193,7 +207,7 @@ export default function BillingSection({ canManage, organizationId, plans, curre
           <label>Billing interval<select value={billingInterval} onChange={e=>setBillingInterval(e.target.value as "MONTHLY"|"YEARLY")}><option value="MONTHLY">Monthly</option><option value="YEARLY" disabled={!selectedPlan?.yearlyPrice}>Yearly</option></select></label>
           <p>{selectedPlan?.id===currentPlanId?"Renew your current subscription.":"Upgrade to "+(selectedPlan?.name ?? "the selected plan")+"; access changes after payment is verified."}</p>
         </div>
-        {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {payment.providerReference || "No reference"} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td>{invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.currency === "KES" ? <div className="billing-pay-action"><input type="tel" inputMode="tel" autoComplete="tel" aria-label={`M-Pesa phone number for ${invoice.invoiceNumber}`} value={phoneNumbers[invoice.id] ?? ""} onChange={event=>setPhoneNumbers(current=>({...current,[invoice.id]:event.target.value}))} placeholder="07XXXXXXXX"/><button type="button" className="billing-pay-button" onClick={()=>void startMpesaPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Pay via M-Pesa</button></div> : <span className="billing-pay-settled">{invoice.status === "PAID" ? "Settled" : "Unavailable"}</span>}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
+        {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {payment.providerReference || (typeof payment.metadata?.api_ref === "string" ? payment.metadata.api_ref : "No reference")} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td>{invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.currency === "KES" ? (() => { const pending = invoice.payments.find(payment => payment.provider === "MPESA" && payment.status === "PENDING"); return pending ? <div className="billing-pay-action">{pending.providerReference ? <button type="button" className="billing-reconcile-button" onClick={()=>void reconcileInvoice(invoice)} disabled={reconcilingInvoiceId===invoice.id}>{reconcilingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:<RefreshCw size={14}/>}Check payment</button> : <span className="billing-pay-settled">Awaiting support reconciliation. Do not retry.</span>}</div> : <div className="billing-pay-action"><input type="tel" inputMode="tel" autoComplete="tel" aria-label={`M-Pesa phone number for ${invoice.invoiceNumber}`} value={phoneNumbers[invoice.id] ?? ""} onChange={event=>setPhoneNumbers(current=>({...current,[invoice.id]:event.target.value}))} placeholder="07XXXXXXXX"/><button type="button" className="billing-pay-button" onClick={()=>void startMpesaPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Pay via M-Pesa</button></div>; })() : <span className="billing-pay-settled">{invoice.status === "PAID" ? "Settled" : "Unavailable"}</span>}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
         <p className="billing-note">Pay securely through IntaSend M-Pesa STK Push. The payment environment is determined by Nexora’s server-side IntaSend key (sandbox or live). Your plan changes only after the provider confirms and Nexora verifies the payment. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
     </>}
