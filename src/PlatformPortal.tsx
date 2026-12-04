@@ -157,9 +157,7 @@ export default function PlatformPortal() {
     finally { setActionBusy(null); }
   }
 
-  if (loading) return <main className="platform-screen"><div className="platform-loading"><LoaderCircle className="spin" size={24}/> Checking secure platform session…</div></main>;
-
-  if (!user || !overview) return <main className="platform-screen"><div className="platform-loading"><LoaderCircle className="spin" size={24}/> Verifying platform owner access…</div></main>;
+  if (loading || !user || !overview) return <main className="nexora-boot-screen" aria-label="Loading Nexora"><div className="nexora-boot-content"><div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div><p className="nexora-boot-slogan">People, moving forward.</p><div className="nexora-boot-progress" aria-hidden="true"><span /></div><small>{loading ? "Preparing your workspace" : "Verifying platform access"}</small></div></main>;
 
   return <main className="platform-console">
     <header className="platform-topbar"><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><span>{user.name}</span><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>
