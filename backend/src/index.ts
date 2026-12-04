@@ -638,7 +638,7 @@ app.get("/api/platform/users/:id", requireAuth, requirePlatformAdmin, asyncRoute
       platformAdmin: { select: { id: true, createdAt: true } },
       memberships: { orderBy: { createdAt: "asc" }, select: {
         id: true, role: true, createdAt: true,
-        organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
+        organization: { select: { id: true, name: true, logoData: true, slug: true, isSuspended: true } },
       } },
       _count: { select: { employeeLinks: true, refreshSessions: true } },
     },
