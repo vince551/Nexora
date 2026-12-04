@@ -7,7 +7,8 @@ import "./shifts.css";
 type Employee = { id: string; name: string; email: string; department: string; jobTitle: string; status?: string; user?: { profileImageData?: string | null } | null };
 type Template = { id: string; name: string; startTime: string; endTime: string; breakMinutes: number; daysOfWeek: number[]; color: string };
 type Shift = { id: string; shiftDate: string; startAt: string; endAt: string; breakMinutes: number; status: "SCHEDULED" | "COMPLETED" | "CANCELLED"; notes: string; employee: Employee; template: { id: string; name: string; color: string } | null };
-type Timesheet = { id: string; periodStart: string; periodEnd: string; regularMinutes: number; overtimeMinutes: number; lateMinutes: number; earlyDepartureMinutes: number; missingCheckoutDays: number; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; reviewNote: string; employee: Employee };
+type TimesheetDay = { date: string; checkInAt: string | null; checkOutAt: string | null; breakMinutes: number; workedMinutes: number; regularMinutes: number; overtimeMinutes: number; lateMinutes: number; earlyDepartureMinutes: number; missingCheckout: boolean };
+type Timesheet = { id: string; periodStart: string; periodEnd: string; regularMinutes: number; overtimeMinutes: number; lateMinutes: number; earlyDepartureMinutes: number; missingCheckoutDays: number; dailyBreakdown: TimesheetDay[]; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; reviewNote: string; employee: Employee };
 type SwapRequest = { id: string; shiftId: string; requesterEmployeeId: string; targetEmployeeId: string | null; note: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; shift: { id: string; shiftDate: string; startAt: string; endAt: string; status: string } | null; requester: Employee | null; target: Employee | null };
 type Props = { organizationId?: string; role?: string; onOpenEmployeeProfile?: (employee: Employee) => void };
 
