@@ -78,8 +78,6 @@ export default function PlatformModules() {
       {analytics&&(()=>{
         const statusTotal=analytics.subscriptionsByStatus.reduce((sum,item)=>sum+item.count,0);
         const planTotal=analytics.subscriptionsByPlan.reduce((sum,item)=>sum+item.count,0);
-        const maxStatus=Math.max(1,...analytics.subscriptionsByStatus.map(item=>item.count));
-        const maxPlan=Math.max(1,...analytics.subscriptionsByPlan.map(item=>item.count));
         return <>
           <div className="platform-analytics-summary">
             <article className="platform-analytics-stat growth"><span className="platform-analytics-stat-icon"><Building2 size={18}/></span><div><small>NEW WORKSPACES</small><strong>{analytics.totals.newOrganizations.toLocaleString()}</strong><span>Created in the last 30 days</span></div></article>
