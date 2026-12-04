@@ -3093,3 +3093,71 @@ table thead th,
   .audit-log-table tbody tr{padding:4px 10px}
   .audit-log-table tbody td{grid-template-columns:76px minmax(0,1fr);gap:7px;font-size:10px}
 }
+
+
+/* Global responsive table foundation across every Nexora workspace module. */
+:where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap,.timesheet-table-scroll,.payroll-table-scroll,.compensation-table-scroll,.leave-requests-scroll,.asset-table-scroll,.audit-log-table-scroll){
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+}
+:where(.panel,.simple-panel,.ep-card,.platform-panel,.billing-panel,.workspace-view){
+  min-width:0;
+}
+:where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) table{
+  width:100%;
+  min-width:600px;
+  border-collapse:collapse;
+  table-layout:auto;
+}
+:where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) th{
+  white-space:nowrap;
+  word-break:normal;
+}
+:where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) td{
+  min-width:0;
+  white-space:normal;
+  word-break:normal;
+  overflow-wrap:anywhere;
+  vertical-align:middle;
+  line-height:1.45;
+}
+:where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) td :where(button,a,.status,.badge){
+  max-width:100%;
+}
+:where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) td :where(.person,.employee-identity){
+  min-width:0;
+  max-width:100%;
+}
+@media(max-width:700px){
+  :where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap,.timesheet-table-scroll,.payroll-table-scroll,.compensation-table-scroll,.leave-requests-scroll){
+    border-radius:10px;
+    scrollbar-width:thin;
+  }
+  :where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) table{
+    min-width:620px;
+  }
+  :where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) th{
+    padding:10px 12px;
+    font-size:8px;
+  }
+  :where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) td{
+    padding:10px 12px;
+    font-size:10px;
+  }
+  :where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) td :where(input,select,textarea){
+    max-width:100%;
+    min-width:0;
+  }
+}
+@media(max-width:380px){
+  :where(.table-scroll,.nx-admin-table-scroll,.platform-table-wrap,.billing-table-wrap,.ep-table-wrap) table{
+    min-width:580px;
+  }
+}
