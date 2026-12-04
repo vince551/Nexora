@@ -23,3 +23,5 @@
 
 .billing-heading-identity{display:flex;align-items:center;gap:18px;min-width:0;flex-wrap:wrap}.billing-heading-identity>div:last-child{min-width:0}
 @media(max-width:700px){.billing-heading-identity{align-items:flex-start;flex-direction:column;gap:10px}}
+
+.billing-reconcile-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;background:#f8fafc;color:#1e293b;font-size:11px;font-weight:750;cursor:pointer;white-space:nowrap}.billing-reconcile-button:disabled{opacity:.6;cursor:wait}
