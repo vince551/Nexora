@@ -140,7 +140,9 @@ export default function EmployeePortal({ organizationId, organizationName, organ
   },[calendarMonth,calendarAttendance,calendarShifts,leave,today]);
   const attendanceInsights=useMemo(()=>{
     const scheduledDays=calendarDays.filter(day=>day.shift&&!day.approvedLeave.length);
-    const attendedDays=scheduledDays.filter(day=>day.record?.checkInAt);
+    // Do not count future shifts as missed attendance in the current month's rate.
+    const elapsedScheduledDays=scheduledDays.filter(day=>day.key<=today);
+    const attendedDays=elapsedScheduledDays.filter(day=>day.record?.checkInAt);
     const lateDays=calendarDays.filter(day=>day.late);
     const approvedLeaveDays=calendarDays.filter(day=>day.approvedLeave.length&&new Date(day.key+"T00:00:00").getDay()!==0&&new Date(day.key+"T00:00:00").getDay()!==6);
     const completedDays=calendarAttendance.filter(item=>item.checkInAt&&item.checkOutAt).length;
@@ -149,7 +151,7 @@ export default function EmployeePortal({ organizationId, organizationName, organ
       const index=day.weekIndex;
       if(!weeks.has(index))weeks.set(index,{label:"Week "+(index+1),scheduled:0,attended:0,late:0});
       const week=weeks.get(index)!;
-      if(day.shift&&!day.approvedLeave.length){week.scheduled++;if(day.record?.checkInAt)week.attended++;if(day.late)week.late++;}
+      if(day.key<=today&&day.shift&&!day.approvedLeave.length){week.scheduled++;if(day.record?.checkInAt)week.attended++;if(day.late)week.late++;}
     });
     return {
       attendanceRate:scheduledDays.length?Math.round(attendedDays.length/scheduledDays.length*100):null,
