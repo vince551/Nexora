@@ -2584,7 +2584,16 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
     }
   }
   try {
-    const employee = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
+      if (existing.status === "TERMINATED" && parsed.data.status && parsed.data.status !== "TERMINATED") {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.organizationId! + ":employee-cap"})) IS NULL AS locked`;
+        const lockedSubscription = await tx.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+        if (!lockedSubscription) return { employee: null, capacity: null, unverified: true };
+        if (!lockedSubscription.isGrandfathered && lockedSubscription.plan.maxEmployees !== null) {
+          const used = await tx.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+          if (used >= lockedSubscription.plan.maxEmployees) return { employee: null, capacity: { limit: lockedSubscription.plan.maxEmployees, used }, unverified: false };
+        }
+      }
       const offboarding = parsed.data.status === "TERMINATED" && !!existing.userId;
       const updated = await tx.employee.update({
         where: { id: existing.id },
@@ -2616,9 +2625,11 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           metadata: { ...parsed.data, ...(offboarding ? { workspaceAccessRevoked: true } : {}) },
         },
       });
-      return updated;
+      return { employee: updated, capacity: null, unverified: false };
     });
-    return res.json({ success: true, employee });
+    if (!outcome.employee && outcome.capacity) return res.status(402).json({ success: false, code: "PLAN_LIMIT_REACHED", message: "This workspace has reached its employee limit. Upgrade the subscription before reactivating this employee.", limit: outcome.capacity.limit, used: outcome.capacity.used });
+    if (!outcome.employee) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified. Please contact support." });
+    return res.json({ success: true, employee: outcome.employee });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
       return res.status(409).json({ success: false, message: "An employee with this email already exists in this workspace." });
