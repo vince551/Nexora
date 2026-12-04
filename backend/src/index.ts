@@ -3934,7 +3934,7 @@ app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shi
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const timesheets = await prisma.timesheet.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
-    include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } } },
+    include: { employee: { select: { id: true, name: true, email: true, department: true, jobTitle: true, status: true, user: { select: { profileImageData: true } } } } },
     orderBy: [{ periodStart: "desc" }, { createdAt: "desc" }], take: 500,
   });
   return res.json({ success: true, timesheets });
