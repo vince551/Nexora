@@ -70,17 +70,36 @@ export default function PlatformModules() {
       </tbody></table></div>
       <div className="platform-pagination"><span>{subscriptionLoading?"Loading subscriptions…":"Showing "+(subscriptions.length?((subscriptionPage-1)*subscriptionPagination.limit+1):0)+"–"+Math.min(subscriptionPage*subscriptionPagination.limit,subscriptionPagination.total)+" of "+subscriptionPagination.total+" subscriptions"}</span><div><button type="button" disabled={subscriptionLoading||subscriptionPage<=1} onClick={()=>setSubscriptionPage(page=>Math.max(1,page-1))}>Previous</button><strong>Page {subscriptionPagination.page} of {subscriptionPagination.pages}</strong><button type="button" disabled={subscriptionLoading||subscriptionPage>=subscriptionPagination.pages} onClick={()=>setSubscriptionPage(page=>Math.min(subscriptionPagination.pages,page+1))}>Next</button></div></div>
     </section>
-    <section className="platform-section" id="platform-analytics">
-      <div className="platform-section-head"><div><h2>Platform analytics</h2><p>New account growth over the last 30 days and subscription distribution.</p></div></div>
-      {analytics&&<>
-        <div className="platform-analytics-grid">
-          <article className="platform-metric"><span className="platform-metric-label">New workspaces · 30d</span><strong>{analytics.totals.newOrganizations}</strong></article>
-          <article className="platform-metric"><span className="platform-metric-label">New users · 30d</span><strong>{analytics.totals.newUsers}</strong></article>
-          <article className="platform-metric"><span className="platform-metric-label">Suspended workspaces</span><strong>{analytics.totals.suspendedOrganizations}</strong></article>
-          <article className="platform-metric"><span className="platform-metric-label">Suspended users</span><strong>{analytics.totals.suspendedUsers}</strong></article>
-        </div>
-        <div className="platform-breakdown"><div><h3>Subscriptions by status</h3>{analytics.subscriptionsByStatus.map(x=><p key={x.status}><span>{x.status.replaceAll("_"," ")}</span><strong>{x.count}</strong></p>)}</div><div><h3>Subscriptions by plan</h3>{analytics.subscriptionsByPlan.map(x=><p key={x.code}><span>{x.plan}</span><strong>{x.count}</strong></p>)}</div></div>
-      </>}
+    <section className="platform-section platform-analytics-section" id="platform-analytics">
+      <div className="platform-section-head platform-analytics-heading">
+        <div><span className="platform-analytics-kicker"><Activity size={13}/> PLATFORM INSIGHTS</span><h2>Platform analytics</h2><p>Account growth and subscription mix across the Nexora platform.</p></div>
+        {analytics&&<span className="platform-analytics-updated">Updated {new Date(analytics.generatedAt).toLocaleString()}</span>}
+      </div>
+      {analytics&&(()=>{
+        const statusTotal=analytics.subscriptionsByStatus.reduce((sum,item)=>sum+item.count,0);
+        const planTotal=analytics.subscriptionsByPlan.reduce((sum,item)=>sum+item.count,0);
+        const maxStatus=Math.max(1,...analytics.subscriptionsByStatus.map(item=>item.count));
+        const maxPlan=Math.max(1,...analytics.subscriptionsByPlan.map(item=>item.count));
+        return <>
+          <div className="platform-analytics-summary">
+            <article className="platform-analytics-stat growth"><span className="platform-analytics-stat-icon"><Building2 size={18}/></span><div><small>NEW WORKSPACES</small><strong>{analytics.totals.newOrganizations.toLocaleString()}</strong><span>Created in the last 30 days</span></div></article>
+            <article className="platform-analytics-stat users"><span className="platform-analytics-stat-icon"><Users size={18}/></span><div><small>NEW USERS</small><strong>{analytics.totals.newUsers.toLocaleString()}</strong><span>Registered in the last 30 days</span></div></article>
+            <article className="platform-analytics-stat suspended"><span className="platform-analytics-stat-icon"><ShieldCheck size={18}/></span><div><small>SUSPENDED WORKSPACES</small><strong>{analytics.totals.suspendedOrganizations.toLocaleString()}</strong><span>Currently restricted</span></div></article>
+            <article className="platform-analytics-stat restricted"><span className="platform-analytics-stat-icon"><UserRound size={18}/></span><div><small>SUSPENDED USERS</small><strong>{analytics.totals.suspendedUsers.toLocaleString()}</strong><span>Currently restricted</span></div></article>
+          </div>
+          <div className="platform-analytics-breakdowns">
+            <article className="platform-analytics-panel">
+              <div className="platform-analytics-panel-head"><div><span className="platform-analytics-panel-icon"><Activity size={16}/></span><div><h3>Subscription status</h3><p>Distribution by current lifecycle state</p></div></div><strong>{statusTotal.toLocaleString()}<small> TOTAL</small></strong></div>
+              {analytics.subscriptionsByStatus.length? <div className="platform-analytics-bars">{analytics.subscriptionsByStatus.map(item=>{const pct=statusTotal?Math.round(item.count/statusTotal*100):0;return <div className="platform-analytics-bar-row" key={item.status}><div className="platform-analytics-bar-label"><span>{item.status.replaceAll("_"," ")}</span><strong>{item.count.toLocaleString()} <small>{pct}%</small></strong></div><div className="platform-analytics-track" role="progressbar" aria-label={item.status.replaceAll("_"," ")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span className={"status-"+item.status.toLowerCase().replaceAll("_","-")} style={{width:pct+"%"}}/></div></div>})}</div>:<p className="platform-analytics-empty">No subscription status data yet.</p>}
+            </article>
+            <article className="platform-analytics-panel">
+              <div className="platform-analytics-panel-head"><div><span className="platform-analytics-panel-icon plans"><CreditCard size={16}/></span><div><h3>Subscriptions by plan</h3><p>Workspace allocation across plans</p></div></div><strong>{planTotal.toLocaleString()}<small> TOTAL</small></strong></div>
+              {analytics.subscriptionsByPlan.length? <div className="platform-analytics-bars">{analytics.subscriptionsByPlan.map(item=>{const pct=planTotal?Math.round(item.count/planTotal*100):0;return <div className="platform-analytics-bar-row" key={item.code}><div className="platform-analytics-bar-label"><span>{item.plan}</span><strong>{item.count.toLocaleString()} <small>{pct}%</small></strong></div><div className="platform-analytics-track" role="progressbar" aria-label={item.plan} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span className="plan-fill" style={{width:pct+"%"}}/></div></div>})}</div>:<p className="platform-analytics-empty">No plan allocation data yet.</p>}
+            </article>
+          </div>
+          <p className="platform-analytics-footnote">Figures reflect the latest platform API snapshot. Growth counters cover the trailing 30-day period.</p>
+        </>;
+      })()}
     </section>
     <section className="platform-section" id="platform-health">
       <div className="platform-section-head"><div><h2>System health</h2><p>Point-in-time checks, not historical uptime monitoring.</p></div><span className={"platform-status "+(health?.status==="operational"?"active":"inactive")}>{health?.status??"Checking"}</span></div>
