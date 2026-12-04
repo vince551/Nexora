@@ -3017,3 +3017,44 @@ table thead th,
   .payroll-view .payroll-card .panel-title p{font-size:9px;line-height:1.5}
   .payroll-view .payroll-table-scroll{border-radius:8px}
 }
+
+
+/* Company asset register: clean card-based mobile layout. */
+.asset-table-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.asset-register-table{width:100%;min-width:900px;border-collapse:separate;border-spacing:0;table-layout:auto}
+.asset-register-table th{padding:12px 13px;background:var(--surface-muted,#f7f9fc);color:var(--muted,#8490a2);font-size:9px;font-weight:800;letter-spacing:.06em;white-space:nowrap;text-align:left}
+.asset-register-table td{padding:13px;border-bottom:1px solid var(--border,#edf0f4);vertical-align:top;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.asset-register-table td>strong{display:block;color:var(--text,#26304a);font-size:11px;font-weight:800}
+.asset-register-table td>small{display:block;margin-top:3px;color:var(--muted,#7d899b);font-size:9px;line-height:1.45}
+.asset-register-table tbody tr:last-child td{border-bottom:0}
+.asset-register-table tbody tr:hover{background:var(--surface-muted,#f8fafc)}
+.asset-register-table .person{min-width:0}
+.asset-register-table .nx-employee-identity{max-width:100%;min-width:0}
+.asset-register-table .asset-actions{min-width:145px}
+.asset-register-table .asset-actions select,.asset-register-table .asset-actions input{width:100%;max-width:100%;min-width:0}
+@media(max-width:700px){
+  .asset-table-scroll{overflow:visible;border:0}
+  .asset-register-table{display:block;width:100%;min-width:0;border:0;border-spacing:0}
+  .asset-register-table thead{display:none}
+  .asset-register-table tbody{display:grid;gap:12px;width:100%}
+  .asset-register-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px;width:100%;min-width:0;padding:12px;border:1px solid var(--border,#e5eaf0);border-radius:13px;background:var(--surface,#fff);box-shadow:0 3px 12px rgba(25,45,75,.045)}
+  .asset-register-table tbody tr:hover{background:var(--surface,#fff)}
+  .asset-register-table td{display:block;min-width:0;padding:9px 0;border:0;white-space:normal;overflow-wrap:anywhere}
+  .asset-register-table td::before{display:block;margin-bottom:5px;color:var(--muted,#8490a2);font-size:8px;font-weight:850;letter-spacing:.07em;text-transform:uppercase;content:attr(data-label)}
+  .asset-register-table td[data-label="Asset"],.asset-register-table td[data-label="Actions"]{grid-column:1/-1}
+  .asset-register-table td[data-label="Asset"]{padding-top:2px;padding-bottom:10px;border-bottom:1px solid var(--border,#edf0f4)}
+  .asset-register-table td[data-label="Asset"]>strong{font-size:13px}
+  .asset-register-table td[data-label="Status"]{align-self:center}
+  .asset-register-table td[data-label="Current holder"],.asset-register-table td[data-label="Assignment"]{min-width:0}
+  .asset-register-table td[data-label="Actions"]{margin-top:5px;padding-top:11px;border-top:1px solid var(--border,#edf0f4)}
+  .asset-register-table .asset-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;width:100%}
+  .asset-register-table .asset-actions select,.asset-register-table .asset-actions input{width:100%;min-width:0;max-width:100%;min-height:39px;font-size:11px}
+  .asset-register-table .asset-actions .btn{width:100%;min-height:39px;justify-content:center}
+  .asset-register-table .asset-history{max-width:100%;overflow-wrap:anywhere}
+  .asset-register-table .asset-history p{min-width:0}
+}
+@media(max-width:360px){
+  .asset-register-table tbody tr{grid-template-columns:minmax(0,1fr);padding:11px}
+  .asset-register-table td[data-label="Asset"],.asset-register-table td[data-label="Actions"]{grid-column:1}
+  .asset-register-table td[data-label="Status"]{align-self:start}
+}
