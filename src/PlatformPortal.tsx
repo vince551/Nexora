@@ -177,7 +177,7 @@ export default function PlatformPortal() {
         <button type="button" className={activePage==="subscriptions"?"active":""} aria-current={activePage==="subscriptions"?"page":undefined} onClick={()=>navigatePage("subscriptions")}><CreditCard size={16}/> Subscriptions</button>
         <button type="button" className={activePage==="analytics"?"active":""} aria-current={activePage==="analytics"?"page":undefined} onClick={()=>navigatePage("analytics")}><Activity size={16}/> Analytics</button>
         <button type="button" className={activePage==="health"?"active":""} aria-current={activePage==="health"?"page":undefined} onClick={()=>navigatePage("health")}><Server size={16}/> System health</button>
-        <button type="button" className={activePage==="audit"?"active":""} aria-current={activePage==="audit"?"page":undefined} onClick={()=>navigatePage("audit")><ShieldCheck size={16}/> Audit trail</button>
+        <button type="button" className={activePage==="audit"?"active":""} aria-current={activePage==="audit"?"page":undefined} onClick={()=>navigatePage("audit")}><ShieldCheck size={16}/> Audit trail</button>
       </nav>
       {activePage === "overview" && <section className="platform-metrics">
         <Metric icon={<Building2 size={19}/>} label="Organizations" value={overview.metrics.organizations}/>
