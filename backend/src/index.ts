@@ -484,7 +484,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
     orderBy: { createdAt: "desc" },
     take: 8,
     select: {
-      id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+      id: true, name: true, logoData: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
       _count: { select: { employees: true, memberships: true } },
       subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
     },
@@ -502,7 +502,7 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
       subscribers: plan._count.subscriptions,
     })),
     recentOrganizations: recentOrganizations.map(org => ({
-      id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      id: org.id, name: org.name, logoData: org.logoData, slug: org.slug, createdAt: org.createdAt,
       isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
       plan: org.subscription?.plan.name ?? "Unassigned",
@@ -527,7 +527,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
     prisma.organization.findMany({
       where, orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
       select: {
-        id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+        id: true, name: true, logoData: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
         _count: { select: { employees: true, memberships: true } },
         subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
       },
@@ -551,7 +551,7 @@ const organizationStatusSchema = z.object({ action: z.enum(["SUSPEND", "REACTIVA
 
 app.get("/api/platform/organizations/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
   const organization = await prisma.organization.findUnique({ where: { id: req.params.id }, select: {
-    id: true, name: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+    id: true, name: true, logoData: true, slug: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
     _count: { select: { employees: true, memberships: true } },
     memberships: { take: 50, orderBy: { createdAt: "asc" }, select: { role: true, user: { select: { id: true, name: true, email: true } } } },
     subscription: { select: { status: true, plan: { select: { code: true, name: true } } } },
@@ -604,7 +604,7 @@ app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(asy
     prisma.user.findMany({
       where, orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
       select: {
-        id: true, name: true, email: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
+        id: true, name: true, email: true, profileImageData: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
         platformAdmin: { select: { id: true } },
         _count: { select: { memberships: true, employeeLinks: true } },
         memberships: { select: { role: true, organization: { select: { id: true, name: true, slug: true } } } },
@@ -612,7 +612,7 @@ app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(asy
     }),
   ]);
   return res.json({ success: true, users: records.map(user => ({
-    id: user.id, name: user.name, email: user.email, createdAt: user.createdAt,
+    id: user.id, name: user.name, email: user.email, profileImageData: user.profileImageData, createdAt: user.createdAt,
     isSuspended: user.isSuspended, suspendedAt: user.suspendedAt, suspensionReason: user.suspensionReason,
     isPlatformAdmin: Boolean(user.platformAdmin), membershipsCount: user._count.memberships,
     employeeLinksCount: user._count.employeeLinks, memberships: user.memberships,
@@ -1363,7 +1363,7 @@ app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asy
   const invoices = await prisma.invoice.findMany({
     where: status && ["OPEN", "PAID", "VOID"].includes(status) ? { status: status as "OPEN" | "PAID" | "VOID" } : undefined,
     orderBy: { issueDate: "desc" }, take: 200,
-    include: { organization: { select: { id: true, name: true, slug: true } }, payments: { orderBy: { createdAt: "desc" } } },
+    include: { organization: { select: { id: true, name: true, logoData: true, slug: true } }, payments: { orderBy: { createdAt: "desc" } } },
   });
   return res.json({ success: true, invoices: invoices.map(invoice => ({
     ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString(),
