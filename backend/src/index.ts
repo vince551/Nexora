@@ -3958,27 +3958,43 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   let lateMinutes = 0;
   let earlyDepartureMinutes = 0;
   let missingCheckoutDays = 0;
-  for (const record of attendance) {
-    if (!record.checkInAt || !record.checkOutAt) { if (record.checkInAt && !record.checkOutAt) missingCheckoutDays++; continue; }
-    const rawMinutes = Math.max(0, Math.floor((record.checkOutAt.getTime() - record.checkInAt.getTime()) / 60000));
-    const shift = (record.workShiftId ? shiftsById.get(record.workShiftId) : undefined) ?? shiftsByDate.get(record.date.toISOString().slice(0, 10));
-    const minutes = Math.max(0, rawMinutes - (shift?.breakMinutes ?? 0));
+  const dailyBreakdown = attendance.map(record => {
+    const date = record.date.toISOString().slice(0, 10);
+    const shift = (record.workShiftId ? shiftsById.get(record.workShiftId) : undefined) ?? shiftsByDate.get(date);
+    const missingCheckout = Boolean(record.checkInAt && !record.checkOutAt);
+    if (missingCheckout) missingCheckoutDays++;
+    const complete = Boolean(record.checkInAt && record.checkOutAt);
+    const rawMinutes = complete ? Math.max(0, Math.floor((record.checkOutAt!.getTime() - record.checkInAt!.getTime()) / 60000)) : 0;
+    const minutes = complete ? Math.max(0, rawMinutes - (shift?.breakMinutes ?? 0)) : 0;
+    const plannedMinutes = shift ? Math.max(0, Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60000) - shift.breakMinutes) : 480;
+    const dayOvertime = complete ? Math.max(0, minutes - plannedMinutes) : 0;
+    const dayLate = complete && shift ? Math.max(0, Math.floor((record.checkInAt!.getTime() - shift.startAt.getTime()) / 60000)) : 0;
+    const dayEarly = complete && shift ? Math.max(0, Math.floor((shift.endAt.getTime() - record.checkOutAt!.getTime()) / 60000)) : 0;
     workedMinutes += minutes;
-    if (shift) {
-      const plannedMinutes = Math.max(0, Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60000) - shift.breakMinutes);
-      overtimeMinutes += Math.max(0, minutes - plannedMinutes);
-      lateMinutes += Math.max(0, Math.floor((record.checkInAt.getTime() - shift.startAt.getTime()) / 60000));
-      earlyDepartureMinutes += Math.max(0, Math.floor((shift.endAt.getTime() - record.checkOutAt.getTime()) / 60000));
-    } else overtimeMinutes += Math.max(0, minutes - 480);
-  }
+    overtimeMinutes += dayOvertime;
+    lateMinutes += dayLate;
+    earlyDepartureMinutes += dayEarly;
+    return {
+      date,
+      checkInAt: record.checkInAt?.toISOString() ?? null,
+      checkOutAt: record.checkOutAt?.toISOString() ?? null,
+      breakMinutes: shift?.breakMinutes ?? 0,
+      workedMinutes: minutes,
+      regularMinutes: minutes - dayOvertime,
+      overtimeMinutes: dayOvertime,
+      lateMinutes: dayLate,
+      earlyDepartureMinutes: dayEarly,
+      missingCheckout,
+    };
+  });
   const regularMinutes = workedMinutes - overtimeMinutes;
   if (workedMinutes === 0 && missingCheckoutDays === 0) return res.status(409).json({ success: false, message: "No complete attendance records were found for this week." });
   const existing = await prisma.timesheet.findUnique({ where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } }, select: { id: true, status: true } });
   if (existing && existing.status !== "DRAFT" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "This timesheet has already been submitted or approved and cannot be regenerated." });
   const timesheet = await prisma.timesheet.upsert({
     where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } },
-    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays },
-    update: { periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
+    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, dailyBreakdown },
+    update: { periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, dailyBreakdown, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
     include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_GENERATED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: employee.id, periodStart: parsed.data.periodStart, workedMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes } } });
