@@ -2187,7 +2187,7 @@ export default function App() {
           setActive(name);setMobileMenu(false);
         }}><Icon size={18}/><span>{name}</span>{locked&&<small className="nav-lock-label">Locked</small>}{checking&&<small className="nav-lock-label">…</small>}</button>;
       })}</nav>
-      {platformAccess?.isPlatformAdmin && <><p className="nav-caption preferences">PLATFORM</p><button type="button" className={`nav-item ${active==="Super Admin"?"active":""}`} aria-current={active==="Super Admin"?"page":undefined} onClick={()=>{setActive("Super Admin");setMobileMenu(false)}}><ShieldCheck size={18}/><span>Control centre</span></button></>}
+      {platformAccess?.isPlatformAdmin && <><p className="nav-caption preferences">PLATFORM</p><button type="button" className={`nav-item ${active==="Super Admin"?"active":""}`} aria-current={active==="Super Admin"?"page":undefined} onClick={()=>{window.location.assign("/platform")}}><ShieldCheck size={18}/><span>Control centre</span></button></>}
        <p className="nav-caption preferences">PREFERENCES</p>
       {["OWNER","ADMIN"].includes(activeOrganization?.role ?? "") && <button type="button" className={`nav-item ${active==="Settings"?"active":""}`} aria-current={active==="Settings"?"page":undefined} onClick={()=>{setActive("Settings");setMobileMenu(false)}}><Settings2 size={18}/><span>Settings</span></button>}
       <button type="button" className="nav-item" onClick={()=>{setHelpOpen(true);setMobileMenu(false)}}><CircleHelp size={18}/><span>Help & support</span></button>
