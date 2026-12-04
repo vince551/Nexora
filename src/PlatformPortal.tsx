@@ -31,6 +31,7 @@ export default function PlatformPortal() {
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [activePage, setActivePage] = useState("overview");
+  function navigatePage(page: string) { setActivePage(page); window.scrollTo({ top: 0, behavior: "instant" }); }
 
   async function loadPortal() {
     const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
@@ -166,17 +167,17 @@ export default function PlatformPortal() {
       <div className="platform-heading" id="platform-overview"><div><p className="platform-eyebrow">NEXORA / PLATFORM ADMINISTRATION</p><h1>{({overview:"Platform overview",organizations:"Organizations",users:"Platform users",plans:"Subscription plans",billing:"Billing & invoices",subscriptions:"Subscription management",analytics:"Platform analytics",health:"System health",audit:"Platform audit trail"} as Record<string,string>)[activePage]}</h1><p className="platform-muted">{({overview:"A central view of customer workspaces and platform adoption.",organizations:"Review and manage customer workspaces.",users:"Manage platform accounts and access.",plans:"Review plan capacity, pricing and entitlements.",billing:"Review invoices and verified customer payments.",subscriptions:"Manage subscription lifecycle and plan assignments.",analytics:"Monitor platform growth and subscription distribution.",health:"Review live API, database and process checks.",audit:"Review recorded administrative activity."} as Record<string,string>)[activePage]}</p></div><span className="platform-admin-pill"><ShieldCheck size={15}/> Platform administrator</span></div>
       <nav className="platform-nav" aria-label="Platform administration pages">
         <span className="platform-nav-label">WORKSPACE</span>
-        <button type="button" className={activePage==="overview"?"active":""} aria-current={activePage==="overview"?"page":undefined} onClick={()=>setActivePage("overview")}><LayoutDashboard size={16}/> Overview</button>
+        <button type="button" className={activePage==="overview"?"active":""} aria-current={activePage==="overview"?"page":undefined} onClick={()=>navigatePage("overview")}><LayoutDashboard size={16}/> Overview</button>
         <span className="platform-nav-label">MANAGEMENT</span>
-        <button type="button" className={activePage==="organizations"?"active":""} aria-current={activePage==="organizations"?"page":undefined} onClick={()=>setActivePage("organizations")}><Building2 size={16}/> Organizations</button>
-        <button type="button" className={activePage==="users"?"active":""} aria-current={activePage==="users"?"page":undefined} onClick={()=>setActivePage("users")}><Users size={16}/> Users</button>
-        <button type="button" className={activePage==="plans"?"active":""} aria-current={activePage==="plans"?"page":undefined} onClick={()=>setActivePage("plans")}><CreditCard size={16}/> Plans</button>
-        <button type="button" className={activePage==="billing"?"active":""} aria-current={activePage==="billing"?"page":undefined} onClick={()=>setActivePage("billing")}><ReceiptText size={16}/> Billing</button>
+        <button type="button" className={activePage==="organizations"?"active":""} aria-current={activePage==="organizations"?"page":undefined} onClick={()=>navigatePage("organizations")}><Building2 size={16}/> Organizations</button>
+        <button type="button" className={activePage==="users"?"active":""} aria-current={activePage==="users"?"page":undefined} onClick={()=>navigatePage("users")}><Users size={16}/> Users</button>
+        <button type="button" className={activePage==="plans"?"active":""} aria-current={activePage==="plans"?"page":undefined} onClick={()=>navigatePage("plans")}><CreditCard size={16}/> Plans</button>
+        <button type="button" className={activePage==="billing"?"active":""} aria-current={activePage==="billing"?"page":undefined} onClick={()=>navigatePage("billing")}><ReceiptText size={16}/> Billing</button>
         <span className="platform-nav-label">INSIGHTS & SYSTEM</span>
-        <button type="button" className={activePage==="subscriptions"?"active":""} aria-current={activePage==="subscriptions"?"page":undefined} onClick={()=>setActivePage("subscriptions")}><CreditCard size={16}/> Subscriptions</button>
-        <button type="button" className={activePage==="analytics"?"active":""} aria-current={activePage==="analytics"?"page":undefined} onClick={()=>setActivePage("analytics")}><Activity size={16}/> Analytics</button>
-        <button type="button" className={activePage==="health"?"active":""} aria-current={activePage==="health"?"page":undefined} onClick={()=>setActivePage("health")}><Server size={16}/> System health</button>
-        <button type="button" className={activePage==="audit"?"active":""} aria-current={activePage==="audit"?"page":undefined} onClick={()=>setActivePage("audit")}><ShieldCheck size={16}/> Audit trail</button>
+        <button type="button" className={activePage==="subscriptions"?"active":""} aria-current={activePage==="subscriptions"?"page":undefined} onClick={()=>navigatePage("subscriptions")}><CreditCard size={16}/> Subscriptions</button>
+        <button type="button" className={activePage==="analytics"?"active":""} aria-current={activePage==="analytics"?"page":undefined} onClick={()=>navigatePage("analytics")}><Activity size={16}/> Analytics</button>
+        <button type="button" className={activePage==="health"?"active":""} aria-current={activePage==="health"?"page":undefined} onClick={()=>navigatePage("health")}><Server size={16}/> System health</button>
+        <button type="button" className={activePage==="audit"?"active":""} aria-current={activePage==="audit"?"page":undefined} onClick={()=>navigatePage("audit")><ShieldCheck size={16}/> Audit trail</button>
       </nav>
       {activePage === "overview" && <section className="platform-metrics">
         <Metric icon={<Building2 size={19}/>} label="Organizations" value={overview.metrics.organizations}/>
