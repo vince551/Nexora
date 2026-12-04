@@ -546,7 +546,7 @@ app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncR
   return res.json({
     success: true,
     organizations: records.map(org => ({
-      id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt,
+      id: org.id, name: org.name, logoData: org.logoData, slug: org.slug, createdAt: org.createdAt,
       isSuspended: org.isSuspended, suspendedAt: org.suspendedAt, suspensionReason: org.suspensionReason,
       employees: org._count.employees, members: org._count.memberships,
       plan: org.subscription?.plan.name ?? "Unassigned",
