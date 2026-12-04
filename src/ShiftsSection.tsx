@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock3, Plus, ShieldCheck, Users } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import { EmployeeIdentity } from "./Identity";
 import "./shifts.css";
@@ -162,7 +162,7 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
   const pendingApprovals=pendingSheets+swapRequests.filter(request=>request.status==="PENDING").length;
 
   return <section className="workspace-view shifts-view">
-    <div className="view-intro"><div><span className="shifts-eyebrow"><CalendarClock size={14}/> WORKFORCE OPERATIONS</span><h2>Shifts & Timesheets</h2><p>Plan employee coverage, assign shifts and approve hours recorded through attendance.</p></div><button className="btn secondary" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    <div className="view-intro"><div><span className="shifts-eyebrow"><CalendarClock size={14}/> WORKFORCE OPERATIONS</span><h2>Shifts & Timesheets</h2><p>Plan employee coverage, assign shifts and approve hours recorded through attendance.</p></div></div>
     {notice&&<div className="shifts-notice" role="status">{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss">×</button></div>}
     <div className="view-summary shifts-summary"><div><span>Shifts in view</span><strong>{shifts.filter(s=>s.status!=="CANCELLED").length}</strong></div><div><span>Scheduled hours</span><strong>{scheduledHours.toFixed(1)}h</strong></div><div><span>Pending approvals</span><strong>{pendingApprovals}</strong></div><div><span>Timesheets</span><strong>{timesheets.length}</strong></div></div>
     {manager&&<div className="shifts-admin-grid">
