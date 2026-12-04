@@ -18,3 +18,58 @@
 .timesheet-day-details{min-width:180px}.timesheet-day-details summary{color:var(--accent,#2563eb);font-size:11px;font-weight:750;cursor:pointer;white-space:nowrap}.timesheet-day-list{display:grid;gap:7px;min-width:260px;margin-top:9px}.timesheet-day-row{display:grid;grid-template-columns:1fr 1.2fr;gap:4px 12px;padding:9px;border:1px solid var(--border,#dbe3ef);border-radius:8px;background:var(--surface,#fff);font-size:10px}.timesheet-day-row strong{grid-column:1/-1;color:var(--text,#0f172a)}.timesheet-day-row em{color:#b45309;font-style:normal;font-weight:700}@media(max-width:560px){.timesheet-day-list{min-width:220px}.timesheet-day-row{grid-template-columns:1fr}}
 
 .shifts-range-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.shifts-range-controls>.btn{min-height:36px;padding:7px 11px;white-space:nowrap}.shifts-range-controls .shifts-range{min-width:210px}.timesheet-permission-note{margin:0 0 15px;padding:11px 13px;border:1px solid var(--border,#dbe3ef);border-radius:9px;background:var(--surface,#f8fafc);color:var(--muted,#64748b);font-size:12px;line-height:1.5}@media(max-width:560px){.shifts-range-controls{width:100%}.shifts-range-controls>.btn{flex:1}.shifts-range-controls .shifts-range{order:-1;width:100%}}
+
+
+/* Timesheet table: preserve readable column widths instead of squeezing words vertically. */
+.timesheet-table-scroll{
+  width:100%;
+  max-width:100%;
+  overflow-x:auto;
+  overflow-y:visible;
+  overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;
+  border:1px solid var(--border,#e2e8f0);
+  border-radius:12px;
+}
+.timesheet-table{
+  width:100%;
+  min-width:1120px;
+  table-layout:auto;
+  border-collapse:separate;
+  border-spacing:0;
+}
+.timesheet-table th,
+.timesheet-table td{
+  padding:13px 14px;
+  text-align:left;
+  vertical-align:middle;
+  white-space:nowrap;
+  word-break:normal;
+  overflow-wrap:normal;
+  writing-mode:horizontal-tb;
+}
+.timesheet-table th{
+  background:var(--surface-soft,#f8fafc);
+  color:var(--muted,#64748b);
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.055em;
+}
+.timesheet-table td{
+  font-size:12px;
+  line-height:1.45;
+}
+.timesheet-table tbody tr+tr td{border-top:1px solid var(--border,#e2e8f0)}
+.timesheet-table td:first-child{min-width:190px}
+.timesheet-table td:nth-child(2){min-width:185px}
+.timesheet-table td:nth-child(8){min-width:155px;white-space:normal}
+.timesheet-table td:nth-child(9){min-width:115px}
+.timesheet-table td:last-child{min-width:155px}
+.timesheet-table .timesheet-actions{min-width:145px;flex-wrap:nowrap}
+.timesheet-table .timesheet-actions button{white-space:nowrap}
+.timesheet-table .timesheet-day-details{min-width:125px}
+.timesheet-table .timesheet-day-row{white-space:normal}
+@media(max-width:700px){
+  .timesheet-table{min-width:1080px}
+  .timesheet-table th,.timesheet-table td{padding:12px 11px;font-size:11px}
+}
