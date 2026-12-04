@@ -1415,14 +1415,17 @@ export default function App() {
     const notes = item.notes ? escapeHtml(item.notes).replace(/\n/g, "<br>") : "—";
     const companyName = escapeHtml(activeOrganization?.name ?? "Organization");
     const companyLogo = activeOrganization?.logoData ? `<img class="company-logo" src="${escapeHtml(activeOrganization.logoData)}" alt="${companyName} logo">` : `<div class="company-logo-fallback">${escapeHtml((activeOrganization?.name ?? "C").slice(0, 1).toUpperCase())}</div>`;
+    const employeePhoto = item.employee.user?.profileImageData ? `<img class="employee-photo" src="${escapeHtml(item.employee.user.profileImageData)}" alt="${escapeHtml(item.employee.name)} profile photo">` : `<div class="employee-photo-fallback">${escapeHtml(item.employee.name.split(/\\s+/).map(part => part[0] ?? "").slice(0, 2).join("").toUpperCase())}</div>`;
     const nexoraLogo = escapeHtml(nexoraIcon);
     printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payroll receipt - ${escapeHtml(item.employee.name)}</title><style>
       *{box-sizing:border-box}
-      body{font-family:Arial,Helvetica,sans-serif;color:#182438;margin:0;padding:34px 18px;background:#f2f5f9}
+      body{font-family:Arial,Helvetica,sans-serif;color:#182438;margin:0;padding:34px 18px;background:#f2f5f9;font-kerning:normal}
+      .document-type,.detail-label,.amounts th,.amounts td:last-child,.status,.receipt-footer strong{font-family:"IBM Plex Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums}
+      .amounts td:last-child{letter-spacing:-.25px;font-size:13px}
       .sheet{position:relative;max-width:720px;margin:0 auto;background:#fff;border:1px solid #dce3ec;border-radius:16px;overflow:hidden;box-shadow:0 14px 38px rgba(25,42,66,.09)}
       .receipt-top{padding:34px 42px 26px;text-align:center;background:linear-gradient(180deg,#fbfdff 0%,#fff 100%)}
-      .company-logo{display:block;width:auto;height:auto;max-width:190px;max-height:112px;object-fit:contain;margin:0 auto 14px}
-      .company-logo-fallback{width:76px;height:76px;margin:0 auto 14px;border-radius:18px;background:#edf3f9;color:#17365d;display:grid;place-items:center;font-size:34px;font-weight:800}
+      .company-logo{display:block;width:112px;height:112px;max-width:112px;max-height:112px;object-fit:cover;object-position:center;border-radius:50%;border:4px solid #fff;outline:1px solid #d8e1eb;box-shadow:0 5px 16px rgba(24,43,69,.12);margin:0 auto 14px}
+      .company-logo-fallback{width:112px;height:112px;margin:0 auto 14px;border-radius:50%;border:4px solid #fff;outline:1px solid #d8e1eb;background:#edf3f9;color:#17365d;display:grid;place-items:center;font-size:38px;font-weight:800;box-shadow:0 5px 16px rgba(24,43,69,.12)}
       .company-name{margin:0;color:#142b49;font-size:23px;font-weight:800;letter-spacing:.2px}
       .document-type{margin:9px 0 0;color:#63748b;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
       .receipt-band{height:5px;background:#173b66}
@@ -1434,9 +1437,12 @@ export default function App() {
       .details{display:grid;grid-template-columns:1fr 1fr;gap:18px 26px;padding:24px 0;border-bottom:1px dashed #cbd5e1}
       .detail-label{display:block;margin-bottom:6px;color:#718096;font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
       .detail-value{color:#1d2d43;font-size:13px;font-weight:700;line-height:1.45;overflow-wrap:anywhere}
-      .employee-block{grid-column:1/-1;padding:15px 17px;background:#f6f8fb;border:1px solid #e8edf3;border-radius:10px}
+      .employee-block{grid-column:1/-1;display:flex;align-items:center;gap:15px;padding:15px 17px;background:#f6f8fb;border:1px solid #e8edf3;border-radius:10px}
+      .employee-photo,.employee-photo-fallback{flex:0 0 68px;width:68px;height:68px;border-radius:50%;object-fit:cover;object-position:center;border:3px solid #fff;outline:1px solid #dbe3ec;box-shadow:0 3px 10px rgba(24,43,69,.1)}
+      .employee-photo-fallback{display:grid;place-items:center;background:#e8eef5;color:#304a68;font-size:20px;font-weight:800}
+      .employee-identity{min-width:0;flex:1}
       .employee-name{font-size:18px}
-      .employee-meta{margin-top:5px;color:#65758b;font-size:12px;line-height:1.5}
+      .employee-meta{margin-top:5px;color:#65758b;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
       .amounts{width:100%;border-collapse:collapse;margin-top:22px}
       .amounts th{text-align:left;padding:0 12px 11px;color:#718096;font-size:10px;letter-spacing:1px;text-transform:uppercase}
       .amounts th:last-child,.amounts td:last-child{text-align:right;font-variant-numeric:tabular-nums}
@@ -1450,7 +1456,7 @@ export default function App() {
       .receipt-footer strong{color:#31445e;font-size:11px;letter-spacing:.8px}
       .actions{max-width:720px;margin:18px auto;display:flex;justify-content:flex-end;gap:10px}
       .actions button{padding:11px 17px;border:0;border-radius:7px;background:#173b66;color:white;font-weight:700;cursor:pointer}
-      @media(max-width:560px){body{padding:12px 8px}.receipt-top{padding:25px 18px 21px}.company-logo{max-width:150px;max-height:90px}.receipt-body{padding:22px 18px}.receipt-heading{align-items:flex-start}.receipt-heading h1{font-size:19px}.details{gap:15px 12px}.employee-block{grid-column:1/-1}.amounts td{padding:13px 8px;font-size:12px}.amounts .net td{font-size:14px}}
+      @media(max-width:560px){body{padding:12px 8px}.receipt-top{padding:25px 18px 21px}.company-logo{width:92px;height:92px;max-width:92px;max-height:92px}.receipt-body{padding:22px 18px}.receipt-heading{align-items:flex-start}.receipt-heading h1{font-size:19px}.details{gap:15px 12px}.employee-block{grid-column:1/-1;gap:12px}.employee-photo,.employee-photo-fallback{flex-basis:56px;width:56px;height:56px}.amounts td{padding:13px 8px;font-size:12px}.amounts .net td{font-size:14px}}
       @media print{body{padding:0;background:#fff}.sheet{max-width:none;border:0;border-radius:0;box-shadow:none}.receipt-top{padding-top:22px}.receipt-body{padding:24px 34px}.actions{display:none}@page{size:A4;margin:12mm}}
     </style></head><body><main class="sheet">
       <header class="receipt-top">${companyLogo}<h2 class="company-name">${companyName}</h2><p class="document-type">Official payroll document</p></header>
@@ -1458,7 +1464,7 @@ export default function App() {
       <section class="receipt-body">
         <div class="receipt-heading"><div><h1>Salary receipt</h1><p>Employee payroll statement</p></div><span class="status">APPROVED</span></div>
         <div class="details">
-          <div class="employee-block"><span class="detail-label">Employee</span><div class="detail-value employee-name">${escapeHtml(item.employee.name)}</div><div class="employee-meta">${escapeHtml(item.employee.jobTitle)} · ${escapeHtml(item.employee.department)}<br>${escapeHtml(item.employee.email)}</div></div>
+          <div class="employee-block">${employeePhoto}<div class="employee-identity"><span class="detail-label">Employee</span><div class="detail-value employee-name">${escapeHtml(item.employee.name)}</div><div class="employee-meta">${escapeHtml(item.employee.jobTitle)} · ${escapeHtml(item.employee.department)}<br>${escapeHtml(item.employee.email)}</div></div></div>
           <div><span class="detail-label">Payroll period</span><div class="detail-value">${date(run.periodStart)} – ${date(run.periodEnd)}</div></div>
           <div><span class="detail-label">Approval date</span><div class="detail-value">${run.approvedAt ? date(run.approvedAt) : "—"}</div></div>
           <div><span class="detail-label">Currency</span><div class="detail-value">${escapeHtml(run.currency)}</div></div>
