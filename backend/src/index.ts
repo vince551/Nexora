@@ -840,7 +840,7 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
     where: { organizationId: req.organizationId! },
     orderBy: { issueDate: "desc" }, take: 100,
     include: { payments: { orderBy: { createdAt: "desc" }, select: {
-      id: true, provider: true, status: true, amount: true, currency: true, providerReference: true, createdAt: true,
+      id: true, provider: true, status: true, amount: true, currency: true, providerReference: true, metadata: true, createdAt: true,
     } } },
   });
   return res.json({ success: true, invoices: invoices.map(invoice => ({
