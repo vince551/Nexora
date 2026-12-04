@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Activity, Building2, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle, CreditCard, LayoutDashboard, ReceiptText, Server } from "lucide-react";
+import { Activity, Building2, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle, CreditCard, LayoutDashboard, ReceiptText, Server, Menu } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import "./platform-original.css";
 import PlatformModules from "./PlatformModules";
@@ -31,7 +31,8 @@ export default function PlatformPortal() {
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [activePage, setActivePage] = useState("overview");
-  function navigatePage(page: string) { setActivePage(page); window.scrollTo({ top: 0, behavior: "instant" }); }
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  function navigatePage(page: string) { setActivePage(page); setMobileNavOpen(false); window.scrollTo({ top: 0, behavior: "instant" }); }
 
   async function loadPortal() {
     const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
@@ -162,10 +163,11 @@ export default function PlatformPortal() {
   if (loading || !user || !overview) return <main className="nexora-boot-screen" aria-label="Loading Nexora"><div className="nexora-boot-content"><div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div><p className="nexora-boot-slogan">People, moving forward.</p><div className="nexora-boot-progress" aria-hidden="true"><span /></div><small>{loading ? "Preparing your workspace" : "Verifying platform access"}</small></div></main>;
 
   return <main className="platform-console">
-    <header className="platform-topbar"><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><span>{user.name}</span><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>
+    <header className="platform-topbar"><button type="button" className="platform-mobile-menu" aria-label="Open platform navigation" aria-expanded={mobileNavOpen} onClick={()=>setMobileNavOpen(true)}><Menu size={20}/></button><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><span>{user.name}</span><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>
     <div className="platform-content">
       <div className="platform-heading" id="platform-overview"><div><p className="platform-eyebrow">NEXORA / PLATFORM ADMINISTRATION</p><h1>{({overview:"Platform overview",organizations:"Organizations",users:"Platform users",plans:"Subscription plans",billing:"Billing & invoices",subscriptions:"Subscription management",analytics:"Platform analytics",health:"System health",audit:"Platform audit trail"} as Record<string,string>)[activePage]}</h1><p className="platform-muted">{({overview:"A central view of customer workspaces and platform adoption.",organizations:"Review and manage customer workspaces.",users:"Manage platform accounts and access.",plans:"Review plan capacity, pricing and entitlements.",billing:"Review invoices and verified customer payments.",subscriptions:"Manage subscription lifecycle and plan assignments.",analytics:"Monitor platform growth and subscription distribution.",health:"Review live API, database and process checks.",audit:"Review recorded administrative activity."} as Record<string,string>)[activePage]}</p></div><span className="platform-admin-pill"><ShieldCheck size={15}/> Platform administrator</span></div>
-      <nav className="platform-nav" aria-label="Platform administration pages">
+      {mobileNavOpen&&<button type="button" className="platform-nav-scrim" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}/>}
+      <nav className={`platform-nav ${mobileNavOpen?"mobile-open":""}`} aria-label="Platform administration pages">
         <span className="platform-nav-label">WORKSPACE</span>
         <button type="button" className={activePage==="overview"?"active":""} aria-current={activePage==="overview"?"page":undefined} onClick={()=>navigatePage("overview")}><LayoutDashboard size={16}/> Overview</button>
         <span className="platform-nav-label">MANAGEMENT</span>
