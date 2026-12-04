@@ -1677,7 +1677,7 @@ export default function App() {
       id: employee.id, name: employee.name, email: employee.email,
       role: employee.jobTitle ?? "Employee", department: employee.department || "Unassigned",
       status: employee.status === "TERMINATED" ? "Terminated" : employee.status === "INACTIVE" ? "Inactive" : employee.status === "ON_LEAVE" ? "On leave" : "Active",
-      initials: employee.name.split(/\\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(),
+      initials: employee.name.split(/\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(),
       color: "blue", profileImageData: employee.profileImageData ?? employee.user?.profileImageData ?? null,
       accountLinked: !!employee.user,
     });
