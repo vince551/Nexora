@@ -3958,12 +3958,14 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   let lateMinutes = 0;
   let earlyDepartureMinutes = 0;
   let missingCheckoutDays = 0;
+  let completeAttendanceDays = 0;
   const dailyBreakdown = attendance.map(record => {
     const date = record.date.toISOString().slice(0, 10);
     const shift = (record.workShiftId ? shiftsById.get(record.workShiftId) : undefined) ?? shiftsByDate.get(date);
     const missingCheckout = Boolean(record.checkInAt && !record.checkOutAt);
     if (missingCheckout) missingCheckoutDays++;
     const complete = Boolean(record.checkInAt && record.checkOutAt);
+    if (complete) completeAttendanceDays++;
     const rawMinutes = complete ? Math.max(0, Math.floor((record.checkOutAt!.getTime() - record.checkInAt!.getTime()) / 60000)) : 0;
     const minutes = complete ? Math.max(0, rawMinutes - (shift?.breakMinutes ?? 0)) : 0;
     const plannedMinutes = shift ? Math.max(0, Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60000) - shift.breakMinutes) : 480;
@@ -3988,7 +3990,7 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
     };
   });
   const regularMinutes = workedMinutes - overtimeMinutes;
-  if (workedMinutes === 0 && missingCheckoutDays === 0) return res.status(409).json({ success: false, message: "No complete attendance records were found for this week." });
+  if (completeAttendanceDays === 0 && missingCheckoutDays === 0) return res.status(409).json({ success: false, message: "No attendance records with a check-in were found for this week." });
   const existing = await prisma.timesheet.findUnique({ where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } }, select: { id: true, status: true } });
   if (existing && existing.status !== "DRAFT" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "This timesheet has already been submitted or approved and cannot be regenerated." });
   const timesheet = await prisma.timesheet.upsert({
