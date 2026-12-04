@@ -60,7 +60,7 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
     try {
       const [peopleResult, shiftResult, sheetResult, templateResult, swapResult] = await Promise.all([
         apiRequest<{employees:Employee[]}>("/api/employees",{},organizationId),
-        apiRequest<{shifts:Shift[]}>(`/api/shifts?from=${from}&to=${addDays(from,13)}`,{},organizationId),
+        apiRequest<{shifts:Shift[]}>(`/api/shifts?from=${from}&to=${addDays(from,6)}`,{},organizationId),
         apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
         manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
         apiRequest<{requests:SwapRequest[]}>("/api/shift-swaps",{},organizationId),
@@ -72,7 +72,7 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
       setSwapRequests(swapResult.requests);
       setTemplates(templateResult.templates);
       setEmployeeId(current=>current || peopleResult.employees[0]?.id || "");
-    } catch(error) { if(requestId===loadSequence.current) setNotice(error instanceof Error ? error.message : "Could not load shift records."); }
+    } catch(error) { if(requestId===loadSequence.current) { setShifts([]); setNotice(error instanceof Error ? error.message : "Could not load shift records."); } }
     finally { if(requestId===loadSequence.current) setLoading(false); }
   },[organizationId,from,manager]);
 
@@ -196,7 +196,7 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
         {templates.length>0&&<div className="shifts-template-list">{templates.map(t=><span key={t.id} style={{borderLeftColor:t.color}}>{t.name}<small>{t.startTime}–{t.endTime}</small></span>)}</div>}
       </section>
     </div>}
-    <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Shift calendar</h3><p>Two-week schedule view. Overnight shifts are not supported yet.</p></div><label className="shifts-range">Starting <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label></div>
+    <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Shift calendar</h3><p>Showing ${dateLabel(from)} – ${dateLabel(addDays(from,6))}. Select a starting date to view that week only.</p></div><div className="shifts-range-controls"><button type="button" className="btn secondary" aria-label="Previous week" onClick={()=>{setShifts([]);setFrom(addDays(from,-7));}}>Previous</button><label className="shifts-range">Starting <input type="date" value={from} onChange={e=>{setShifts([]);setFrom(e.target.value);}}/></label><button type="button" className="btn secondary" aria-label="Next week" onClick={()=>{setShifts([]);setFrom(addDays(from,7));}}>Next</button></div></div>
       {loading?<div className="empty">Loading shifts…</div>:shifts.length===0?<div className="shifts-empty"><CalendarClock size={24}/><strong>No shifts scheduled in this period</strong><span>{manager?"Assign the first shift above.":"Your upcoming shifts will appear here."}</span></div>:<div className="shifts-calendar"><div className="shift-calendar-head" aria-hidden="true"><span>Date</span><span>Employee</span><span>Working hours</span><span>Status</span><span>Actions</span></div>{shifts.map(s=><article className={`shift-row ${s.status.toLowerCase()}`} key={s.id}><div className="shift-date">{dateLabel(s.shiftDate)}</div><div className="shift-person"><EmployeeIdentity employee={s.employee} onClick={onOpenEmployeeProfile ? () => onOpenEmployeeProfile(s.employee) : undefined} subtitle={s.employee.department + " · " + (s.template?.name ?? "Custom shift")} size="sm" /></div><div className="shift-time">{timeLabel(s.startAt)} – {timeLabel(s.endAt)}<small>{Math.max(0,(new Date(s.endAt).getTime()-new Date(s.startAt).getTime())/3600000-s.breakMinutes/60).toFixed(1)} paid hours</small></div><span className={`shift-status ${s.status.toLowerCase()}`}>{s.status.replace("_"," ")}</span>{!manager&&s.status==="SCHEDULED"&&new Date(s.shiftDate)>=new Date(dateInput(new Date()))&&<button className="shift-swap-request" onClick={()=>void requestSwap(s.id)} disabled={saving}>Request swap</button>}{manager&&s.status==="SCHEDULED"&&<div className="shift-actions"><button onClick={()=>void updateShiftStatus(s.id,"COMPLETED")} disabled={saving}>Complete</button><button onClick={()=>void updateShiftStatus(s.id,"CANCELLED")} disabled={saving}>Cancel</button></div>}</article>)}</div>}
     </section>
 
