@@ -346,3 +346,27 @@
  .ep-attendance-history>.ep-card-heading{align-items:flex-start;flex-wrap:wrap}
  .ep-attendance-month-tools{width:100%;justify-content:flex-start}
 }
+
+
+/* Attendance insights, schedule-aware status calendar and leave overlays. */
+.ep-attendance-calendar-card,.ep-attendance-trends{min-width:0}
+.ep-calendar-legend{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;margin:4px 0 16px}
+.ep-calendar-legend>span{display:inline-flex;align-items:center;gap:6px;color:#718198;font-size:9px;font-weight:650}
+.ep-calendar-legend i{width:8px;height:8px;border-radius:50%;background:#aab5c3}
+.ep-calendar-legend i.present{background:#20a36b}.ep-calendar-legend i.late{background:#d99a36}.ep-calendar-legend i.absent{background:#d36a6a}.ep-calendar-legend i.leave{background:#648fc8}
+.ep-calendar-day.present{border-color:#d6f0e2;background:#effaf4}.ep-calendar-day.present small{color:#198456}
+.ep-calendar-day.late{border-color:#f3e2c5;background:#fff8eb}.ep-calendar-day.late small{color:#a66b17}
+.ep-calendar-day.absent{border-color:#f2dada;background:#fff3f3}.ep-calendar-day.absent small{color:#b74d4d}
+.ep-calendar-day.leave{border-color:#dce8f8;background:#f1f6ff}.ep-calendar-day.leave small{color:#4777b7}
+.ep-calendar-day.today{box-shadow:inset 0 0 0 1px #477fb8}
+.ep-weekly-trends{display:grid;gap:15px}
+.ep-weekly-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(90px,2fr) 42px;align-items:center;gap:12px}
+.ep-weekly-label{display:grid;gap:4px;min-width:0}
+.ep-weekly-label strong{color:#344c68;font-size:10px}
+.ep-weekly-label span{color:#8996a8;font-size:9px}
+.ep-weekly-track{height:8px;overflow:hidden;border-radius:99px;background:#edf1f6}
+.ep-weekly-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4a88bd,#20a36b)}
+.ep-weekly-row>b{color:#3d5c7d;font-size:10px;text-align:right}
+.ep-trend-foot{display:flex;justify-content:space-between;align-items:center;margin-top:17px;padding-top:13px;border-top:1px solid #edf1f5;color:#8492a3;font-size:10px}
+.ep-trend-foot strong{color:#344c68;font-size:13px}
+@media(max-width:600px){.ep-calendar-legend{gap:9px 12px}.ep-weekly-row{grid-template-columns:minmax(88px,1fr) minmax(55px,1.2fr) 34px;gap:8px}.ep-weekly-label span{font-size:8px}.ep-weekly-label strong{font-size:9px}}
