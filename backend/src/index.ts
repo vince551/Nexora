@@ -840,6 +840,96 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
   })) });
 }));
 
+app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can reconcile subscription payments." });
+  const invoice = await prisma.invoice.findFirst({
+    where: { id: req.params.id, organizationId: req.organizationId! },
+    include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
+  });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status === "PAID") return res.json({ success: true, state: "COMPLETE", alreadyPaid: true });
+  const payment = invoice.payments[0];
+  if (!payment) return res.status(404).json({ success: false, message: "There is no pending M-Pesa payment to reconcile." });
+  if (!payment.providerReference) {
+    const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+    return res.status(409).json({
+      success: false, code: "MANUAL_RECONCILIATION_REQUIRED",
+      message: "IntaSend did not return a payment invoice reference. Do not retry the STK push. Nexora support must search the provider account using reference " + String(metadata.api_ref ?? payment.id) + " before this payment can be safely resolved.",
+    });
+  }
+
+  const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
+  if (!secretKey.startsWith("ISSecretKey_test_") && !secretKey.startsWith("ISSecretKey_live_")) {
+    return res.status(503).json({ success: false, message: "Payment verification is temporarily unavailable." });
+  }
+  let verifiedInvoice: any;
+  try {
+    const response = await fetch("https://api.intasend.com/api/v1/payment/status/", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ invoice_id: payment.providerReference }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body?.invoice) {
+      return res.status(503).json({ success: false, message: "IntaSend could not confirm the payment status. Try again later." });
+    }
+    verifiedInvoice = body.invoice;
+  } catch {
+    return res.status(503).json({ success: false, message: "IntaSend could not be reached. The payment remains pending." });
+  }
+
+  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  const apiRef = String(metadata.api_ref ?? "");
+  const state = String(verifiedInvoice.state ?? "").toUpperCase();
+  if (
+    verifiedInvoice.invoice_id !== payment.providerReference ||
+    verifiedInvoice.api_ref !== apiRef ||
+    verifiedInvoice.currency !== payment.currency ||
+    decimalToCents(verifiedInvoice.value) !== decimalToCents(payment.amount)
+  ) {
+    await prisma.auditLog.create({
+      data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_RECONCILIATION_MISMATCH", entityType: "PaymentRecord", entityId: payment.id, metadata: { providerInvoiceId: payment.providerReference, state } },
+    });
+    return res.status(409).json({ success: false, message: "IntaSend's payment details do not match this invoice. Nexora support must review the transaction." });
+  }
+
+  if (state === "COMPLETE") {
+    await prisma.$transaction(async tx => {
+      const claimed = await tx.paymentRecord.updateMany({
+        where: { id: payment.id, status: "PENDING" },
+        data: { status: "SUCCEEDED", notes: "Payment status reconciled directly with IntaSend.", metadata: { ...metadata, provider_state: state, provider_ref: verifiedInvoice.provider_ref ?? null, mpesa_reference: verifiedInvoice.mpesa_reference ?? null } },
+      });
+      if (claimed.count !== 1) return;
+      const paid = await tx.invoice.updateMany({ where: { id: invoice.id, status: "OPEN" }, data: { status: "PAID", paidAt: new Date() } });
+      if (paid.count === 1) {
+        await tx.organizationSubscription.update({
+          where: { id: invoice.subscriptionId },
+          data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
+        });
+        await tx.auditLog.create({
+          data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
+        });
+      }
+    });
+    return res.json({ success: true, state, confirmed: true });
+  }
+
+  if (state === "FAILED" || state === "CANCELED") {
+    await prisma.paymentRecord.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "FAILED", notes: "IntaSend reconciled payment as " + state.toLowerCase() + ".", metadata: { ...metadata, provider_state: state, failed_reason: verifiedInvoice.failed_reason ?? null } },
+    });
+    return res.json({ success: true, state, failed: true });
+  }
+
+  await prisma.paymentRecord.updateMany({
+    where: { id: payment.id, status: "PENDING" },
+    data: { notes: "Payment checked with IntaSend; provider state remains " + (state || "unknown") + ".", metadata: { ...metadata, provider_state: state || "UNKNOWN" } },
+  });
+  return res.json({ success: true, state: state || "UNKNOWN", pending: true });
+}));
+
 app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can request invoices." });
   const request = z.object({
