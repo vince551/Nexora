@@ -2161,7 +2161,7 @@ export default function App() {
   if (activeOrganization?.role === "EMPLOYEE") {
     return <div className="employee-app-shell">
       {activeOrganization.id && entitlementInfo?.featureAccess.employeeSelfService === true
-        ? <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} user={user} updateProfile={updateProfile} onSignOut={() => void logout()} />
+        ? <EmployeePortal organizationId={activeOrganization.id} organizationName={activeOrganization.name} organizationLogo={activeOrganization.logoData} user={user} updateProfile={updateProfile} onSignOut={() => void logout()} />
         : <main className="employee-access-message">
             <section>
               <span className="eyebrow">NEXORA / EMPLOYEE ACCESS</span>
