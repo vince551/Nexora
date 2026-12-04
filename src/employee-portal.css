@@ -289,3 +289,51 @@
  .ep-attendance-mobile-row{grid-template-columns:38px minmax(0,1fr);gap:8px}
  .ep-attendance-mobile-row>.ep-status{grid-column:2;justify-self:start}
 }
+
+
+/* Final mobile layout pass across the employee workspace. */
+@media(max-width:850px){
+ .ep-main{width:100%;min-width:0}
+ .ep-header{flex-wrap:wrap;align-items:flex-start}
+ .ep-header-title{flex:1 1 220px;min-width:0}
+ .ep-refresh{margin-left:auto}
+ .ep-card{min-width:0}
+ .ep-table-wrap{max-width:100%;overscroll-behavior-x:contain}
+ .ep-profile-list{min-width:0}
+}
+@media(max-width:620px){
+ .ep-main{gap:14px}
+ .ep-header{gap:10px;padding-bottom:15px}
+ .ep-header-title{flex-basis:100%}
+ .ep-header h2{overflow-wrap:anywhere}
+ .ep-header p{overflow-wrap:anywhere}
+ .ep-refresh{margin-left:0}
+ .ep-topbar{gap:8px}
+ .ep-breadcrumbs{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .ep-breadcrumbs strong{overflow:hidden;text-overflow:ellipsis}
+ .ep-topbar-actions{gap:7px}
+ .ep-topbar-icon,.ep-topbar-profile{width:35px;height:35px;min-width:35px}
+ .ep-card{padding:14px}
+ .ep-grid{gap:10px}
+ .ep-summary{gap:8px}
+ .ep-summary article{min-width:0}
+ .ep-form-row,.ep-profile-list{grid-template-columns:minmax(0,1fr)}
+ .ep-document{gap:10px}
+ .ep-document-info{min-width:0}
+ .ep-document>button{width:100%;justify-content:center}
+ .ep-pay-row{align-items:flex-start}
+ .ep-pay-row>strong{font-size:12px}
+ .ep-calendar-tools{flex-wrap:wrap}
+ .ep-calendar-tools strong{font-size:10px}
+ .ep-notification-menu{position:fixed;top:62px;right:10px;width:min(370px,calc(100vw - 20px))}
+}
+@media(max-width:380px){
+ .ep-main{padding-right:10px;padding-left:10px}
+ .ep-topbar{padding-right:10px;padding-left:10px}
+ .ep-breadcrumbs{gap:5px;font-size:9px}
+ .ep-topbar-actions{gap:5px}
+ .ep-topbar-icon,.ep-topbar-profile{width:32px;height:32px;min-width:32px}
+ .ep-attendance-punch-actions{grid-template-columns:1fr}
+ .ep-summary article{padding:10px}
+ .ep-summary strong{font-size:18px}
+}
