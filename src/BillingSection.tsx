@@ -184,7 +184,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
   if (!canManage) return <section className="billing-panel"><h3>Billing access restricted</h3><p>Only workspace owners and administrators can manage company billing.</p></section>;
 
   return <section className="billing-section">
-    <div className="billing-heading"><div className="billing-heading-identity">{companyName && <CompanyIdentity name={companyName} logoData={companyLogoData} subtitle="Company billing workspace" />}<div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div></div><button className="btn secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
+    <div className="billing-heading"><div className="billing-heading-identity">{companyName && <CompanyIdentity name={companyName} logoData={companyLogoData} subtitle="Company billing workspace" />}<div><h2>Billing details & invoices</h2><p>Keep your company billing information current and access invoice records.</p></div></div></div>
     {error && <div className="billing-alert error"><AlertCircle size={16}/>{error}</div>}
     {success && <div className="billing-alert success"><CheckCircle2 size={16}/>{success}</div>}
     {openInvoice && <div className="billing-alert info"><AlertCircle size={16}/><span><strong>Unresolved invoice: {openInvoice.invoiceNumber}.</strong> {openInvoice.status === "OVERDUE" ? "This invoice is overdue." : "This invoice is still open."} Use the invoice listed below to review its payment status. Nexora will not create another upgrade invoice until this one is resolved.</span></div>}
