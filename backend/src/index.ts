@@ -200,9 +200,9 @@ const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(as
   if (subscription.isGrandfathered) return next();
   const now = new Date();
   const trialExpired = subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now;
-  const paidPeriodExpired = !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now &&
-    (subscription.status === "ACTIVE" || subscription.status === "CANCELED");
-  if (subscription.status === "EXPIRED" || trialExpired || paidPeriodExpired) {
+  const canceledAndEnded = subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now);
+  const paidPeriodExpired = subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now;
+  if (subscription.status === "EXPIRED" || trialExpired || paidPeriodExpired || canceledAndEnded) {
     return res.status(402).json({
       success: false, code: "SUBSCRIPTION_INACTIVE",
       message: "This workspace subscription has expired. Renew the subscription to restore access to this feature.",
@@ -1446,7 +1446,8 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   const now = new Date();
   const expired = subscription.status === "EXPIRED" ||
     (subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now) ||
-    (!!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now && (subscription.status === "ACTIVE" || subscription.status === "CANCELED"));
+    (subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now)) ||
+    (subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now);
   const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, !expired && (subscription.isGrandfathered || featureValueEnabled(value))]));
   return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
 }));
@@ -2504,8 +2505,19 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
       });
     }
   }
+  let capacity: { limit: number; used: number } | null = null;
   try {
     const employee = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.organizationId! + ":employee-cap"})) IS NULL AS locked`;
+      const lockedSubscription = await tx.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+      if (!lockedSubscription) throw new Error("SUBSCRIPTION_UNVERIFIED");
+      if (!lockedSubscription.isGrandfathered && lockedSubscription.plan.maxEmployees !== null) {
+        const used = await tx.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+        if (used >= lockedSubscription.plan.maxEmployees) {
+          capacity = { limit: lockedSubscription.plan.maxEmployees, used };
+          return null;
+        }
+      }
       const created = await tx.employee.create({
         data: { ...parsed.data, email: normalizedEmail, organizationId: req.organizationId! },
       });
@@ -2519,6 +2531,8 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
       });
       return created;
     });
+    if (!employee && capacity) return res.status(402).json({ success: false, code: "PLAN_LIMIT_REACHED", message: "Your plan has reached its active employee limit. Upgrade your subscription to add employees.", limit: capacity.limit, used: capacity.used });
+    if (!employee) return res.status(503).json({ success: false, code: "SUBSCRIPTION_UNVERIFIED", message: "Workspace subscription could not be verified. Please contact support." });
     return res.status(201).json({ success: true, employee });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
