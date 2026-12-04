@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, CreditCard, RefreshCw, Server } from "lucide-react";
+import { Activity, Building2, CreditCard, RefreshCw, Server, ShieldCheck, UserRound, Users } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
 type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; organization:{name:string;slug:string}; plan:{id:string;name:string} };
