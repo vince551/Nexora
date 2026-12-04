@@ -920,8 +920,14 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
         await tx.auditLog.create({
           data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
         });
+      } else {
+        await tx.auditLog.create({
+          data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED_REVIEW_REQUIRED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
+        });
       }
     });
+    const finalInvoice = await prisma.invoice.findUnique({ where: { id: invoice.id }, select: { status: true } });
+    if (finalInvoice?.status !== "PAID") return res.status(409).json({ success: false, message: "IntaSend reports a completed payment, but Nexora could not safely apply it to this invoice. Support review is required." });
     return res.json({ success: true, state, confirmed: true });
   }
 
