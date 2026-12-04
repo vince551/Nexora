@@ -621,3 +621,32 @@
   .platform-analytics-stat strong{font-size:21px}
   .platform-health-grid{gap:8px}
 }
+
+
+/* Mobile platform navigation mirrors the main company workspace drawer. */
+.platform-mobile-menu{display:none;align-items:center;justify-content:center;width:36px;height:36px;flex:0 0 auto;border:1px solid #e7ecf4;border-radius:9px;background:#fff;color:#52647b;cursor:pointer}
+.platform-nav-scrim{display:none}
+@media(max-width:850px){
+  .platform-topbar{justify-content:flex-start;gap:12px}
+  .platform-mobile-menu{display:inline-flex}
+  .platform-brand.compact{min-width:0}
+  .platform-session{margin-left:auto}
+  .platform-nav{
+    position:fixed!important;inset:0 auto 0 0!important;z-index:72!important;
+    display:flex!important;flex-direction:column!important;align-items:stretch!important;
+    width:min(290px,86vw)!important;max-width:86vw!important;height:100dvh!important;
+    max-height:100dvh!important;overflow-y:auto!important;overflow-x:hidden!important;
+    margin:0!important;padding:24px 14px 18px!important;border:0!important;
+    border-right:1px solid #e7ecf4!important;border-radius:0 18px 18px 0!important;
+    background:#fff!important;box-shadow:18px 0 48px rgba(15,35,65,.16)!important;
+    transform:translateX(-105%);visibility:hidden;transition:transform .22s ease,visibility .22s ease;
+  }
+  .platform-nav.mobile-open{transform:translateX(0);visibility:visible}
+  .platform-nav-label{display:block!important;margin:18px 8px 5px!important;padding:0!important}
+  .platform-nav-label:first-child{margin-top:8px!important}
+  .platform-nav button{width:100%!important;min-height:44px!important;flex:0 0 auto!important;padding:0 12px!important;font-size:12px!important}
+  .platform-nav button.active{box-shadow:inset 3px 0 0 #397fbd!important}
+  .platform-nav-scrim{display:block;position:fixed;inset:0;z-index:71;border:0;background:rgba(15,25,42,.38);backdrop-filter:blur(2px)}
+  .platform-content{display:flex;flex-direction:column;gap:15px}
+}
+@media(prefers-reduced-motion:reduce){.platform-nav{transition:none!important}}
