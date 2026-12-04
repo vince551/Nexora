@@ -337,3 +337,12 @@
  .ep-summary article{padding:10px}
  .ep-summary strong{font-size:18px}
 }
+
+
+.ep-attendance-month-tools{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+.ep-attendance-month-tools .btn{display:grid;place-items:center;width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border-radius:8px;font-size:17px;line-height:1}
+.ep-attendance-month-tools .btn:disabled{opacity:.35;cursor:not-allowed}
+@media(max-width:480px){
+ .ep-attendance-history>.ep-card-heading{align-items:flex-start;flex-wrap:wrap}
+ .ep-attendance-month-tools{width:100%;justify-content:flex-start}
+}
