@@ -4003,7 +4003,7 @@ app.get("/api/audit-logs", requireAuth, requireOrganization, requireFeature("aud
   const take = Number.isInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 50;
   const logs = await prisma.auditLog.findMany({
     where: { organizationId: req.organizationId! },
-    include: { user: { select: { name: true, email: true } } },
+    include: { user: { select: { name: true, email: true, profileImageData: true } } },
     orderBy: { createdAt: "desc" },
     take,
   });
