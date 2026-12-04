@@ -617,7 +617,7 @@ app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(asy
         id: true, name: true, email: true, profileImageData: true, createdAt: true, isSuspended: true, suspendedAt: true, suspensionReason: true,
         platformAdmin: { select: { id: true } },
         _count: { select: { memberships: true, employeeLinks: true } },
-        memberships: { select: { role: true, organization: { select: { id: true, name: true, slug: true } } } },
+        memberships: { select: { role: true, organization: { select: { id: true, name: true, logoData: true, slug: true } } } },
       },
     }),
   ]);
