@@ -198,6 +198,16 @@ const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(as
   // Grandfathered workspaces retain access to existing modules while new plans use
   // the centrally managed feature catalogue.
   if (subscription.isGrandfathered) return next();
+  const now = new Date();
+  const trialExpired = subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now;
+  const paidPeriodExpired = !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now &&
+    (subscription.status === "ACTIVE" || subscription.status === "CANCELED");
+  if (subscription.status === "EXPIRED" || trialExpired || paidPeriodExpired) {
+    return res.status(402).json({
+      success: false, code: "SUBSCRIPTION_INACTIVE",
+      message: "This workspace subscription has expired. Renew the subscription to restore access to this feature.",
+    });
+  }
   const features = subscription.plan.features as Record<string, unknown>;
   if (!featureValueEnabled(features[feature], minimumLevel)) {
     return res.status(403).json({
@@ -1433,8 +1443,12 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   });
   if (!subscription) return res.status(503).json({ success: false, code: "SUBSCRIPTION_UNVERIFIED", message: "This workspace does not have a subscription record." });
   const features = subscription.plan.features as Record<string, unknown>;
-  const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, subscription.isGrandfathered || featureValueEnabled(value)]));
-  return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
+  const now = new Date();
+  const expired = subscription.status === "EXPIRED" ||
+    (subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now) ||
+    (!!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now && (subscription.status === "ACTIVE" || subscription.status === "CANCELED"));
+  const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, !expired && (subscription.isGrandfathered || featureValueEnabled(value))]));
+  return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
 }));
 
 app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
