@@ -869,6 +869,7 @@ model Timesheet {
   lateMinutes     Int            @default(0)
   earlyDepartureMinutes Int      @default(0)
   missingCheckoutDays Int       @default(0)
+  dailyBreakdown Json            @default("[]")
   status         TimesheetStatus @default(DRAFT)
   submittedAt    DateTime?
   reviewedById   String?

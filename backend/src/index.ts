@@ -3958,27 +3958,43 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   let lateMinutes = 0;
   let earlyDepartureMinutes = 0;
   let missingCheckoutDays = 0;
-  for (const record of attendance) {
-    if (!record.checkInAt || !record.checkOutAt) { if (record.checkInAt && !record.checkOutAt) missingCheckoutDays++; continue; }
-    const rawMinutes = Math.max(0, Math.floor((record.checkOutAt.getTime() - record.checkInAt.getTime()) / 60000));
-    const shift = (record.workShiftId ? shiftsById.get(record.workShiftId) : undefined) ?? shiftsByDate.get(record.date.toISOString().slice(0, 10));
-    const minutes = Math.max(0, rawMinutes - (shift?.breakMinutes ?? 0));
+  const dailyBreakdown = attendance.map(record => {
+    const date = record.date.toISOString().slice(0, 10);
+    const shift = (record.workShiftId ? shiftsById.get(record.workShiftId) : undefined) ?? shiftsByDate.get(date);
+    const missingCheckout = Boolean(record.checkInAt && !record.checkOutAt);
+    if (missingCheckout) missingCheckoutDays++;
+    const complete = Boolean(record.checkInAt && record.checkOutAt);
+    const rawMinutes = complete ? Math.max(0, Math.floor((record.checkOutAt!.getTime() - record.checkInAt!.getTime()) / 60000)) : 0;
+    const minutes = complete ? Math.max(0, rawMinutes - (shift?.breakMinutes ?? 0)) : 0;
+    const plannedMinutes = shift ? Math.max(0, Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60000) - shift.breakMinutes) : 480;
+    const dayOvertime = complete ? Math.max(0, minutes - plannedMinutes) : 0;
+    const dayLate = complete && shift ? Math.max(0, Math.floor((record.checkInAt!.getTime() - shift.startAt.getTime()) / 60000)) : 0;
+    const dayEarly = complete && shift ? Math.max(0, Math.floor((shift.endAt.getTime() - record.checkOutAt!.getTime()) / 60000)) : 0;
     workedMinutes += minutes;
-    if (shift) {
-      const plannedMinutes = Math.max(0, Math.floor((shift.endAt.getTime() - shift.startAt.getTime()) / 60000) - shift.breakMinutes);
-      overtimeMinutes += Math.max(0, minutes - plannedMinutes);
-      lateMinutes += Math.max(0, Math.floor((record.checkInAt.getTime() - shift.startAt.getTime()) / 60000));
-      earlyDepartureMinutes += Math.max(0, Math.floor((shift.endAt.getTime() - record.checkOutAt.getTime()) / 60000));
-    } else overtimeMinutes += Math.max(0, minutes - 480);
-  }
+    overtimeMinutes += dayOvertime;
+    lateMinutes += dayLate;
+    earlyDepartureMinutes += dayEarly;
+    return {
+      date,
+      checkInAt: record.checkInAt?.toISOString() ?? null,
+      checkOutAt: record.checkOutAt?.toISOString() ?? null,
+      breakMinutes: shift?.breakMinutes ?? 0,
+      workedMinutes: minutes,
+      regularMinutes: minutes - dayOvertime,
+      overtimeMinutes: dayOvertime,
+      lateMinutes: dayLate,
+      earlyDepartureMinutes: dayEarly,
+      missingCheckout,
+    };
+  });
   const regularMinutes = workedMinutes - overtimeMinutes;
   if (workedMinutes === 0 && missingCheckoutDays === 0) return res.status(409).json({ success: false, message: "No complete attendance records were found for this week." });
   const existing = await prisma.timesheet.findUnique({ where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } }, select: { id: true, status: true } });
   if (existing && existing.status !== "DRAFT" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "This timesheet has already been submitted or approved and cannot be regenerated." });
   const timesheet = await prisma.timesheet.upsert({
     where: { organizationId_employeeId_periodStart: { organizationId: req.organizationId!, employeeId: employee.id, periodStart } },
-    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays },
-    update: { periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
+    create: { organizationId: req.organizationId!, employeeId: employee.id, periodStart, periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, dailyBreakdown },
+    update: { periodEnd, regularMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes, missingCheckoutDays, dailyBreakdown, status: "DRAFT", submittedAt: null, reviewedById: null, reviewedAt: null, reviewNote: "" },
     include: { employee: { select: { id: true, name: true, department: true, jobTitle: true , user: { select: { profileImageData: true } } } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_GENERATED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: employee.id, periodStart: parsed.data.periodStart, workedMinutes, overtimeMinutes, lateMinutes, earlyDepartureMinutes } } });
@@ -4006,9 +4022,50 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
   if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
   const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
+  const reviewedEmployee = await prisma.employee.findFirst({ where: { id: existing.employeeId, organizationId: req.organizationId! }, select: { userId: true } });
+  if (reviewedEmployee?.userId) {
+    const notification = { organizationId: req.organizationId!, userId: reviewedEmployee.userId, type: "TIMESHEET_REVIEW", title: parsed.data.status === "APPROVED" ? "Timesheet approved" : "Timesheet returned for correction", message: parsed.data.status === "APPROVED" ? "Your weekly timesheet has been approved." : "Your weekly timesheet was returned. Review the manager's note and resubmit it.", href: "Shifts & Timesheets" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
+  }
   return res.json({ success: true, timesheet });
 }));
 
+
+app.patch("/api/timesheets/:timesheetId/reopen", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can reopen timesheets." });
+  const parsed = z.object({ reason: z.string().trim().min(5).max(1000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a reason of at least 5 characters for reopening this timesheet." });
+  const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, periodStart: true, periodEnd: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
+  if (existing.status !== "APPROVED" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "Only approved or rejected timesheets can be reopened." });
+  if (existing.status === "APPROVED") {
+    const processedPayroll = await prisma.payrollRun.findFirst({
+      where: {
+        organizationId: req.organizationId!,
+        status: "APPROVED",
+        periodStart: { lte: existing.periodEnd },
+        periodEnd: { gte: existing.periodStart },
+        items: { some: { employeeId: existing.employeeId } },
+      },
+      select: { id: true },
+    });
+    if (processedPayroll) return res.status(409).json({ success: false, message: "This timesheet is locked because an approved payroll run already includes this employee and period. Use a payroll adjustment instead." });
+  }
+  const timesheet = await prisma.timesheet.update({
+    where: { id: existing.id },
+    data: { status: "SUBMITTED", submittedAt: new Date(), reviewedById: null, reviewedAt: null, reviewNote: "Reopened by HR: " + parsed.data.reason },
+    include: { employee: { select: { id: true, name: true, user: { select: { profileImageData: true } } } } },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: existing.status === "APPROVED" ? "TIMESHEET_APPROVAL_REVERSED" : "TIMESHEET_REJECTION_REVERSED", entityType: "Timesheet", entityId: existing.id, metadata: { employeeId: existing.employeeId, previousStatus: existing.status, reason: parsed.data.reason } } });
+  const employee = await prisma.employee.findFirst({ where: { id: existing.employeeId, organizationId: req.organizationId! }, select: { userId: true } });
+  if (employee?.userId) {
+    const notification = { organizationId: req.organizationId!, userId: employee.userId, type: "TIMESHEET_REOPENED", title: "Timesheet reopened for review", message: "Your weekly timesheet has been reopened by HR. Reason: " + parsed.data.reason, href: "Shifts & Timesheets" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
+  }
+  return res.json({ success: true, timesheet });
+}));
 
 app.get("/api/audit-logs", requireAuth, requireOrganization, requireFeature("auditLogs"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
