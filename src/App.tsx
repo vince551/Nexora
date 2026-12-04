@@ -26,7 +26,7 @@ type PerformanceReview = { id: string; reviewPeriod: string; rating: number; sum
 type PerformanceGoal = { id: string; title: string; description: string; dueDate: string | null; progress: number; status: "ACTIVE" | "COMPLETED" | "CANCELLED"; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
 type EmployeeDocumentRecord = { id: string; employeeId: string; title: string; fileName: string; mimeType: string; sizeBytes: number; category: string; expiresAt: string | null; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
 type AttendanceRecord = { id: string; date: string; checkInAt: string | null; checkOutAt: string | null; note: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; user?: { profileImageData?: string | null } | null } };
-type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string } | null };
+type AuditLogItem = { id: string; action: string; entityType: string; entityId: string | null; metadata: unknown; createdAt: string; user: { name: string; email: string; profileImageData?: string | null } | null };
 function auditLabel(value: string): string {
   return value
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
