@@ -1404,7 +1404,7 @@ export default function App() {
       setNotice("Payroll statements are available only after a run is approved.");
       return;
     }
-    const printWindow = window.open("", "_blank", "width=900,height=700");
+    const printWindow = window.open("", "_blank", "width=900,height=800");
     if (!printWindow) {
       setNotice("Allow pop-ups for Nexora to print this payroll statement.");
       return;
@@ -1413,14 +1413,63 @@ export default function App() {
     const money = (value: string | number) => new Intl.NumberFormat(undefined, { style: "currency", currency: run.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value));
     const date = (value: string) => { const [year, month, day] = value.slice(0, 10).split("-").map(Number); return new Date(year, month - 1, day).toLocaleDateString(); };
     const notes = item.notes ? escapeHtml(item.notes).replace(/\n/g, "<br>") : "—";
-    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Payroll statement - ${escapeHtml(item.employee.name)}</title><style>
-      *{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;padding:42px;background:#fff}.sheet{max-width:760px;margin:0 auto;border:1px solid #dce3ed;padding:38px;border-radius:12px}.top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:2px solid #182b49;padding-bottom:22px}.brand{font-size:22px;font-weight:800;color:#142747}.muted{color:#64748b;font-size:12px}.label{font-size:11px;letter-spacing:1px;color:#64748b;font-weight:700;text-transform:uppercase}.period{margin:26px 0;display:grid;grid-template-columns:1fr 1fr;gap:18px}.person{margin:24px 0}.person h2{margin:5px 0;font-size:22px}.person p{margin:5px 0;color:#526078}.amounts{width:100%;border-collapse:collapse;margin-top:24px}.amounts td{padding:15px 12px;border-bottom:1px solid #e5eaf1}.amounts td:last-child{text-align:right;font-variant-numeric:tabular-nums}.net{font-size:19px;font-weight:800;background:#f2f6fb}.notes{margin-top:25px;padding:16px;background:#f7f9fc;border-radius:8px;line-height:1.5}.disclaimer{margin-top:30px;padding-top:15px;border-top:1px solid #e5eaf1;color:#64748b;font-size:11px;line-height:1.5}.actions{max-width:760px;margin:18px auto;display:flex;justify-content:flex-end;gap:10px}.actions button{padding:10px 16px;border:0;border-radius:6px;background:#142747;color:white;font-weight:700;cursor:pointer}@media print{body{padding:0}.sheet{border:0;border-radius:0;padding:20px}.actions{display:none}@page{margin:14mm}}</style></head><body><div class="sheet">
-      <div class="top"><div><div class="brand">${escapeHtml(activeOrganization?.name ?? "Organization")}</div><div class="muted">Payroll statement</div></div><div style="text-align:right"><div class="label">Payroll period</div><strong>${date(run.periodStart)} – ${date(run.periodEnd)}</strong><div class="muted">Approved ${run.approvedAt ? date(run.approvedAt) : "—"}</div></div></div>
-      <div class="person"><div class="label">Employee</div><h2>${escapeHtml(item.employee.name)}</h2><p>${escapeHtml(item.employee.jobTitle)} · ${escapeHtml(item.employee.department)}</p><p>${escapeHtml(item.employee.email)}</p></div>
-      <table class="amounts"><tbody><tr><td>Gross pay</td><td>${money(item.grossPay)}</td></tr><tr><td>Total deductions (entered)</td><td>− ${money(item.deductions)}</td></tr><tr class="net"><td>Net pay</td><td>${money(item.netPay)}</td></tr></tbody></table>
-      <div class="notes"><div class="label">Payroll notes</div><p>${notes}</p></div>
-      <div class="disclaimer">This is a payroll statement generated from manually entered and approved payroll values. Deductions are not itemized or independently calculated by Nexora. This document is not a statutory tax certificate or proof of payment.</div>
-      </div><div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div></body></html>`);
+    const companyName = escapeHtml(activeOrganization?.name ?? "Organization");
+    const companyLogo = activeOrganization?.logoData ? `<img class="company-logo" src="${escapeHtml(activeOrganization.logoData)}" alt="${companyName} logo">` : `<div class="company-logo-fallback">${escapeHtml((activeOrganization?.name ?? "C").slice(0, 1).toUpperCase())}</div>`;
+    const nexoraLogo = escapeHtml(nexoraIcon);
+    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payroll receipt - ${escapeHtml(item.employee.name)}</title><style>
+      *{box-sizing:border-box}
+      body{font-family:Arial,Helvetica,sans-serif;color:#182438;margin:0;padding:34px 18px;background:#f2f5f9}
+      .sheet{position:relative;max-width:720px;margin:0 auto;background:#fff;border:1px solid #dce3ec;border-radius:16px;overflow:hidden;box-shadow:0 14px 38px rgba(25,42,66,.09)}
+      .receipt-top{padding:34px 42px 26px;text-align:center;background:linear-gradient(180deg,#fbfdff 0%,#fff 100%)}
+      .company-logo{display:block;width:auto;height:auto;max-width:190px;max-height:112px;object-fit:contain;margin:0 auto 14px}
+      .company-logo-fallback{width:76px;height:76px;margin:0 auto 14px;border-radius:18px;background:#edf3f9;color:#17365d;display:grid;place-items:center;font-size:34px;font-weight:800}
+      .company-name{margin:0;color:#142b49;font-size:23px;font-weight:800;letter-spacing:.2px}
+      .document-type{margin:9px 0 0;color:#63748b;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
+      .receipt-band{height:5px;background:#173b66}
+      .receipt-body{padding:30px 42px 28px}
+      .receipt-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:22px;border-bottom:1px dashed #cbd5e1}
+      .receipt-heading h1{margin:0;font-size:22px;letter-spacing:-.4px;color:#172b45}
+      .receipt-heading p{margin:7px 0 0;color:#718096;font-size:12px}
+      .status{display:inline-flex;align-items:center;padding:7px 11px;border-radius:999px;background:#eaf6ef;color:#17623c;font-size:10px;font-weight:800;letter-spacing:.7px}
+      .details{display:grid;grid-template-columns:1fr 1fr;gap:18px 26px;padding:24px 0;border-bottom:1px dashed #cbd5e1}
+      .detail-label{display:block;margin-bottom:6px;color:#718096;font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
+      .detail-value{color:#1d2d43;font-size:13px;font-weight:700;line-height:1.45;overflow-wrap:anywhere}
+      .employee-block{grid-column:1/-1;padding:15px 17px;background:#f6f8fb;border:1px solid #e8edf3;border-radius:10px}
+      .employee-name{font-size:18px}
+      .employee-meta{margin-top:5px;color:#65758b;font-size:12px;line-height:1.5}
+      .amounts{width:100%;border-collapse:collapse;margin-top:22px}
+      .amounts th{text-align:left;padding:0 12px 11px;color:#718096;font-size:10px;letter-spacing:1px;text-transform:uppercase}
+      .amounts th:last-child,.amounts td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+      .amounts td{padding:15px 12px;border-top:1px solid #e8edf3;font-size:13px}
+      .amounts .net td{padding:18px 12px;background:#f0f5fa;color:#173b66;font-size:16px;font-weight:800;border-top:2px solid #d7e2ee}
+      .notes{margin-top:22px;padding:15px 17px;background:#fafbfd;border:1px solid #e8edf3;border-radius:9px;line-height:1.55;font-size:12px}
+      .notes p{margin:7px 0 0;color:#475569}
+      .disclaimer{margin-top:24px;padding-top:15px;border-top:1px solid #e8edf3;color:#718096;font-size:10px;line-height:1.55}
+      .receipt-footer{display:flex;justify-content:center;align-items:center;gap:8px;padding:18px 20px;border-top:1px dashed #cbd5e1;background:#fbfcfe;color:#7b8797;font-size:10px;letter-spacing:.2px}
+      .receipt-footer img{width:23px;height:23px;object-fit:contain}
+      .receipt-footer strong{color:#31445e;font-size:11px;letter-spacing:.8px}
+      .actions{max-width:720px;margin:18px auto;display:flex;justify-content:flex-end;gap:10px}
+      .actions button{padding:11px 17px;border:0;border-radius:7px;background:#173b66;color:white;font-weight:700;cursor:pointer}
+      @media(max-width:560px){body{padding:12px 8px}.receipt-top{padding:25px 18px 21px}.company-logo{max-width:150px;max-height:90px}.receipt-body{padding:22px 18px}.receipt-heading{align-items:flex-start}.receipt-heading h1{font-size:19px}.details{gap:15px 12px}.employee-block{grid-column:1/-1}.amounts td{padding:13px 8px;font-size:12px}.amounts .net td{font-size:14px}}
+      @media print{body{padding:0;background:#fff}.sheet{max-width:none;border:0;border-radius:0;box-shadow:none}.receipt-top{padding-top:22px}.receipt-body{padding:24px 34px}.actions{display:none}@page{size:A4;margin:12mm}}
+    </style></head><body><main class="sheet">
+      <header class="receipt-top">${companyLogo}<h2 class="company-name">${companyName}</h2><p class="document-type">Official payroll document</p></header>
+      <div class="receipt-band"></div>
+      <section class="receipt-body">
+        <div class="receipt-heading"><div><h1>Salary receipt</h1><p>Employee payroll statement</p></div><span class="status">APPROVED</span></div>
+        <div class="details">
+          <div class="employee-block"><span class="detail-label">Employee</span><div class="detail-value employee-name">${escapeHtml(item.employee.name)}</div><div class="employee-meta">${escapeHtml(item.employee.jobTitle)} · ${escapeHtml(item.employee.department)}<br>${escapeHtml(item.employee.email)}</div></div>
+          <div><span class="detail-label">Payroll period</span><div class="detail-value">${date(run.periodStart)} – ${date(run.periodEnd)}</div></div>
+          <div><span class="detail-label">Approval date</span><div class="detail-value">${run.approvedAt ? date(run.approvedAt) : "—"}</div></div>
+          <div><span class="detail-label">Currency</span><div class="detail-value">${escapeHtml(run.currency)}</div></div>
+          <div><span class="detail-label">Document status</span><div class="detail-value">Approved · Locked</div></div>
+        </div>
+        <table class="amounts"><thead><tr><th>Pay description</th><th>Amount</th></tr></thead><tbody><tr><td>Gross pay</td><td>${money(item.grossPay)}</td></tr><tr><td>Total deductions (entered)</td><td>− ${money(item.deductions)}</td></tr><tr class="net"><td>Net pay</td><td>${money(item.netPay)}</td></tr></tbody></table>
+        <div class="notes"><span class="detail-label">Payroll notes</span><p>${notes}</p></div>
+        <div class="disclaimer">This statement reflects manually entered and approved payroll values. Deductions are not itemized or independently calculated by Nexora. This document is not a statutory tax certificate or proof of payment.</div>
+      </section>
+      <footer class="receipt-footer"><img src="${nexoraLogo}" alt="Nexora"><span>Generated with</span><strong>NEXORA</strong><span>· People, moving forward</span></footer>
+      </main><div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div></body></html>`);
     printWindow.document.close();
     printWindow.focus();
   }
