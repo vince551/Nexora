@@ -1672,7 +1672,7 @@ export default function App() {
     } finally { setEmployeeSaving(false); }
   }
 
-  function openEmployeeProfile(employee: { id: string; name: string; email: string; jobTitle?: string; department: string; status?: string; user?: { profileImageData?: string | null } | null; profileImageData?: string | null }) {
+  function openEmployeeProfile(employee: { id: string; name: string; email: string; jobTitle?: string; department?: string; status?: string; user?: { profileImageData?: string | null } | null; profileImageData?: string | null }) {
     setViewingEmployee({
       id: employee.id, name: employee.name, email: employee.email,
       role: employee.jobTitle ?? "Employee", department: employee.department || "Unassigned",
