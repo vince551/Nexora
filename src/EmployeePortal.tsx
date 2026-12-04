@@ -93,7 +93,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   }, [organizationId, from, to, today]);
 
   useEffect(() => {
-    setEmployee(null); setAttendance([]); setCalendarAttendance([]); setLeave([]); setShifts([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
+    setEmployee(null); setAttendance([]); setCalendarAttendance([]); setCalendarShifts([]); setLeave([]); setShifts([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
   }, [organizationId]);
   useEffect(() => { void loadPortal(); return () => { portalLoadSequence.current += 1; }; }, [loadPortal]);
   useEffect(() => { setProfileName(user?.name ?? ""); setProfileEmail(user?.email ?? ""); }, [user?.name,user?.email]);
@@ -122,6 +122,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
   const calendarDays=useMemo(()=>{
     const [y,m]=calendarMonth.split("-").map(Number);
     const count=new Date(y,m,0).getDate();
+    const firstWeekday=new Date(y,m-1,1).getDay();
     const shiftByDate=new Map(calendarShifts.map(shift=>[shift.shiftDate.slice(0,10),shift]));
     return Array.from({length:count},(_,i)=>{
       const key=[y,String(m).padStart(2,"0"),String(i+1).padStart(2,"0")].join("-");
@@ -144,7 +145,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
     const completedDays=calendarAttendance.filter(item=>item.checkInAt&&item.checkOutAt).length;
     const weeks=new Map<number,{label:string;scheduled:number;attended:number;late:number}>();
     calendarDays.forEach(day=>{
-      const index=Math.floor((day.weekday+day.day-1)/7);
+      const index=Math.floor((firstWeekday+day.day-1)/7);
       if(!weeks.has(index))weeks.set(index,{label:"Week "+(index+1),scheduled:0,attended:0,late:0});
       const week=weeks.get(index)!;
       if(day.shift&&!day.approvedLeave.length){week.scheduled++;if(day.record?.checkInAt)week.attended++;if(day.late)week.late++;}
