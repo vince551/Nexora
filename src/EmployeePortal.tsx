@@ -134,7 +134,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
       const late=!!(record?.checkInAt&&shift?.startAt&&new Date(record.checkInAt).getTime()>new Date(shift.startAt).getTime());
       const absent=key<today&&!!shift&&!record?.checkInAt&&!approvedLeave.length;
       const status=record?.checkInAt?(late?"late":"present"):approvedLeave.length?"leave":absent?"absent":"";
-      return {key,day:i+1,weekday,records,record,approvedLeave,shift,late,absent,status};
+      return {key,day:i+1,weekday,weekIndex:Math.floor((firstWeekday+i)/7),records,record,approvedLeave,shift,late,absent,status};
     });
   },[calendarMonth,calendarAttendance,calendarShifts,leave,today]);
   const attendanceInsights=useMemo(()=>{
@@ -145,7 +145,7 @@ export default function EmployeePortal({ organizationId, organizationName, user,
     const completedDays=calendarAttendance.filter(item=>item.checkInAt&&item.checkOutAt).length;
     const weeks=new Map<number,{label:string;scheduled:number;attended:number;late:number}>();
     calendarDays.forEach(day=>{
-      const index=Math.floor((firstWeekday+day.day-1)/7);
+      const index=day.weekIndex;
       if(!weeks.has(index))weeks.set(index,{label:"Week "+(index+1),scheduled:0,attended:0,late:0});
       const week=weeks.get(index)!;
       if(day.shift&&!day.approvedLeave.length){week.scheduled++;if(day.record?.checkInAt)week.attended++;if(day.late)week.late++;}
