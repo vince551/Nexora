@@ -650,3 +650,5 @@
   .platform-content{display:flex;flex-direction:column;gap:15px}
 }
 @media(prefers-reduced-motion:reduce){.platform-nav{transition:none!important}}
+
+.platform-membership-list{display:grid;gap:7px;min-width:0}.platform-membership-list .nx-company-identity-logo{width:26px;height:26px;border-radius:7px;font-size:9px}.platform-membership-list .nx-identity-copy strong{font-size:11px}.platform-membership-list .nx-identity-copy small{font-size:10px}
