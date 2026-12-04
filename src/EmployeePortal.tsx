@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, BriefcaseBusiness, Menu, Bell, ClipboardList, Target, Headset, Check, Mail, LogOut, Camera } from "lucide-react";
+import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, Menu, Bell, ClipboardList, Target, Headset, Check, Mail, LogOut, Camera } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { CompanyIdentity } from "./Identity";
