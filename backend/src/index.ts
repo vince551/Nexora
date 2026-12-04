@@ -4006,9 +4006,50 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
   if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
   const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
+  const reviewedEmployee = await prisma.employee.findFirst({ where: { id: existing.employeeId, organizationId: req.organizationId! }, select: { userId: true } });
+  if (reviewedEmployee?.userId) {
+    const notification = { organizationId: req.organizationId!, userId: reviewedEmployee.userId, type: "TIMESHEET_REVIEW", title: parsed.data.status === "APPROVED" ? "Timesheet approved" : "Timesheet returned for correction", message: parsed.data.status === "APPROVED" ? "Your weekly timesheet has been approved." : "Your weekly timesheet was returned. Review the manager's note and resubmit it.", href: "Shifts & Timesheets" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
+  }
   return res.json({ success: true, timesheet });
 }));
 
+
+app.patch("/api/timesheets/:timesheetId/reopen", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+  if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can reopen timesheets." });
+  const parsed = z.object({ reason: z.string().trim().min(5).max(1000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a reason of at least 5 characters for reopening this timesheet." });
+  const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, periodStart: true, periodEnd: true } });
+  if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
+  if (existing.status !== "APPROVED" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "Only approved or rejected timesheets can be reopened." });
+  if (existing.status === "APPROVED") {
+    const processedPayroll = await prisma.payrollRun.findFirst({
+      where: {
+        organizationId: req.organizationId!,
+        status: "APPROVED",
+        periodStart: { lte: existing.periodEnd },
+        periodEnd: { gte: existing.periodStart },
+        items: { some: { employeeId: existing.employeeId } },
+      },
+      select: { id: true },
+    });
+    if (processedPayroll) return res.status(409).json({ success: false, message: "This timesheet is locked because an approved payroll run already includes this employee and period. Use a payroll adjustment instead." });
+  }
+  const timesheet = await prisma.timesheet.update({
+    where: { id: existing.id },
+    data: { status: "SUBMITTED", submittedAt: new Date(), reviewedById: null, reviewedAt: null, reviewNote: "Reopened by HR: " + parsed.data.reason },
+    include: { employee: { select: { id: true, name: true, user: { select: { profileImageData: true } } } } },
+  });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: existing.status === "APPROVED" ? "TIMESHEET_APPROVAL_REVERSED" : "TIMESHEET_REJECTION_REVERSED", entityType: "Timesheet", entityId: existing.id, metadata: { employeeId: existing.employeeId, previousStatus: existing.status, reason: parsed.data.reason } } });
+  const employee = await prisma.employee.findFirst({ where: { id: existing.employeeId, organizationId: req.organizationId! }, select: { userId: true } });
+  if (employee?.userId) {
+    const notification = { organizationId: req.organizationId!, userId: employee.userId, type: "TIMESHEET_REOPENED", title: "Timesheet reopened for review", message: "Your weekly timesheet has been reopened by HR. Reason: " + parsed.data.reason, href: "Shifts & Timesheets" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
+  }
+  return res.json({ success: true, timesheet });
+}));
 
 app.get("/api/audit-logs", requireAuth, requireOrganization, requireFeature("auditLogs"), asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
