@@ -545,3 +545,79 @@
   .platform-nav button{width:auto;min-height:38px;flex:0 0 auto;padding:0 11px;font-size:10px}
   .platform-nav button.active{box-shadow:inset 0 -2px 0 #397fbd}
 }
+
+
+/* Final fit-and-finish: keep the platform workspace inside the viewport. */
+.platform-console,
+.platform-content,
+.platform-section,
+.platform-section-head,
+.platform-table-wrap,
+.platform-analytics-section{min-width:0;max-width:100%}
+.platform-console{width:100%;overflow-x:clip}
+.platform-content{box-sizing:border-box;width:min(calc(100% - 40px),1560px);padding:26px 0 34px}
+.platform-heading{box-sizing:border-box;width:100%;margin-bottom:16px;padding:clamp(20px,2.2vw,30px)}
+.platform-heading h1{overflow-wrap:anywhere}
+.platform-muted{max-width:680px}
+.platform-section{box-sizing:border-box;width:100%;margin-bottom:16px;padding:clamp(15px,1.5vw,22px)}
+.platform-section-head{min-width:0;flex-wrap:wrap}
+.platform-section-head>div{min-width:0}
+.platform-section-head p{overflow-wrap:anywhere}
+.platform-table-wrap{max-width:100%;overscroll-behavior-x:contain}
+.platform-table{width:100%;min-width:760px}
+.platform-pagination{min-width:0;flex-wrap:wrap}
+.platform-plan-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.platform-analytics-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+.platform-analytics-breakdowns{grid-template-columns:repeat(2,minmax(0,1fr))}
+.platform-analytics-panel,.platform-analytics-stat{min-width:0}
+.platform-analytics-stat strong{overflow-wrap:anywhere}
+.platform-health-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.platform-footer{min-width:0;flex-wrap:wrap}
+@media(min-width:851px){
+  .platform-content{grid-template-columns:minmax(205px,224px) minmax(0,1fr);column-gap:clamp(16px,1.8vw,26px);row-gap:15px}
+  .platform-heading{padding:24px 28px}
+  .platform-nav{top:78px;max-height:calc(100dvh - 94px)}
+  .platform-section{padding:18px}
+  .platform-section-head{margin-bottom:14px}
+}
+@media(max-width:1100px){
+  .platform-content{width:calc(100% - 32px)}
+  .platform-analytics-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .platform-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:850px){
+  .platform-content{width:calc(100% - 28px);padding:20px 0 28px}
+  .platform-heading{padding:22px;margin-bottom:2px}
+  .platform-nav{max-width:100%;box-sizing:border-box;margin-bottom:2px}
+  .platform-section{margin-bottom:0;padding:16px}
+  .platform-section-head{align-items:flex-start;flex-direction:column}
+  .platform-search{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+  .platform-analytics-breakdowns{grid-template-columns:1fr}
+  .platform-table{min-width:740px}
+}
+@media(max-width:520px){
+  .platform-topbar{padding-inline:12px}
+  .platform-brand.compact{gap:8px}
+  .platform-brand.compact span{font-size:8px;letter-spacing:.12em}
+  .platform-session{gap:7px}
+  .platform-content{width:calc(100% - 20px);padding:14px 0 22px;gap:10px}
+  .platform-heading{padding:18px 16px;border-radius:15px}
+  .platform-heading h1{font-size:23px}
+  .platform-admin-pill{white-space:normal}
+  .platform-nav{gap:4px;padding:5px}
+  .platform-nav button{min-height:36px;padding-inline:10px}
+  .platform-metrics{gap:8px}
+  .platform-metric{padding:12px;grid-template-columns:30px minmax(0,1fr);column-gap:8px}
+  .platform-metric-icon{width:30px;height:30px}
+  .platform-metric>strong{font-size:22px}
+  .platform-section{padding:13px;border-radius:13px}
+  .platform-section-head{gap:10px}
+  .platform-pagination{font-size:10px}
+  .platform-pagination>div{gap:6px}
+  .platform-pagination button{padding:7px 8px}
+  .platform-analytics-summary{gap:8px}
+  .platform-analytics-stat{padding:11px 9px;gap:7px}
+  .platform-analytics-stat-icon{flex-basis:28px;width:28px;height:28px}
+  .platform-analytics-stat strong{font-size:21px}
+  .platform-health-grid{gap:8px}
+}
