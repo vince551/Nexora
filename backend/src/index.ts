@@ -1018,7 +1018,7 @@ async function settleDarajaPayment(payment: any, queryBody: any, callbackMeta?: 
     if (resultCode !== undefined && resultCode !== null && String(resultCode) !== "") {
       await prisma.paymentRecord.updateMany({
         where: { id: payment.id, status: "PENDING" },
-        data: { status: "FAILED", notes: "Safaricom Daraja confirmed that the STK Push did not complete.", metadata: { ...metadata, provider_state: "FAILED", result_code: String(resultCode), result_description: String(queryBody?.ResultDesc ?? "").slice(0, 240) } },
+        data: { status: "FAILED", notes: "Safaricom Daraja confirmed that the STK Push did not complete.", metadata: { ...metadata, provider_state: "FAILED", result_code: String(resultCode), result_description: String(queryBody?.ResultDesc ?? "").slice(0, 240) } as any },
       });
       return { confirmed: false, failed: true, state: "FAILED" };
     }
@@ -1050,7 +1050,7 @@ async function settleDarajaPayment(payment: any, queryBody: any, callbackMeta?: 
       data: {
         status: "SUCCEEDED",
         notes: "Safaricom Daraja verified the M-Pesa STK Push payment.",
-        metadata: { ...metadata, provider: "DARAJA", provider_state: "SUCCESS", mpesa_receipt: receipt, result_code: "0", result_description: String(queryBody?.ResultDesc ?? "The service request is processed successfully.") },
+        metadata: { ...metadata, provider: "DARAJA", provider_state: "SUCCESS", mpesa_receipt: receipt, result_code: "0", result_description: String(queryBody?.ResultDesc ?? "The service request is processed successfully.") } as any,
       },
     });
     if (claimed.count !== 1) return;
