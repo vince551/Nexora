@@ -1579,6 +1579,17 @@ export default function App() {
     } else if (active === "Audit log") {
       filename = "audit-log";
       rows = auditLogs.map(log => ({ date: log.createdAt, actor: log.user?.email ?? "System", action: log.action, entity: log.entityType, entityId: log.entityId ?? "", details: log.metadata ? JSON.stringify(log.metadata) : "" }));
+    } else if (active === "Onboarding") {
+      filename = "onboarding-tasks";
+      rows = onboardingTasks.map(task => ({ employee: task.employee.name, email: task.employee.email, department: task.employee.department, task: task.title, description: task.description, dueDate: task.dueDate ?? "", status: task.status, completedAt: task.completedAt ?? "", assignedAt: task.createdAt }));
+    } else if (active === "Offboarding") {
+      filename = "offboarding-cases";
+      rows = offboardingCases.map(record => ({ employee: record.employee.name, email: record.employee.email, department: record.employee.department, lastWorkingDay: record.lastWorkingDay, reason: record.reason, notes: record.notes, caseStatus: record.status, completedAt: record.completedAt ?? "", clearanceTasks: JSON.stringify(record.tasks.map(task => ({ task: task.title, status: task.status, completedAt: task.completedAt }))) }));
+    } else if (active === "Performance") {
+      filename = "performance";
+      const goalRows = performanceGoals.map(goal => ({ recordType: "Goal", employee: goal.employee.name, email: goal.employee.email, department: goal.employee.department, goalTitle: goal.title, description: goal.description, targetDate: goal.dueDate ?? "", progress: goal.progress, goalStatus: goal.status, reviewPeriod: "", rating: "", reviewSummary: "", strengths: "", developmentAreas: "", goalsForNextPeriod: "", publishedAt: "" }));
+      const reviewRows = performanceReviews.map(review => ({ recordType: "Review", employee: review.employee.name, email: review.employee.email, department: review.employee.department, goalTitle: "", description: "", targetDate: "", progress: "", goalStatus: "", reviewPeriod: review.reviewPeriod, rating: review.rating, reviewSummary: review.summary, strengths: review.strengths, developmentAreas: review.improvements, goalsForNextPeriod: review.nextPeriodGoals, publishedAt: review.publishedAt }));
+      rows = [...goalRows, ...reviewRows];
     } else {
       filename = "employees";
       rows = customPeople.map(person => ({ name: person.name, email: person.email ?? "", jobTitle: person.role, department: person.department, status: person.status, accountLinked: person.accountLinked ? "Yes" : "No", accountRole: person.accountRole ?? "" }));
