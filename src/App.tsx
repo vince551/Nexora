@@ -21,7 +21,7 @@ type Person = { id?: string; name: string; email?: string; role: string; departm
 const DEPARTMENT_ALIASES: Record<string, string> = {
   hr: "Human Resources", "human resources": "Human Resources", "human resource": "Human Resources",
   it: "Information Technology", "information technology": "Information Technology",
-  operations: "Operations", operation: "Operations, finance: "Finance", accounting: "Finance",
+  operations: "Operations", operation: "Operations", finance: "Finance", accounting: "Finance",
   marketing: "Marketing", sales: "Sales", admin: "Administration", administration: "Administration",
 };
 
