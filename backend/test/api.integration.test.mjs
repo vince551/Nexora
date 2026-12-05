@@ -136,8 +136,17 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantASubscription.data.usage.employees, 0);
 
   const freePerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(freePerformance.response.status, 403);
-  assert.equal(freePerformance.data.code, "FEATURE_NOT_AVAILABLE");
+  assert.equal(freePerformance.response.status, 200, "Free includes basic performance goals.");
+
+  const freeShifts = await api("/api/shifts", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freeShifts.response.status, 200, "Free includes basic shift scheduling.");
+  const freeTimesheets = await api("/api/timesheets", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freeTimesheets.response.status, 403, "Timesheets require Starter or higher.");
+  assert.equal(freeTimesheets.data.code, "FEATURE_NOT_AVAILABLE");
+  const freeShiftSwaps = await api("/api/shift-swaps", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freeShiftSwaps.response.status, 403, "Advanced shift swaps require Professional or Enterprise.");
+  const freeLeavePolicies = await api("/api/leave-policies", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(freeLeavePolicies.response.status, 403, "Advanced leave policies require a paid plan.");
   assert.equal(freePerformance.data.feature, "performance");
 
   const freePayroll = await api("/api/payroll-runs", { token: tenantA.token, organizationId: tenantA.organizationId });
@@ -146,10 +155,10 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const freeEntitlements = await api("/api/entitlements", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeEntitlements.response.status, 200);
-  assert.equal(freeEntitlements.data.featureAccess.performance, false);
+  assert.equal(freeEntitlements.data.featureAccess.performance, true);
   assert.equal(freeEntitlements.data.featureAccess.payroll, false);
   assert.equal(freeEntitlements.data.featureAccess.documents, true);
-  assert.equal(freeEntitlements.data.featureAccess.employeeSelfService, false);
+  assert.equal(freeEntitlements.data.featureAccess.employeeSelfService, true);
   assert.equal(freeEntitlements.data.featureAccess.assets, false);
 
   const starterPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" } });
