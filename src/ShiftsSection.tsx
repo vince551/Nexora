@@ -10,7 +10,7 @@ type Shift = { id: string; shiftDate: string; startAt: string; endAt: string; br
 type TimesheetDay = { date: string; checkInAt: string | null; checkOutAt: string | null; breakMinutes: number; workedMinutes: number; regularMinutes: number; overtimeMinutes: number; lateMinutes: number; earlyDepartureMinutes: number; missingCheckout: boolean };
 type Timesheet = { id: string; periodStart: string; periodEnd: string; regularMinutes: number; overtimeMinutes: number; lateMinutes: number; earlyDepartureMinutes: number; missingCheckoutDays: number; dailyBreakdown: TimesheetDay[]; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; reviewNote: string; employee: Employee };
 type SwapRequest = { id: string; shiftId: string; requesterEmployeeId: string; targetEmployeeId: string | null; note: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; shift: { id: string; shiftDate: string; startAt: string; endAt: string; status: string } | null; requester: Employee | null; target: Employee | null };
-type Props = { organizationId?: string; role?: string; onOpenEmployeeProfile?: (employee: Employee) => void };
+type Props = { organizationId?: string; role?: string; timesheetsEnabled?: boolean; onOpenEmployeeProfile?: (employee: Employee) => void };
 
 const canManage = (role?: string) => ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(role ?? "");
 const dateInput = (date: Date) => {
@@ -25,7 +25,7 @@ const minutesLabel = (minutes: number) => `${Math.floor(minutes/60)}h ${minutes%
 const dateLabel = (value: string) => new Date(value).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
 const timeLabel = (value: string) => new Date(value).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
 
-export default function ShiftsSection({ organizationId, role, onOpenEmployeeProfile }: Props) {
+export default function ShiftsSection({ organizationId, role, timesheetsEnabled = false, onOpenEmployeeProfile }: Props) {
   const manager = canManage(role);
   const [employees,setEmployees] = useState<Employee[]>([]);
   const [templates,setTemplates] = useState<Template[]>([]);
@@ -61,7 +61,7 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
       const [peopleResult, shiftResult, sheetResult, templateResult, swapResult] = await Promise.all([
         apiRequest<{employees:Employee[]}>("/api/employees",{},organizationId),
         apiRequest<{shifts:Shift[]}>(`/api/shifts?from=${from}&to=${addDays(from,6)}`,{},organizationId),
-        apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
+        timesheetsEnabled ? apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId) : Promise.resolve({timesheets:[]}),
         manager ? apiRequest<{templates:Template[]}>("/api/shifts/templates",{},organizationId) : Promise.resolve({templates:[]}),
         apiRequest<{requests:SwapRequest[]}>("/api/shift-swaps",{},organizationId),
       ]);
@@ -74,7 +74,7 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
       setEmployeeId(current=>current || peopleResult.employees[0]?.id || "");
     } catch(error) { if(requestId===loadSequence.current) { setShifts([]); setNotice(error instanceof Error ? error.message : "Could not load shift records."); } }
     finally { if(requestId===loadSequence.current) setLoading(false); }
-  },[organizationId,from,manager]);
+  },[organizationId,from,manager,timesheetsEnabled]);
 
   useEffect(()=>{
     setEmployees([]); setTemplates([]); setShifts([]); setTimesheets([]); setSwapRequests([]); setEmployeeId(""); setNotice("");
@@ -208,10 +208,12 @@ export default function ShiftsSection({ organizationId, role, onOpenEmployeeProf
         {manager&&request.status==="PENDING"&&<div className="swap-review-controls"><select value={swapTargets[request.id]??""} onChange={e=>setSwapTargets(current=>({...current,[request.id]:e.target.value}))}><option value="">Select replacement employee</option>{employees.filter(employee=>employee.id!==request.requesterEmployeeId).map(employee=><option key={employee.id} value={employee.id}>{employee.name} · {employee.department}</option>)}</select><button onClick={()=>void reviewSwap(request.id,"APPROVED")} disabled={saving}>Approve & reassign</button><button onClick={()=>void reviewSwap(request.id,"REJECTED")} disabled={saving}>Decline</button></div>}
       </article>)}</div>}
     </section>
+    {timesheetsEnabled ? (
     <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Timesheets</h3><p>Weekly totals are calculated from completed attendance check-in/check-out records. Overtime here is a review indicator, not a statutory payroll calculation.</p></div></div>
       {manager?<form className="timesheet-generate" onSubmit={generateTimesheet}><label>Employee<select required value={employeeId} onChange={e=>setEmployeeId(e.target.value)}><option value="">Choose employee</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Week starting<input type="date" required value={weekStartDate} onChange={e=>setWeekStartDate(e.target.value)}/></label><button className="btn primary" type="submit" disabled={saving||!employeeId}><Plus size={15}/> Generate from attendance</button></form>:<p className="timesheet-permission-note">Only HR and managers can generate timesheets. Your generated timesheets will appear here for review and submission.</p>}
       {loading?<div className="empty">Loading timesheets…</div>:timesheets.length===0?<div className="empty">No timesheets have been generated yet.</div>:<div className="table-scroll timesheet-table-scroll"><table className="timesheet-table"><thead><tr><th>EMPLOYEE</th><th>PERIOD</th><th>REGULAR</th><th>OVERTIME</th><th>LATE</th><th>EARLY DEPARTURE</th><th>MISSING CHECK-OUTS</th><th>DAILY BREAKDOWN</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{timesheets.map(t=><tr key={t.id}><td><EmployeeIdentity employee={t.employee} onClick={onOpenEmployeeProfile ? () => onOpenEmployeeProfile(t.employee) : undefined} subtitle={t.employee.department} size="sm" /></td><td>{dateLabel(t.periodStart)} – {dateLabel(t.periodEnd)}</td><td>{minutesLabel(t.regularMinutes)}</td><td>{minutesLabel(t.overtimeMinutes)}</td><td>{minutesLabel(t.lateMinutes)}</td><td>{minutesLabel(t.earlyDepartureMinutes)}</td><td>{t.missingCheckoutDays}</td><td><details className="timesheet-day-details"><summary>View {t.dailyBreakdown?.length ?? 0} days</summary><div className="timesheet-day-list">{(t.dailyBreakdown??[]).map(day=><div className="timesheet-day-row" key={day.date}><strong>{dateLabel(day.date)}</strong><span>{day.checkInAt?timeLabel(day.checkInAt):"—"} – {day.checkOutAt?timeLabel(day.checkOutAt):"—"}</span><span>{minutesLabel(day.workedMinutes)} worked</span><span>{day.breakMinutes}m break</span>{day.overtimeMinutes>0&&<span>{minutesLabel(day.overtimeMinutes)} overtime</span>}{day.missingCheckout&&<em>Missing check-out</em>}</div>)}</div></details></td><td><span className={`shift-status ${t.status.toLowerCase()}`}>{t.status}</span>{t.reviewNote&&<small>{t.reviewNote}</small>}</td><td><div className="timesheet-actions">{t.status==="DRAFT"||t.status==="REJECTED"?<button onClick={()=>void submitTimesheet(t.id)} disabled={saving}>Submit</button>:null}{manager&&t.status==="SUBMITTED"?<><button onClick={()=>void reviewTimesheet(t.id,"APPROVED")} disabled={saving}><CheckCircle2 size={13}/> Approve</button><button onClick={()=>void reviewTimesheet(t.id,"REJECTED")} disabled={saving}>Return</button></>:null}{manager&&(t.status==="APPROVED"||t.status==="REJECTED")?<button onClick={()=>void reopenTimesheet(t.id)} disabled={saving}>{t.status==="APPROVED"?"Reverse approval":"Undo rejection"}</button>:null}</div></td></tr>)}</tbody></table></div>}
     </section>
+    ) : <section className="panel simple-panel shifts-list-panel"><div className="panel-title"><div><h3>Timesheets</h3><p>Weekly attendance summaries, approvals and review history.</p></div></div><div className="shifts-empty"><ShieldCheck size={24}/><strong>Timesheets are available on Starter and above</strong><span>Upgrade this workspace to generate, submit and review weekly timesheets. Your existing attendance and shift scheduling remain available on Free.</span></div></section>}
     <small className="demo-note"><ShieldCheck size={13}/> Shift assignments and timesheet decisions are organization-scoped and recorded in the audit log. Attendance check-ins are linked to scheduled shifts where available; overtime indicators are not statutory payroll calculations.</small>
   </section>;
 }
