@@ -109,12 +109,13 @@ const subscriptionFeatureLabels: Record<string, string> = {
   timesheets: "Timesheets",
   assets: "Asset management",
   auditLogs: "Audit trail",
+  advancedLeave: "Advanced leave management",
+  dataExports: "Report exports",
 };
 function includedPlanFeatures(features: Record<string, unknown>) {
   return Object.entries(features)
     .filter(([key, value]) => Boolean(subscriptionFeatureLabels[key]) && (value === true || (typeof value === "string" && value !== "none" && value !== "false")))
-    .map(([key]) => subscriptionFeatureLabels[key])
-    .slice(0, 6);
+    .map(([key]) => subscriptionFeatureLabels[key]);
 }
 
 const navigation = [
