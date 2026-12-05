@@ -3196,12 +3196,12 @@ function countLeaveWorkingDays(start: Date, end: Date, holidayKeys: Set<string>)
 }
 const canManageLeavePolicy = (role?: MembershipRole) => !!role && (["OWNER", "ADMIN", "HR_MANAGER"].includes(role));
 
-app.get("/api/leave-policies", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/leave-policies", requireAuth, requireOrganization, requireFeature("advancedLeave"), asyncRoute(async (req, res) => {
   const policies = await prisma.leavePolicy.findMany({ where: { organizationId: req.organizationId! }, orderBy: { type: "asc" } });
   return res.json({ success: true, policies });
 }));
 
-app.put("/api/leave-policies", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.put("/api/leave-policies", requireAuth, requireOrganization, requireFeature("advancedLeave"), asyncRoute(async (req, res) => {
   if (!canManageLeavePolicy(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners, administrators, and HR managers can update leave policies." });
   const parsed = leavePolicySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the leave type, entitlement, carry-forward days, and paid status." });
@@ -3217,7 +3217,7 @@ app.put("/api/leave-policies", requireAuth, requireOrganization, asyncRoute(asyn
   return res.json({ success: true, policy });
 }));
 
-app.get("/api/holidays", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/holidays", requireAuth, requireOrganization, requireFeature("advancedLeave"), asyncRoute(async (req, res) => {
   const year = Number(req.query.year ?? new Date().getUTCFullYear());
   if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ success: false, message: "Enter a valid holiday year." });
   const holidays = await prisma.publicHoliday.findMany({
@@ -3227,7 +3227,7 @@ app.get("/api/holidays", requireAuth, requireOrganization, asyncRoute(async (req
   return res.json({ success: true, holidays });
 }));
 
-app.post("/api/holidays", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.post("/api/holidays", requireAuth, requireOrganization, requireFeature("advancedLeave"), asyncRoute(async (req, res) => {
   if (!canManageLeavePolicy(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners, administrators, and HR managers can manage holidays." });
   const parsed = publicHolidaySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a holiday name and valid date." });
@@ -3246,7 +3246,7 @@ app.post("/api/holidays", requireAuth, requireOrganization, asyncRoute(async (re
   }
 }));
 
-app.delete("/api/holidays/:holidayId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.delete("/api/holidays/:holidayId", requireAuth, requireOrganization, requireFeature("advancedLeave"), asyncRoute(async (req, res) => {
   if (!canManageLeavePolicy(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners, administrators, and HR managers can remove holidays." });
   const existing = await prisma.publicHoliday.findFirst({ where: { id: req.params.holidayId, organizationId: req.organizationId! }, select: { id: true, name: true, date: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Holiday not found in this workspace." });
@@ -3257,7 +3257,7 @@ app.delete("/api/holidays/:holidayId", requireAuth, requireOrganization, asyncRo
   return res.json({ success: true });
 }));
 
-app.get("/api/leave-balances", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+app.get("/api/leave-balances", requireAuth, requireOrganization, requireFeature("advancedLeave"), asyncRoute(async (req, res) => {
   const year = Number(req.query.year ?? new Date().getUTCFullYear());
   if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ success: false, message: "Enter a valid leave year." });
   const ownEmployee = req.role === "EMPLOYEE"
@@ -3773,13 +3773,13 @@ const workShiftSchema = z.object({
 });
 const dateOnly = (value: Date) => new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
 
-app.get("/api/shifts/templates", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.get("/api/shifts/templates", requireAuth, requireOrganization, requireFeature("shiftScheduling", "advanced"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to manage shift templates." });
   const templates = await prisma.shiftTemplate.findMany({ where: { organizationId: req.organizationId! }, orderBy: { name: "asc" } });
   return res.json({ success: true, templates });
 }));
 
-app.post("/api/shifts/templates", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.post("/api/shifts/templates", requireAuth, requireOrganization, requireFeature("shiftScheduling", "advanced"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can create shift templates." });
   const parsed = shiftTemplateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Check the template name, times, break and working days." });
@@ -3849,7 +3849,7 @@ app.patch("/api/shifts/:shiftId/status", requireAuth, requireOrganization, requi
 
 
 const shiftSwapSchema = z.object({ shiftId: z.string().min(1), note: z.string().trim().max(1000).default("") });
-app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "advanced"), asyncRoute(async (req, res) => {
   const own = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const requests = await prisma.shiftSwapRequest.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { OR: [{ requesterEmployeeId: own?.id ?? "__none__" }, { targetEmployeeId: own?.id ?? "__none__" }] } : {}) },
@@ -3865,7 +3865,7 @@ app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("sh
   }));
   return res.json({ success: true, requests: enriched });
 }));
-app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "advanced"), asyncRoute(async (req, res) => {
   if (req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "Only employees can request a shift swap." });
   const parsed = shiftSwapSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a shift and provide a valid note." });
@@ -3889,7 +3889,7 @@ app.post("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("s
   }
   return res.status(201).json({ success: true, request });
 }));
-app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "advanced"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can review shift swap requests." });
   const parsed = z.object({ status: z.enum(["APPROVED", "REJECTED"]), targetEmployeeId: z.string().min(1).optional(), reviewNote: z.string().trim().max(1000).default("") }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and provide valid review details." });
