@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { randomBytes, randomUUID, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -42,7 +42,7 @@ app.use(cors({
   credentials: true,
 }));
 app.use("/api", apiLimiter);
-app.use(express.json({ limit: "6mb" }));
+app.use(express.json({ limit: "6mb", verify: (req, _res, buffer) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
 app.use(cookieParser());
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -850,6 +850,115 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
   })) });
 }));
 
+
+async function verifyPaystackTransaction(reference: string) {
+  const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
+  if (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) {
+    return { configured: false as const, response: null, body: null };
+  }
+  try {
+    const response = await fetch("https://api.paystack.co/transaction/verify/" + encodeURIComponent(reference), {
+      method: "GET",
+      headers: { Authorization: "Bearer " + secretKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(15000),
+    });
+    const body = await response.json().catch(() => null);
+    return { configured: true as const, response, body };
+  } catch {
+    return { configured: true as const, response: null, body: null };
+  }
+}
+
+async function settlePaystackPayment(payment: any, verified: any, actorUserId?: string) {
+  const data = verified?.data;
+  if (
+    !data ||
+    data.reference !== payment.providerReference ||
+    data.currency !== payment.currency ||
+    Number(data.amount) !== decimalToCents(payment.amount)
+  ) {
+    await prisma.auditLog.create({
+      data: {
+        organizationId: payment.organizationId,
+        ...(actorUserId ? { userId: actorUserId } : {}),
+        action: "PAYSTACK_PAYMENT_VALIDATION_FAILED",
+        entityType: "PaymentRecord",
+        entityId: payment.id,
+        metadata: { reason: "REFERENCE_AMOUNT_OR_CURRENCY_MISMATCH", receivedCurrency: data?.currency ?? null, receivedAmount: data?.amount ?? null },
+      },
+    });
+    return { confirmed: false, mismatch: true, state: "MISMATCH" };
+  }
+
+  const state = String(data.status ?? "unknown").toLowerCase();
+  if (state !== "success") {
+    if (state === "failed" || state === "abandoned") {
+      await prisma.paymentRecord.updateMany({
+        where: { id: payment.id, status: "PENDING" },
+        data: { status: "FAILED", notes: "Paystack verified the M-Pesa charge as " + state + ".", metadata: { provider: "PAYSTACK", provider_state: state, paystack_reference: data.reference, gateway_response: String(data.gateway_response ?? "").slice(0, 240) } },
+      });
+      return { confirmed: false, failed: true, state: state.toUpperCase() };
+    }
+    return { confirmed: false, pending: true, state: state.toUpperCase() };
+  }
+
+  if (payment.status === "SUCCEEDED") return { confirmed: true, duplicate: true, state: "SUCCESS" };
+  await prisma.$transaction(async tx => {
+    const claimed = await tx.paymentRecord.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: {
+        status: "SUCCEEDED",
+        providerReference: data.reference,
+        notes: "Paystack verified the M-Pesa payment as successful.",
+        metadata: { provider: "PAYSTACK", provider_state: "success", paystack_reference: data.reference, mpesa_reference: data.reference, paid_at: data.paid_at ?? null },
+      },
+    });
+    if (claimed.count !== 1) return;
+    const invoiceClaim = await tx.invoice.updateMany({
+      where: { id: payment.invoiceId, status: "OPEN" },
+      data: { status: "PAID", paidAt: new Date() },
+    });
+    if (invoiceClaim.count === 1) {
+      await tx.organizationSubscription.update({
+        where: { id: payment.invoice.subscriptionId },
+        data: {
+          planId: payment.invoice.planId,
+          billingInterval: payment.invoice.billingInterval,
+          status: "ACTIVE",
+          currentPeriodStart: payment.invoice.periodStart,
+          currentPeriodEnd: payment.invoice.periodEnd,
+          canceledAt: null,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId: payment.organizationId,
+          ...(actorUserId ? { userId: actorUserId } : {}),
+          action: "PAYSTACK_PAYMENT_CONFIRMED",
+          entityType: "Invoice",
+          entityId: payment.invoiceId,
+          metadata: { paymentId: payment.id, invoiceNumber: payment.invoice.invoiceNumber, paystackReference: data.reference },
+        },
+      });
+    } else {
+      await tx.auditLog.create({
+        data: {
+          organizationId: payment.organizationId,
+          ...(actorUserId ? { userId: actorUserId } : {}),
+          action: "PAYSTACK_PAYMENT_REQUIRES_REVIEW",
+          entityType: "Invoice",
+          entityId: payment.invoiceId,
+          metadata: { paymentId: payment.id, invoiceNumber: payment.invoice.invoiceNumber, paystackReference: data.reference },
+        },
+      });
+    }
+  });
+  const finalInvoice = await prisma.invoice.findUnique({ where: { id: payment.invoiceId }, select: { status: true } });
+  return finalInvoice?.status === "PAID"
+    ? { confirmed: true, state: "SUCCESS" }
+    : { confirmed: false, mismatch: true, state: "REVIEW_REQUIRED" };
+}
+
 app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can reconcile subscription payments." });
   const invoice = await prisma.invoice.findFirst({
@@ -857,93 +966,30 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
     include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
   });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
-  if (invoice.status === "PAID") return res.json({ success: true, state: "COMPLETE", alreadyPaid: true });
+  if (invoice.status === "PAID") return res.json({ success: true, state: "SUCCESS", alreadyPaid: true });
   const payment = invoice.payments[0];
   if (!payment) return res.status(404).json({ success: false, message: "There is no pending M-Pesa payment to reconcile." });
-  if (!payment.providerReference) {
-    const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
-    return res.status(409).json({
-      success: false, code: "MANUAL_RECONCILIATION_REQUIRED",
-      message: "IntaSend did not return a payment invoice reference. Do not retry the STK push. Nexora support must search the provider account using reference " + String(metadata.api_ref ?? payment.id) + " before this payment can be safely resolved.",
-    });
-  }
-
-  const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
-  if (!secretKey.startsWith("ISSecretKey_test_") && !secretKey.startsWith("ISSecretKey_live_")) {
-    return res.status(503).json({ success: false, message: "Payment verification is temporarily unavailable." });
-  }
-  let verifiedInvoice: any;
-  try {
-    const response = await fetch("https://api.intasend.com/api/v1/payment/status/", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ invoice_id: payment.providerReference }),
-      signal: AbortSignal.timeout(15000),
-    });
-    const body = await response.json().catch(() => null);
-    if (!response.ok || !body?.invoice) {
-      return res.status(503).json({ success: false, message: "IntaSend could not confirm the payment status. Try again later." });
-    }
-    verifiedInvoice = body.invoice;
-  } catch {
-    return res.status(503).json({ success: false, message: "IntaSend could not be reached. The payment remains pending." });
-  }
-
   const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
-  const apiRef = String(metadata.api_ref ?? "");
-  const state = String(verifiedInvoice.state ?? "").toUpperCase();
-  if (
-    verifiedInvoice.invoice_id !== payment.providerReference ||
-    verifiedInvoice.api_ref !== apiRef ||
-    verifiedInvoice.currency !== payment.currency ||
-    decimalToCents(verifiedInvoice.value) !== decimalToCents(payment.amount)
-  ) {
-    await prisma.auditLog.create({
-      data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_RECONCILIATION_MISMATCH", entityType: "PaymentRecord", entityId: payment.id, metadata: { providerInvoiceId: payment.providerReference, state } },
-    });
-    return res.status(409).json({ success: false, message: "IntaSend's payment details do not match this invoice. Nexora support must review the transaction." });
+
+  if (metadata.provider === "PAYSTACK") {
+    if (!payment.providerReference) return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_MISSING", message: "Paystack has not returned a transaction reference. Do not retry; support review is required." });
+    const verification = await verifyPaystackTransaction(payment.providerReference);
+    if (!verification.configured) return res.status(503).json({ success: false, message: "Paystack test credentials are not configured on the server." });
+    if (!verification.response?.ok || verification.body?.status !== true) {
+      return res.status(503).json({ success: false, message: "Paystack could not verify this transaction right now. The payment remains pending." });
+    }
+    const result = await settlePaystackPayment({ ...payment, invoice }, verification.body, req.userId);
+    if (result.confirmed) return res.json({ success: true, state: result.state, confirmed: true });
+    if (result.failed) return res.json({ success: true, state: result.state, failed: true });
+    if (result.mismatch) return res.status(409).json({ success: false, state: result.state, message: "Paystack transaction details did not match this invoice. Support review is required." });
+    return res.json({ success: true, state: result.state, pending: true });
   }
 
-  if (state === "COMPLETE") {
-    await prisma.$transaction(async tx => {
-      const claimed = await tx.paymentRecord.updateMany({
-        where: { id: payment.id, status: "PENDING" },
-        data: { status: "SUCCEEDED", notes: "Payment status reconciled directly with IntaSend.", metadata: { ...metadata, provider_state: state, provider_ref: verifiedInvoice.provider_ref ?? null, mpesa_reference: verifiedInvoice.mpesa_reference ?? null } },
-      });
-      if (claimed.count !== 1) return;
-      const paid = await tx.invoice.updateMany({ where: { id: invoice.id, status: "OPEN" }, data: { status: "PAID", paidAt: new Date() } });
-      if (paid.count === 1) {
-        await tx.organizationSubscription.update({
-          where: { id: invoice.subscriptionId },
-          data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
-        });
-        await tx.auditLog.create({
-          data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
-        });
-      } else {
-        await tx.auditLog.create({
-          data: { organizationId: invoice.organizationId, userId: req.userId!, action: "INTASEND_PAYMENT_RECONCILED_REVIEW_REQUIRED", entityType: "Invoice", entityId: invoice.id, metadata: { paymentId: payment.id, invoiceNumber: invoice.invoiceNumber, providerInvoiceId: payment.providerReference } },
-        });
-      }
-    });
-    const finalInvoice = await prisma.invoice.findUnique({ where: { id: invoice.id }, select: { status: true } });
-    if (finalInvoice?.status !== "PAID") return res.status(409).json({ success: false, message: "IntaSend reports a completed payment, but Nexora could not safely apply it to this invoice. Support review is required." });
-    return res.json({ success: true, state, confirmed: true });
-  }
-
-  if (state === "FAILED" || state === "CANCELED") {
-    await prisma.paymentRecord.updateMany({
-      where: { id: payment.id, status: "PENDING" },
-      data: { status: "FAILED", notes: "IntaSend reconciled payment as " + state.toLowerCase() + ".", metadata: { ...metadata, provider_state: state, failed_reason: verifiedInvoice.failed_reason ?? null } },
-    });
-    return res.json({ success: true, state, failed: true });
-  }
-
-  await prisma.paymentRecord.updateMany({
-    where: { id: payment.id, status: "PENDING" },
-    data: { notes: "Payment checked with IntaSend; provider state remains " + (state || "unknown") + ".", metadata: { ...metadata, provider_state: state || "UNKNOWN" } },
+  return res.status(409).json({
+    success: false,
+    code: "LEGACY_PROVIDER_RECONCILIATION_REQUIRED",
+    message: "This pending payment belongs to the previous IntaSend integration. Do not retry or mark it failed. Nexora support must reconcile it directly with IntaSend before another M-Pesa attempt.",
   });
-  return res.json({ success: true, state: state || "UNKNOWN", pending: true });
 }));
 
 app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -1196,6 +1242,166 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
     payment: { id: payment!.id, status: payment!.status, provider: payment!.provider, phoneLast4: phoneNumber.slice(-4) },
   });
 }));
+
+app.post("/api/billing/invoices/:id/pay/paystack", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
+  const parsed = intasendMpesaSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
+
+  const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
+  if (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) {
+    return res.status(503).json({ success: false, code: "PAYSTACK_NOT_CONFIGURED", message: "Paystack payment credentials are missing or invalid. Please contact Nexora support." });
+  }
+  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "This invoice is already settled or void." });
+  if (invoice.currency !== "KES") return res.status(400).json({ success: false, message: "M-Pesa payments are available for KES invoices only." });
+
+  const amountSubunit = decimalToCents(invoice.total);
+  if (!Number.isSafeInteger(amountSubunit) || amountSubunit < 1) {
+    return res.status(400).json({ success: false, message: "This invoice amount cannot be collected through M-Pesa. Contact Nexora support." });
+  }
+  const phoneNumber = "+" + normalizeKenyanPhone(parsed.data.phoneNumber);
+  const snapshot = invoice.billingSnapshot && typeof invoice.billingSnapshot === "object" ? invoice.billingSnapshot as Record<string, unknown> : {};
+  const billingEmail = typeof snapshot.billingEmail === "string" ? snapshot.billingEmail.trim() : "";
+  if (!billingEmail) return res.status(400).json({ success: false, message: "Add a valid billing email to the company billing profile before paying." });
+  const reference = "NX" + randomUUID().replace(/-/g, "").toUpperCase();
+
+  const reservation = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
+    const existing = await tx.paymentRecord.findFirst({
+      where: { invoiceId: invoice.id, provider: "MPESA", status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (existing) return { created: false as const, paymentId: existing.id };
+    const payment = await tx.paymentRecord.create({
+      data: {
+        organizationId: invoice.organizationId,
+        invoiceId: invoice.id,
+        provider: "MPESA",
+        status: "PENDING",
+        amount: invoice.total,
+        currency: invoice.currency,
+        notes: "Paystack M-Pesa charge reserved; provider response pending.",
+        metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: "INITIATING", phone_last4: phoneNumber.slice(-4) },
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: invoice.organizationId,
+        userId: req.userId!,
+        action: "PAYSTACK_MPESA_PAYMENT_INITIATING",
+        entityType: "Invoice",
+        entityId: invoice.id,
+        metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: payment.id, reference },
+      },
+    });
+    return { created: true as const, paymentId: payment.id };
+  });
+  if (!reservation.created) return res.status(409).json({
+    success: false, code: "PAYMENT_ALREADY_PENDING",
+    message: "A M-Pesa payment attempt is already pending for this invoice. Check its status before starting another payment.",
+  });
+
+  let providerResponse: any;
+  let providerHttpStatus = 0;
+  try {
+    const response = await fetch("https://api.paystack.co/charge", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: amountSubunit,
+        email: billingEmail,
+        currency: "KES",
+        reference,
+        mobile_money: { phone: phoneNumber, provider: "mpesa" },
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    providerHttpStatus = response.status;
+    providerResponse = await response.json().catch(() => null);
+  } catch (error) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { notes: "Paystack response was not received; payment status is unknown. Reconcile before retrying." },
+    });
+    console.error("PAYSTACK_STK_STATUS_UNKNOWN", { paymentId: reservation.paymentId, errorName: error instanceof Error ? error.name : "unknown" });
+    return res.status(503).json({ success: false, code: "PAYMENT_STATUS_UNKNOWN", message: "We could not confirm whether Paystack received the request. Do not retry yet; check the invoice status first." });
+  }
+
+  const returnedReference = typeof providerResponse?.data?.reference === "string" ? providerResponse.data.reference : "";
+  if (providerHttpStatus < 200 || providerHttpStatus >= 300 || providerResponse?.status !== true) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { status: "FAILED", notes: "Paystack rejected the M-Pesa charge request.", metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: "INITIATION_FAILED", phone_last4: phoneNumber.slice(-4) } },
+    });
+    console.error("PAYSTACK_STK_REQUEST_FAILED", { paymentId: reservation.paymentId, httpStatus: providerHttpStatus });
+    return res.status(502).json({ success: false, message: providerResponse?.message || "Paystack could not start the M-Pesa payment. Check the number and try again." });
+  }
+  if (returnedReference !== reference || !["pay_offline", "pending", "success"].includes(String(providerResponse?.data?.status ?? "").toLowerCase())) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { notes: "Paystack returned an unexpected response; transaction requires verification before retrying.", providerReference: returnedReference || null },
+    });
+    return res.status(503).json({ success: false, code: "PAYMENT_STATUS_UNKNOWN", message: "Paystack returned an incomplete payment response. Do not retry until the transaction is checked." });
+  }
+
+  await prisma.paymentRecord.update({
+    where: { id: reservation.paymentId },
+    data: {
+      providerReference: reference,
+      notes: "Paystack M-Pesa STK request initiated. Awaiting customer authorization and verified webhook.",
+      metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: String(providerResponse.data.status), phone_last4: phoneNumber.slice(-4) },
+    },
+  });
+  return res.status(201).json({
+    success: true,
+    message: providerResponse.data.display_text || "Paystack M-Pesa prompt initiated. Complete the request on your phone; Nexora will update the invoice after verified confirmation.",
+    payment: { id: reservation.paymentId, status: "PENDING", provider: "MPESA", phoneLast4: phoneNumber.slice(-4), reference },
+  });
+}));
+
+
+app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
+  const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
+  const signature = req.header("x-paystack-signature") ?? "";
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if ((!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) || !rawBody || !signature) {
+    return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
+  }
+  const expected = createHmac("sha512", secretKey).update(rawBody).digest("hex");
+  const supplied = Buffer.from(signature, "hex");
+  const expectedBuffer = Buffer.from(expected, "hex");
+  if (supplied.length !== expectedBuffer.length || !timingSafeEqual(expectedBuffer, supplied)) {
+    return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
+  }
+
+  const event = req.body as Record<string, any>;
+  if (event.event !== "charge.success") return res.status(200).json({ success: true, ignored: true });
+  const reference = typeof event.data?.reference === "string" ? event.data.reference : "";
+  if (!reference) return res.status(400).json({ success: false, message: "Paystack event has no transaction reference." });
+  const payment = await prisma.paymentRecord.findFirst({
+    where: { provider: "MPESA", providerReference: reference },
+    include: { invoice: true },
+  });
+  if (!payment) return res.status(503).json({ success: false, message: "Payment attempt is not yet linked. Paystack may retry this webhook." });
+  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  if (metadata.provider !== "PAYSTACK" || metadata.paystack_reference !== reference) {
+    return res.status(409).json({ success: false, message: "Paystack reference does not match the recorded payment." });
+  }
+  if (payment.status === "SUCCEEDED") return res.status(200).json({ success: true, duplicate: true });
+
+  const verification = await verifyPaystackTransaction(reference);
+  if (!verification.configured || !verification.response?.ok || verification.body?.status !== true) {
+    return res.status(503).json({ success: false, message: "Paystack transaction verification is temporarily unavailable. Please retry the webhook." });
+  }
+  const result = await settlePaystackPayment(payment, verification.body);
+  if (result.confirmed) return res.status(200).json({ success: true, confirmed: true });
+  if (result.mismatch) return res.status(409).json({ success: false, message: "Verified Paystack transaction does not match the Nexora invoice." });
+  return res.status(200).json({ success: true, pending: true, state: result.state });
+}));
+
 app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
   const expectedChallenge = process.env.INTASEND_WEBHOOK_CHALLENGE ?? "";
   const suppliedChallenge = typeof req.body?.challenge === "string" ? req.body.challenge : "";
