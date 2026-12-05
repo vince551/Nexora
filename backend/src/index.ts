@@ -3930,7 +3930,7 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   return res.json({ success: true });
 }));
 
-app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("timesheets"), asyncRoute(async (req, res) => {
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const timesheets = await prisma.timesheet.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
@@ -3940,7 +3940,7 @@ app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("shi
   return res.json({ success: true, timesheets });
 }));
 
-app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFeature("timesheets"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can generate timesheets." });
   const parsed = z.object({ employeeId: z.string().min(1), periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose an employee and a valid week starting date." });
@@ -4003,7 +4003,7 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   return res.status(201).json({ success: true, timesheet });
 }));
 
-app.post("/api/timesheets/:timesheetId/submit", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.post("/api/timesheets/:timesheetId/submit", requireAuth, requireOrganization, requireFeature("timesheets"), asyncRoute(async (req, res) => {
   const employee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: employee?.id ?? "__none__" } : {}) }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
@@ -4014,7 +4014,7 @@ app.post("/api/timesheets/:timesheetId/submit", requireAuth, requireOrganization
   return res.json({ success: true, timesheet });
 }));
 
-app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganization, requireFeature("timesheets"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can review timesheets." });
   const parsed = z.object({ status: z.enum(["APPROVED", "REJECTED"]), reviewNote: z.string().trim().max(1000).default("") }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or return and provide a valid note." });
@@ -4034,7 +4034,7 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
 }));
 
 
-app.patch("/api/timesheets/:timesheetId/reopen", requireAuth, requireOrganization, requireFeature("shiftScheduling", "basic"), asyncRoute(async (req, res) => {
+app.patch("/api/timesheets/:timesheetId/reopen", requireAuth, requireOrganization, requireFeature("timesheets"), asyncRoute(async (req, res) => {
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can reopen timesheets." });
   const parsed = z.object({ reason: z.string().trim().min(5).max(1000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a reason of at least 5 characters for reopening this timesheet." });
