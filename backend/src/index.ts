@@ -1452,7 +1452,7 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
         PhoneNumber: phoneNumber,
         CallBackURL: "https://nexora-api-hs9r.onrender.com/api/webhooks/daraja",
         AccountReference: invoice.invoiceNumber.slice(0, 12),
-        TransactionDesc: "Nexora subscription " + invoice.invoiceNumber,
+        TransactionDesc: "Nexora plan",
       }),
       signal: AbortSignal.timeout(20000),
     });
@@ -1569,6 +1569,9 @@ app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
     return res.status(503).json({ success: false, message: "Daraja could not verify this STK request yet. Please retry the callback." });
   }
   if (String(resultCode) !== "0") {
+    if (String(query.body.ResultCode) === "0") {
+      return res.status(503).json({ success: false, message: "Safaricom callback and transaction query disagree. Keep this payment pending for reconciliation." });
+    }
     const result = await settleDarajaPayment(payment, query.body);
     if (result.failed || result.pending) return res.status(200).json({ success: true, state: result.state });
     return res.status(200).json({ success: true, ignored: true });
