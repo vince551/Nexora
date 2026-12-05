@@ -17,6 +17,30 @@ function urlBase64ToUint8Array(value: string): Uint8Array {
 }
 
 type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; profileImageData?: string | null; accountLinked?: boolean; accountRole?: string };
+
+const DEPARTMENT_ALIASES: Record<string, string> = {
+  hr: "Human Resources", "human resources": "Human Resources", "human resource": "Human Resources",
+  it: "Information Technology", "information technology": "Information Technology",
+  operations: "Operations", operation: "Operations, finance: "Finance", accounting: "Finance",
+  marketing: "Marketing", sales: "Sales", admin: "Administration", administration: "Administration",
+};
+
+function canonicalDepartment(value: string): string {
+  const clean = value.trim().replace(/\s+/g, " ");
+  return DEPARTMENT_ALIASES[clean.toLowerCase()] ?? clean.replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function normalizeEmployeeClassification(jobTitle: string, department: string): { jobTitle: string; department: string } {
+  const title = jobTitle.trim();
+  const team = department.trim();
+  const titleIsDepartment = Object.prototype.hasOwnProperty.call(DEPARTMENT_ALIASES, title.toLowerCase());
+  const departmentLooksLikeJobTitle = ["assistant", "officer", "executive", "technician", "accountant", "specialist", "coordinator", "analyst", "designer", "developer", "supervisor", "clerk", "representative"].some(word => team.toLowerCase().includes(word));
+  const swapped = titleIsDepartment && departmentLooksLikeJobTitle;
+  return {
+    jobTitle: swapped ? team : title,
+    department: canonicalDepartment(swapped ? title : team || "Unassigned"),
+  };
+}
 type LeaveRequest = { id: string; type: string; startDate: string; endDate: string; reason: string; status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"; reviewNote: string; createdAt: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
 type OffboardingCase = { id: string; lastWorkingDay: string; reason: string; notes: string; status: "OPEN" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; user?: { profileImageData?: string | null } | null }; tasks: Array<{ id: string; title: string; description: string; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; completedAt: string | null }> };
 type AssetAssignment = { id: string; employeeId: string; assignedAt: string; dueBackAt: string | null; returnedAt: string | null; returnCondition: string; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
@@ -352,8 +376,14 @@ export default function App() {
   const allPeople = useMemo(() => customPeople.filter(p => (employeeStatusFilter === "ALL" || p.status.toUpperCase().replace(" ", "_") === employeeStatusFilter) && [p.name, p.email ?? "", p.role, p.department].some(v => v.toLowerCase().includes(search.toLowerCase()))), [customPeople, search, employeeStatusFilter]);
   const departments = useMemo(() => {
     const palette = ["#2563eb", "#16a36a", "#60a5fa", "#34a853", "#173b70", "#73c9a0"];
-    const counts = customPeople.reduce<Record<string, number>>((acc, person) => { const key = person.department || "Unassigned"; acc[key] = (acc[key] || 0) + 1; return acc; }, {});
-    return Object.entries(counts).map(([name, count], index) => ({ name, count, percent: customPeople.length ? Math.round(count / customPeople.length * 100) : 0, color: palette[index % palette.length] }));
+    const counts = customPeople.reduce<Record<string, number>>((acc, person) => {
+      const key = canonicalDepartment(person.department || "Unassigned");
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    return Object.entries(counts)
+      .sort(([nameA, countA], [nameB, countB]) => countB - countA || nameA.localeCompare(nameB))
+      .map(([name, count], index) => ({ name, count, percent: customPeople.length ? Math.round(count / customPeople.length * 100) : 0, color: palette[index % palette.length] }));
   }, [customPeople]);
   const selectedPayrollRun = payrollRuns.find(run => run.id === selectedPayrollRunId) ?? null;
   function exportEmployeeDirectory() {
@@ -476,13 +506,16 @@ export default function App() {
       try {
         const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
         if (cancelled) return;
-        const loaded: Person[] = result.employees.map((record) => ({
-          id: record.id, name: record.name, email: record.email, role: record.jobTitle,
-          department: record.department,
+        const loaded: Person[] = result.employees.map((record) => {
+          const classification = normalizeEmployeeClassification(record.jobTitle, record.department);
+          return {
+          id: record.id, name: record.name, email: record.email, role: classification.jobTitle,
+          department: classification.department,
           status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
           initials: record.name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase(),
           color: "blue", profileImageData: record.user?.profileImageData ?? null, accountLinked: !!record.user, accountRole: record.user?.memberships?.[0]?.role,
-        }));
+          };
+        });
         setCustomPeople(loaded);
       } catch (error) {
         if (!cancelled) setNotice(error instanceof Error ? error.message : "Could not load employee records.");
