@@ -1283,6 +1283,7 @@ app.post("/api/billing/invoices/:id/pay/paystack", requireAuth, requireOrganizat
         status: "PENDING",
         amount: invoice.total,
         currency: invoice.currency,
+        providerReference: reference,
         notes: "Paystack M-Pesa charge reserved; provider response pending.",
         metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: "INITIATING", phone_last4: phoneNumber.slice(-4) },
       },
@@ -1367,7 +1368,7 @@ app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
   const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
   const signature = req.header("x-paystack-signature") ?? "";
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
-  if ((!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) || !rawBody || !signature) {
+  if ((!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) || !rawBody || !/^[0-9a-f]{128}$/i.test(signature)) {
     return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
   }
   const expected = createHmac("sha512", secretKey).update(rawBody).digest("hex");
