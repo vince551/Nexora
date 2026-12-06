@@ -1155,7 +1155,7 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can reconcile subscription payments." });
   const invoice = await prisma.invoice.findFirst({
     where: { id: req.params.id, organizationId: req.organizationId! },
-    include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
+    include: { payments: { where: { provider: { in: ["MPESA", "PAYSTACK"] }, status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
   });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
   if (invoice.status === "PAID") return res.json({ success: true, state: "SUCCESS", alreadyPaid: true });
@@ -1337,12 +1337,12 @@ app.post("/api/billing/invoices/:id/pay/paystack/mpesa", requireAuth, requireOrg
   const reservation = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
     const existing = await tx.paymentRecord.findFirst({
-      where: { invoiceId: invoice.id, provider: "MPESA", status: "PENDING" },
+      where: { invoiceId: invoice.id, provider: { in: ["MPESA", "PAYSTACK"] }, status: "PENDING" },
       orderBy: { createdAt: "desc" }, select: { id: true },
     });
     if (existing) return { created: false as const, paymentId: existing.id };
     const payment = await tx.paymentRecord.create({ data: {
-      organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MPESA",
+      organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "PAYSTACK",
       status: "PENDING", amount: invoice.total, currency: invoice.currency,
       providerReference: reference,
       notes: "Paystack M-Pesa STK Push reserved; awaiting provider response.",
@@ -1424,7 +1424,7 @@ app.post("/api/billing/invoices/:id/pay/paystack/mpesa", requireAuth, requireOrg
   return res.status(201).json({
     success: true,
     message: String(data.display_text ?? "M-Pesa prompt sent. Complete the request on your phone; Nexora will update the invoice after verified confirmation."),
-    payment: { id: reservation.paymentId, status: "PENDING", provider: "MPESA", phoneLast4: phoneNumber.slice(-4), reference },
+    payment: { id: reservation.paymentId, status: "PENDING", provider: "PAYSTACK", phoneLast4: phoneNumber.slice(-4), reference },
   });
 }));
 
@@ -1731,7 +1731,7 @@ app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
   const reference = typeof event.data?.reference === "string" ? event.data.reference : "";
   if (!reference) return res.status(400).json({ success: false, message: "Paystack event has no transaction reference." });
   const payment = await prisma.paymentRecord.findFirst({
-    where: { provider: "MPESA", providerReference: reference },
+    where: { provider: "PAYSTACK", providerReference: reference },
     include: { invoice: true },
   });
   if (!payment) return res.status(503).json({ success: false, message: "Payment attempt is not yet linked. Paystack may retry this webhook." });
