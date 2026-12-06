@@ -221,9 +221,27 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const cancellationCleared = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(cancellationCleared.data.subscription.cancelAtPeriodEnd, false);
 
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "ACTIVE", currentPeriodEnd: new Date(Date.now() + 60_000), cancelAtPeriodEnd: false, canceledAt: null },
+  });
+  const secondScheduledCancel = await api("/api/subscription/cancel", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(secondScheduledCancel.response.status, 200, JSON.stringify(secondScheduledCancel.data));
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { currentPeriodEnd: new Date(Date.now() - 1000) },
+  });
+  const endedCancellationState = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(endedCancellationState.response.status, 200, JSON.stringify(endedCancellationState.data));
+  assert.equal(endedCancellationState.data.subscription.status, "CANCELED");
+  assert.equal(endedCancellationState.data.subscription.cancelAtPeriodEnd, false);
+  const lateResume = await api("/api/subscription/resume", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(lateResume.response.status, 409);
+  assert.equal(lateResume.data.code, "CANCELLATION_ALREADY_EFFECTIVE");
+
   const downgradeSourcePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
   assert.ok(downgradeSourcePlan);
-  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: downgradeSourcePlan.id } });
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: downgradeSourcePlan.id, status: "ACTIVE", currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), canceledAt: null, cancelAtPeriodEnd: false } });
   await prisma.employee.createMany({ data: Array.from({ length: 11 }, (_, index) => ({
     organizationId: tenantA.organizationId, name: `Downgrade Capacity ${index + 1}`,
     email: `downgrade-capacity-${index + 1}@nexora.test`, jobTitle: "Test employee",
