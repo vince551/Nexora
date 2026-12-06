@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { createHmac } from "node:crypto";
 import { app, prisma } from "../dist/index.js";
 
 let server;
