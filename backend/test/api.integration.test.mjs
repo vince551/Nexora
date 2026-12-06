@@ -221,9 +221,9 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const cancellationCleared = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(cancellationCleared.data.subscription.cancelAtPeriodEnd, false);
 
-  const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
-  assert.ok(professionalPlan);
-  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: professionalPlan.id } });
+  const downgradeSourcePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(downgradeSourcePlan);
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: downgradeSourcePlan.id } });
   const scheduledDowngrade = await api("/api/subscription/downgrade", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { planId: starterPlan.id },
   });
