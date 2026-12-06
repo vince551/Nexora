@@ -121,7 +121,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
     setIssuing(true); setError(""); setSuccess("");
     try {
       const result = await apiRequest<{ invoice: Invoice; existing?: boolean }>("/api/billing/invoices", {
-        method: "POST", body: JSON.stringify({ planId: selectedPlan?.id, billingInterval }),
+        method: "POST", body: JSON.stringify({ planId: subscription?.pendingPlan?.id ?? selectedPlan?.id, billingInterval }),
       }, organizationId);
       setSuccess(result.existing ? "An invoice already exists for this billing period." : "Invoice generated successfully.");
       await load();
