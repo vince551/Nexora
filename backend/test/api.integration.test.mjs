@@ -155,7 +155,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(freeShiftSwaps.response.status, 403, "Advanced shift swaps require Professional or Enterprise.");
   const freeLeavePolicies = await api("/api/leave-policies", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeLeavePolicies.response.status, 403, "Advanced leave policies require a paid plan.");
-  assert.equal(freePerformance.data.feature, "performance");
+  assert.ok(Array.isArray(freePerformance.data.goals), "Free exposes the basic performance-goals endpoint.");
 
   const freePayroll = await api("/api/payroll-runs", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freePayroll.response.status, 403, "Payroll is a paid-plan feature.");
