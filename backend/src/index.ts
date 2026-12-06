@@ -760,9 +760,9 @@ app.get("/api/platform/analytics", requireAuth, requirePlatformAdmin, asyncRoute
     prisma.organization.count({ where: { createdAt: { gte: since } } }), prisma.user.count({ where: { createdAt: { gte: since } } }),
     prisma.organizationSubscription.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.organizationSubscription.groupBy({ by: ["planId"], _count: { _all: true } }),
-    prisma.organizationSubscription.findMany({ where: { status: "ACTIVE" }, include: { plan: { select: { monthlyPrice: true, yearlyPrice: true, currency: true } } } }),
+    prisma.organizationSubscription.findMany({ where: { status: "ACTIVE", OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }] }, include: { plan: { select: { monthlyPrice: true, yearlyPrice: true, currency: true } } } }),
     prisma.paymentRecord.findMany({ where: { status: "SUCCEEDED", createdAt: { gte: since } }, select: { amount: true, currency: true } }),
-    prisma.invoice.findMany({ where: { status: "OPEN" }, select: { total: true, currency: true, dueDate: true } }),
+    prisma.invoice.findMany({ where: { status: "OPEN" }, select: { total: true, currency: true, dueDate: true, payments: { where: { status: "SUCCEEDED" }, select: { amount: true } } } }),
     prisma.subscriptionPlan.findMany({ select: { id: true, code: true, name: true } }),
   ]);
   const sumByCurrency = (rows: Array<{ currency: string; amount: any }>) => {
