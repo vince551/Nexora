@@ -22,6 +22,7 @@ const emptyProfile: BillingProfile = {
 const money = (currency: string, value: string) => `${currency} ${Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type PlanOption = { id: string; code: string; name: string; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; sortOrder: number };
+type SubscriptionInfo = { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; pendingPlan: { id: string; code: string; name: string; maxEmployees: number | null } | null; plan: { id: string; name: string; maxEmployees: number | null }; usage: { employees: number; employeeLimit: number | null } };
 
 export default function BillingSection({ canManage, organizationId, companyName, companyLogoData, plans, currentPlanId, selectedPlanId, onSelectPlan, defaultBillingInterval }: {
   canManage: boolean;
@@ -35,6 +36,9 @@ export default function BillingSection({ canManage, organizationId, companyName,
   defaultBillingInterval: "MONTHLY" | "YEARLY";
 }) {
   const [profile, setProfile] = useState<BillingProfile>(emptyProfile);
+  const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
+  const [downgradePlanId, setDowngradePlanId] = useState("");
+  const [subscriptionActionBusy, setSubscriptionActionBusy] = useState(false);
   const [billingInterval, setBillingInterval] = useState<"MONTHLY" | "YEARLY">(defaultBillingInterval);
   const currentPlan = plans.find(plan => plan.id === currentPlanId);
   const availablePlans = plans.filter(plan => !currentPlan || plan.sortOrder >= currentPlan.sortOrder);
@@ -57,9 +61,10 @@ export default function BillingSection({ canManage, organizationId, companyName,
     const requestId = ++loadRequestId.current;
     setLoading(true); setError("");
     try {
-      const [profileResult, invoiceResult] = await Promise.all([
+      const [profileResult, invoiceResult, subscriptionResult] = await Promise.all([
         apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile", {}, organizationId),
         apiRequest<{ invoices: Invoice[] }>("/api/billing/invoices", {}, organizationId),
+        apiRequest<{ subscription: Omit<SubscriptionInfo, "usage">; usage: SubscriptionInfo["usage"] }>("/api/subscription", {}, organizationId),
       ]);
       if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
@@ -96,6 +101,20 @@ export default function BillingSection({ canManage, organizationId, companyName,
       setProfile(result.profile); setSuccess("Billing details saved.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save billing details."); }
     finally { setSaving(false); }
+  }
+
+  async function changeSubscriptionAction(action: "cancel" | "resume" | "downgrade") {
+    setSubscriptionActionBusy(true); setError(""); setSuccess("");
+    try {
+      if (action === "downgrade" && !downgradePlanId) throw new Error("Choose a lower-tier plan first.");
+      const endpoint = action === "cancel" ? "/api/subscription/cancel" : action === "resume" ? "/api/subscription/resume" : "/api/subscription/downgrade";
+      const result = await apiRequest<{ plan?: { name: string } }>(endpoint, {
+        method: "POST", body: action === "downgrade" ? JSON.stringify({ planId: downgradePlanId }) : JSON.stringify({}),
+      }, organizationId);
+      setSuccess(action === "cancel" ? "Cancellation scheduled. Your workspace remains active until the paid period ends." : action === "resume" ? "Cancellation reversed. Your subscription remains active." : `Downgrade to ${result.plan?.name ?? "the selected plan"} scheduled for the end of the paid period. Generate the renewal invoice when it is due.`);
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not update the subscription."); }
+    finally { setSubscriptionActionBusy(false); }
   }
 
   async function requestInvoice() {
@@ -200,6 +219,19 @@ export default function BillingSection({ canManage, organizationId, companyName,
           <label>KRA PIN / Tax ID<input maxLength={40} value={profile.taxPin} onChange={e=>setProfile(p=>({...p,taxPin:e.target.value}))} placeholder="Optional"/></label>
         </div>
       </form>
+      <div className="billing-panel">
+        <div className="billing-panel-title"><div><h3>Subscription lifecycle</h3><p>Changes are scheduled for the end of your paid period. Existing access is retained until then.</p></div></div>
+        {subscription && <div className="billing-upgrade-controls">
+          <p><strong>Current plan:</strong> {subscription.plan.name} · {subscription.status.replaceAll("_"," ")}{subscription.currentPeriodEnd ? ` · Paid through ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ""}</p>
+          {subscription.cancelAtPeriodEnd ? <div className="billing-alert info"><span>Cancellation is scheduled. Your workspace remains active until {subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "the end of the paid period"}.</span><button type="button" className="btn primary" onClick={()=>void changeSubscriptionAction("resume")} disabled={subscriptionActionBusy}>{subscriptionActionBusy ? "Saving…" : "Keep subscription"}</button></div> : <button type="button" className="btn" onClick={()=>void changeSubscriptionAction("cancel")} disabled={subscriptionActionBusy || subscription.status!=="ACTIVE" || !subscription.currentPeriodEnd}>Schedule cancellation</button>}
+          {subscription.pendingPlan && <div className="billing-alert info"><span>Downgrade to <strong>{subscription.pendingPlan.name}</strong> is scheduled for {subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "the next billing period"}. It will take effect after the renewal invoice is paid.</span></div>}
+          {!subscription.cancelAtPeriodEnd && !subscription.pendingPlan && <div className="billing-upgrade-controls">
+            <label>Schedule a downgrade<select value={downgradePlanId} onChange={event=>setDowngradePlanId(event.target.value)}><option value="">Choose a lower-tier plan</option>{plans.filter(plan=>plan.sortOrder < (plans.find(item=>item.id===currentPlanId)?.sortOrder ?? 0)).map(plan=><option key={plan.id} value={plan.id}>{plan.name} · {plan.maxEmployees===null?"Unlimited":plan.maxEmployees+" employees"}</option>)}</select></label>
+            <button type="button" className="btn" onClick={()=>void changeSubscriptionAction("downgrade")} disabled={subscriptionActionBusy || !downgradePlanId || subscription.status!=="ACTIVE" || !subscription.currentPeriodEnd}>Schedule downgrade</button>
+            <p>Current active employees: {subscription.usage.employees}. The selected plan's employee limit is checked before scheduling.</p>
+          </div>}
+        </div>}
+      </div>
       <div className="billing-panel">
         <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice||!!openInvoice}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {openInvoice?"Resolve existing invoice first":selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
         <div className="billing-upgrade-controls">
