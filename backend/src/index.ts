@@ -1944,7 +1944,9 @@ app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async 
       currentPeriodStart: subscription.currentPeriodStart,
       currentPeriodEnd: subscription.currentPeriodEnd,
       trialEndsAt: subscription.trialEndsAt,
-      canceledAt: subscription.canceledAt,\n      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,\n      pendingPlan: subscription.pendingPlan ? { id: subscription.pendingPlan.id, code: subscription.pendingPlan.code, name: subscription.pendingPlan.name, maxEmployees: subscription.pendingPlan.maxEmployees } : null,
+      canceledAt: subscription.canceledAt,
+      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+      pendingPlan: subscription.pendingPlan ? { id: subscription.pendingPlan.id, code: subscription.pendingPlan.code, name: subscription.pendingPlan.name, maxEmployees: subscription.pendingPlan.maxEmployees } : null,
       plan: {
         id: subscription.plan.id,
         code: subscription.plan.code,
