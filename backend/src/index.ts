@@ -123,7 +123,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
   // to read-only until billing is resolved, while overdue accounts receive a 7-day grace period.
   let subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId },
-    select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
+    select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
   });
   const lifecycleNow = new Date();
   if (subscription?.pendingPlanId && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= lifecycleNow &&
@@ -140,7 +140,23 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     });
     subscription = await prisma.organizationSubscription.findUnique({
       where: { organizationId },
-      select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
+      select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
+    });
+  }
+  if (subscription?.cancelAtPeriodEnd && subscription.status === "ACTIVE" && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= lifecycleNow) {
+    await prisma.$transaction(async tx => {
+      const canceled = await tx.organizationSubscription.updateMany({
+        where: { id: subscription!.id, status: "ACTIVE", cancelAtPeriodEnd: true, currentPeriodEnd: { lte: lifecycleNow } },
+        data: { status: "CANCELED", canceledAt: lifecycleNow, cancelAtPeriodEnd: false, pendingPlanId: null },
+      });
+      if (canceled.count === 1) await tx.auditLog.create({ data: {
+        organizationId, action: "SUBSCRIPTION_CANCELLATION_EFFECTIVE", entityType: "OrganizationSubscription", entityId: subscription!.id,
+        metadata: { effectiveAt: lifecycleNow.toISOString() },
+      } });
+    });
+    subscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId },
+      select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
     });
   }
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
@@ -1911,6 +1927,9 @@ app.post("/api/subscription/resume", requireAuth, requireOrganization, asyncRout
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can resume a subscription." });
   const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! } });
   if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (subscription.status !== "ACTIVE" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) {
+    return res.status(409).json({ success: false, code: "CANCELLATION_ALREADY_EFFECTIVE", message: "The paid period has ended. Start a new subscription to restore paid access." });
+  }
   if (!subscription.cancelAtPeriodEnd) return res.json({ success: true, resumed: true, alreadyActive: true });
   await prisma.$transaction(async tx => {
     await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { cancelAtPeriodEnd: false } });
