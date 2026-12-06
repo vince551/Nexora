@@ -42,7 +42,7 @@ The API health check is available at `/health`.
 - Every newly registered workspace receives an active Free subscription.
 - Existing workspaces are migrated to Free as grandfathered subscriptions so current employee and document usage is not unexpectedly restricted.
 - Subscription and usage details are available to workspace owners and administrators. Employee and document-storage limits are enforced by the API for non-grandfathered subscriptions. Existing workspaces retain grandfathered protection.
-- Prices are published in the plan catalogue, but checkout, payment collection, subscription upgrades, and paid-plan activation are not yet enabled. The plan catalogue is not a payment processor.
+- Prices are published in the plan catalogue. Subscription invoices are collected through Paystack M-Pesa STK Push (KES); paid-plan activation occurs only after a signed Paystack webhook or server-side transaction verification confirms the exact invoice amount, currency, and reference. The API also retains the existing Safaricom Daraja and legacy IntaSend initiation paths for controlled testing and reconciliation.
 
 ## Current implementation status
 
@@ -62,7 +62,7 @@ Email delivery, email verification, password reset, and automated notification d
 
 ## Deployment
 
-Deploy the `backend` directory as a Node web service. Build command: `npm install && npm run db:generate && npm run build`. Start command: `npm start`. Configure `DATABASE_URL`, `ACCESS_TOKEN_SECRET`, `CORS_ORIGINS`, and `NODE_ENV=production` as backend environment variables. Set the frontend `VITE_API_URL` to the deployed API origin.
+Deploy the `backend` directory as a Node web service. Build command: `npm install && npm run db:generate && npm run build`. Start command: `npm start`. Configure `DATABASE_URL`, `ACCESS_TOKEN_SECRET`, `CORS_ORIGINS`, and `NODE_ENV=production` as backend environment variables. Set the frontend `VITE_API_URL` to the deployed API origin. Configure `PAYSTACK_SECRET_KEY` on the API using a Paystack test secret while testing; never place the secret in frontend variables or commit it to Git. Register `https://YOUR_API_HOST/api/webhooks/paystack` as the Paystack webhook URL. Paystack's Kenya M-Pesa integration uses the Charge API with `currency: KES` and `mobile_money.provider: mpesa`; customers must approve the STK prompt, and Nexora activates a subscription only after Paystack verification. Switch to a live secret only after business onboarding, webhook testing, and explicit production approval.
 
 ### First platform administrator setup
 
