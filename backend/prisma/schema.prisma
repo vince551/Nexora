@@ -601,6 +601,7 @@ model SubscriptionPlan {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   subscriptions OrganizationSubscription[]
+  pendingSubscriptions OrganizationSubscription[] @relation("PendingSubscriptionPlan")
   invoices      Invoice[]
 
   @@index([isActive, sortOrder])
@@ -618,12 +619,16 @@ model OrganizationSubscription {
   currentPeriodEnd   DateTime?
   trialEndsAt        DateTime?
   canceledAt         DateTime?
+  cancelAtPeriodEnd  Boolean           @default(false)
+  pendingPlanId      String?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
   organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   plan               SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  pendingPlan        SubscriptionPlan? @relation("PendingSubscriptionPlan", fields: [pendingPlanId], references: [id], onDelete: Restrict)
 
   @@index([planId, status])
+  @@index([pendingPlanId])
 }
 
 
