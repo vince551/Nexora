@@ -150,7 +150,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
     setReconcilingInvoiceId(invoice.id); setError(""); setSuccess("");
     try {
       const result = await apiRequest<{ state: string; confirmed?: boolean; pending?: boolean; failed?: boolean }>(`/api/billing/invoices/${invoice.id}/reconcile`, { method: "POST" }, organizationId);
-      setSuccess(result.confirmed ? "Paystack verified the payment. Your subscription has been updated." : result.failed ? "Paystack verified that the payment did not complete. You can now try again." : "Payment status checked: " + result.state + ". The invoice remains open until payment is confirmed.");
+      setSuccess(result.confirmed ? "Payment provider verified the payment. Your subscription has been updated." : result.failed ? "Payment provider verified that the payment did not complete. You can now try again." : "Payment status checked: " + result.state + ". The invoice remains open until payment is confirmed.");
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not reconcile the payment."); }
     finally { setReconcilingInvoiceId(null); }
