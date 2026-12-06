@@ -1731,7 +1731,7 @@ app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
   const reference = typeof event.data?.reference === "string" ? event.data.reference : "";
   if (!reference) return res.status(400).json({ success: false, message: "Paystack event has no transaction reference." });
   const payment = await prisma.paymentRecord.findFirst({
-    where: { provider: "PAYSTACK", providerReference: reference },
+    where: { provider: { in: ["PAYSTACK", "MPESA"] }, providerReference: reference },
     include: { invoice: true },
   });
   if (!payment) return res.status(503).json({ success: false, message: "Payment attempt is not yet linked. Paystack may retry this webhook." });
