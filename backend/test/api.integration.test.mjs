@@ -204,6 +204,39 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantInvoices.response.status, 200);
   assert.equal(tenantInvoices.data.invoices.length, 1);
   assert.equal(tenantInvoices.data.invoices[0].invoiceNumber, requestedInvoice.data.invoice.invoiceNumber);
+
+  const paidPeriodEnd = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  await prisma.invoice.update({ where: { id: billingInvoiceId }, data: { status: "VOID" } });
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "ACTIVE", currentPeriodEnd: paidPeriodEnd, cancelAtPeriodEnd: false, pendingPlanId: null },
+  });
+  const scheduledCancel = await api("/api/subscription/cancel", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(scheduledCancel.response.status, 200, JSON.stringify(scheduledCancel.data));
+  assert.equal(scheduledCancel.data.scheduled, true);
+  const cancellationState = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(cancellationState.data.subscription.cancelAtPeriodEnd, true);
+  const resumed = await api("/api/subscription/resume", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(resumed.response.status, 200, JSON.stringify(resumed.data));
+  const cancellationCleared = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(cancellationCleared.data.subscription.cancelAtPeriodEnd, false);
+
+  const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "free" } });
+  assert.ok(freePlan);
+  const scheduledDowngrade = await api("/api/subscription/downgrade", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { planId: freePlan.id },
+  });
+  assert.equal(scheduledDowngrade.response.status, 200, JSON.stringify(scheduledDowngrade.data));
+  assert.equal(scheduledDowngrade.data.scheduled, true);
+  const downgradeState = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(downgradeState.data.subscription.pendingPlan.id, freePlan.id);
+  const downgradeInvoice = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(downgradeInvoice.response.status, 201, JSON.stringify(downgradeInvoice.data));
+  assert.equal(downgradeInvoice.data.invoice.planId, freePlan.id, "Renewal invoice honors the scheduled downgrade.");
+  assert.equal(new Date(downgradeInvoice.data.invoice.periodStart).getTime(), paidPeriodEnd.getTime(), "Scheduled downgrade starts at the paid period boundary.");
+  await prisma.invoice.update({ where: { id: downgradeInvoice.data.invoice.id }, data: { status: "VOID" } });
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { pendingPlanId: null } });
+
   const starterPerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterPerformance.response.status, 200, "Starter unlocks basic performance management.");
 
