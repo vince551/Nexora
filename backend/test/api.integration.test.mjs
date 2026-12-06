@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { createHmac } from "node:crypto";
 import { app, prisma } from "../dist/index.js";
 
 let server;
@@ -1791,6 +1792,64 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(invalidPhonePayment.response.status, 400,
     "Invalid phone numbers must be rejected before any payment provider request.");
+
+  const previousPaystackKey = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = "sk_test_nexora_ci_only";
+  const originalPaystackFetch = globalThis.fetch;
+  let paystackChargeCalls = 0;
+  let paystackRequestBody;
+  globalThis.fetch = async (input, init) => {
+    if (String(input) === "https://api.paystack.co/charge") {
+      paystackChargeCalls += 1;
+      paystackRequestBody = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(JSON.stringify({
+        status: true,
+        message: "Charge attempted",
+        data: {
+          reference: paystackRequestBody.reference,
+          status: "pay_offline",
+          display_text: "Please check your phone to authorize the M-Pesa payment.",
+        },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalPaystackFetch(input, init);
+  };
+  let paystackInitiation;
+  try {
+    paystackInitiation = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/paystack/mpesa`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+  } finally {
+    globalThis.fetch = originalPaystackFetch;
+  }
+  assert.equal(paystackInitiation.response.status, 201, JSON.stringify(paystackInitiation.data));
+  assert.equal(paystackChargeCalls, 1, "Paystack must receive exactly one charge request.");
+  assert.equal(paystackRequestBody.currency, "KES");
+  assert.equal(paystackRequestBody.amount, 249900, "Paystack amounts must be sent in minor units.");
+  assert.equal(paystackRequestBody.mobile_money.provider, "mpesa");
+  assert.equal(paystackRequestBody.mobile_money.phone, "254712345678");
+  assert.equal(paystackRequestBody.email, "billing@nexora.test");
+  const paystackPayment = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: invoiceRequest.data.invoice.id, provider: "MPESA", status: "PENDING" },
+  });
+  assert.equal(paystackPayment.providerReference, paystackRequestBody.reference);
+  assert.equal(paystackPayment.metadata.provider, "PAYSTACK");
+  const duplicatePaystackAttempt = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/paystack/mpesa`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { phoneNumber: "0712345678" },
+  });
+  assert.equal(duplicatePaystackAttempt.response.status, 409);
+  assert.equal(duplicatePaystackAttempt.data.code, "PAYMENT_ALREADY_PENDING");
+  assert.equal(paystackChargeCalls, 1, "A duplicate attempt must not contact Paystack again.");
+  const unsignedPaystackWebhook = await api("/api/webhooks/paystack", {
+    method: "POST",
+    body: { event: "charge.success", data: { reference: paystackPayment.providerReference } },
+  });
+  assert.equal(unsignedPaystackWebhook.response.status, 401,
+    "Paystack webhooks without a valid signature must be rejected.");
+  if (previousPaystackKey === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+  else process.env.PAYSTACK_SECRET_KEY = previousPaystackKey;
   const leaveBalances = await api("/api/leave-balances?year=2026", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(leaveBalances.response.status, 200, JSON.stringify(leaveBalances.data));
   assert.ok(leaveBalances.data.balances.some(item => item.employee.id === employeeA.data.employee.id));
