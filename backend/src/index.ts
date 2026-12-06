@@ -164,7 +164,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
     (req.method === "POST" && req.path === "/api/subscription/resume") ||
     (req.method === "PUT" && req.path === "/api/billing/profile") ||
-    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && req.path.endsWith("/pay/mpesa"));
+    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && (req.path.endsWith("/pay/mpesa") || req.path.endsWith("/pay/paystack/mpesa")));
   if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
@@ -1304,6 +1304,129 @@ function decimalToCents(value: unknown) {
   const amount = Number(value);
   return Number.isFinite(amount) ? Math.round(amount * 100) : NaN;
 }
+
+app.post("/api/billing/invoices/:id/pay/paystack/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
+  const parsed = intasendMpesaSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
+
+  const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
+  if (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) {
+    return res.status(503).json({ success: false, code: "PAYSTACK_NOT_CONFIGURED", message: "Paystack payment credentials are missing or invalid. Please contact Nexora support." });
+  }
+
+  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "This invoice is already settled or void." });
+  if (invoice.currency !== "KES") return res.status(400).json({ success: false, message: "Paystack M-Pesa payments are available for KES invoices only." });
+
+  const amount = decimalToCents(invoice.total);
+  if (!Number.isSafeInteger(amount) || amount < 100 || amount > 15000000) {
+    return res.status(400).json({ success: false, message: "This invoice amount is outside Paystack's supported M-Pesa range." });
+  }
+  const billingSnapshot = invoice.billingSnapshot && typeof invoice.billingSnapshot === "object"
+    ? invoice.billingSnapshot as Record<string, unknown>
+    : {};
+  const email = typeof billingSnapshot.billingEmail === "string" ? billingSnapshot.billingEmail.trim().toLowerCase() : "";
+  if (!email || !z.string().email().safeParse(email).success) {
+    return res.status(400).json({ success: false, code: "BILLING_EMAIL_REQUIRED", message: "Add a valid billing email to the company billing profile before paying." });
+  }
+
+  const phoneNumber = normalizeKenyanPhone(parsed.data.phoneNumber);
+  const reference = "NEXORA-" + invoice.id + "-" + randomUUID().replace(/-/g, "").slice(0, 16);
+  const reservation = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
+    const existing = await tx.paymentRecord.findFirst({
+      where: { invoiceId: invoice.id, provider: "MPESA", status: "PENDING" },
+      orderBy: { createdAt: "desc" }, select: { id: true },
+    });
+    if (existing) return { created: false as const, paymentId: existing.id };
+    const payment = await tx.paymentRecord.create({ data: {
+      organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MPESA",
+      status: "PENDING", amount: invoice.total, currency: invoice.currency,
+      providerReference: reference,
+      notes: "Paystack M-Pesa STK Push reserved; awaiting provider response.",
+      metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: "INITIATING", phone_last4: phoneNumber.slice(-4) },
+    } });
+    await tx.auditLog.create({ data: {
+      organizationId: invoice.organizationId, userId: req.userId!,
+      action: "PAYSTACK_MPESA_PAYMENT_INITIATING", entityType: "Invoice", entityId: invoice.id,
+      metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: payment.id, reference },
+    } });
+    return { created: true as const, paymentId: payment.id };
+  });
+  if (!reservation.created) return res.status(409).json({
+    success: false, code: "PAYMENT_ALREADY_PENDING",
+    message: "A M-Pesa payment attempt is already pending for this invoice. Check its status before starting another payment.",
+  });
+
+  let providerResponse: any;
+  let providerHttpStatus = 0;
+  try {
+    const response = await fetch("https://api.paystack.co/charge", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + secretKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        email,
+        amount,
+        currency: "KES",
+        reference,
+        mobile_money: { phone: phoneNumber, provider: "mpesa" },
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    providerHttpStatus = response.status;
+    providerResponse = await response.json().catch(() => null);
+  } catch (error) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { notes: "Paystack response was not received; transaction status is unknown. Verify the saved reference before any retry." },
+    });
+    console.error("PAYSTACK_STK_STATUS_UNKNOWN", { paymentId: reservation.paymentId, errorName: error instanceof Error ? error.name : "unknown" });
+    return res.status(503).json({
+      success: false, code: "PAYMENT_STATUS_UNKNOWN",
+      message: "We could not confirm whether Paystack received the request. Do not retry; use Check payment to reconcile this reference.",
+    });
+  }
+
+  if (providerHttpStatus < 200 || providerHttpStatus >= 300 || providerResponse?.status !== true) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: {
+        status: "FAILED",
+        notes: "Paystack rejected the M-Pesa charge initiation.",
+        metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: "INITIATION_FAILED", provider_message: String(providerResponse?.message ?? "Request rejected").slice(0, 240), phone_last4: phoneNumber.slice(-4) },
+      },
+    });
+    console.error("PAYSTACK_STK_REQUEST_FAILED", { paymentId: reservation.paymentId, httpStatus: providerHttpStatus });
+    return res.status(502).json({ success: false, message: "Paystack could not start the M-Pesa request. Check the phone number and try again." });
+  }
+
+  const data = providerResponse.data;
+  if (typeof data?.reference !== "string" || data.reference !== reference) {
+    await prisma.paymentRecord.update({
+      where: { id: reservation.paymentId },
+      data: { notes: "Paystack returned an unexpected reference. The charge may have been initiated and requires reconciliation." },
+    });
+    return res.status(503).json({
+      success: false, code: "PAYMENT_RECONCILIATION_REQUIRED",
+      message: "Paystack returned an unexpected payment reference. Do not retry; contact support for reconciliation.",
+    });
+  }
+  await prisma.paymentRecord.updateMany({
+    where: { id: reservation.paymentId, status: "PENDING", providerReference: reference },
+    data: {
+      notes: "Paystack M-Pesa STK Push initiated. Awaiting customer authorization and verified confirmation.",
+      metadata: { provider: "PAYSTACK", paystack_reference: reference, provider_state: String(data.status ?? "PENDING"), display_text: String(data.display_text ?? "").slice(0, 300), phone_last4: phoneNumber.slice(-4) },
+    },
+  });
+  console.info("PAYSTACK_STK_REQUEST_ACCEPTED", { paymentId: reservation.paymentId, invoiceId: invoice.id, providerState: String(data.status ?? "PENDING") });
+  return res.status(201).json({
+    success: true,
+    message: String(data.display_text ?? "M-Pesa prompt sent. Complete the request on your phone; Nexora will update the invoice after verified confirmation."),
+    payment: { id: reservation.paymentId, status: "PENDING", provider: "MPESA", phoneLast4: phoneNumber.slice(-4), reference },
+  });
+}));
 
 app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
