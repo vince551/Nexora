@@ -1919,6 +1919,79 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(repeatedSuccessfulPaystackWebhook.data.duplicate, true,
     "A repeated successful Paystack webhook must not settle the invoice twice.");
 
+  // Verify a paid Starter workspace can upgrade to Professional only after
+  // the new invoice is successfully settled through Paystack.
+  const professionalUpgradeInvoice = await api("/api/billing/invoices", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
+  });
+  assert.equal(professionalUpgradeInvoice.response.status, 201, JSON.stringify(professionalUpgradeInvoice.data));
+  assert.equal(Number(professionalUpgradeInvoice.data.invoice.total), 7999);
+  assert.equal(professionalUpgradeInvoice.data.invoice.status, "OPEN");
+  const upgradeInvoiceId = professionalUpgradeInvoice.data.invoice.id;
+  const originalUpgradeFetch = globalThis.fetch;
+  let upgradeChargeBody;
+  globalThis.fetch = async (input, init) => {
+    if (String(input) === "https://api.paystack.co/charge") {
+      upgradeChargeBody = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(JSON.stringify({
+        status: true,
+        message: "Charge attempted",
+        data: { reference: upgradeChargeBody.reference, status: "pay_offline" },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (String(input).startsWith("https://api.paystack.co/transaction/verify/")) {
+      const reference = decodeURIComponent(String(input).split("/").pop());
+      return new Response(JSON.stringify({
+        status: true,
+        data: { reference, amount: 799900, currency: "KES", status: "success", paid_at: new Date().toISOString() },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalUpgradeFetch(input, init);
+  };
+  let upgradeInitiation;
+  try {
+    upgradeInitiation = await api(`/api/billing/invoices/${upgradeInvoiceId}/pay/paystack/mpesa`, {
+      token: tenantA.token,
+      organizationId: tenantA.organizationId,
+      method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+  } finally {
+    globalThis.fetch = originalUpgradeFetch;
+  }
+  assert.equal(upgradeInitiation.response.status, 201, JSON.stringify(upgradeInitiation.data));
+  assert.equal(upgradeChargeBody.amount, 799900);
+  const upgradePayment = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: upgradeInvoiceId, provider: "PAYSTACK", status: "PENDING" },
+  });
+  assert.ok(upgradePayment);
+  const upgradeEvent = { event: "charge.success", data: { reference: upgradePayment.providerReference } };
+  const upgradeTimestamp = Math.floor(Date.now() / 1000);
+  const upgradeBody = JSON.stringify(upgradeEvent);
+  const upgradeDigest = createHmac("sha512", process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(String(upgradeTimestamp) + ".")
+    .update(Buffer.from(upgradeBody))
+    .digest("hex");
+  const upgradeWebhook = await fetch(baseUrl + "/api/webhooks/paystack", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "paystack-signature": `t=${upgradeTimestamp},v1=whk_ci:${upgradeDigest}`,
+    },
+    body: upgradeBody,
+  });
+  assert.equal(upgradeWebhook.status, 200, await upgradeWebhook.text());
+  const upgradedInvoice = await prisma.invoice.findUnique({ where: { id: upgradeInvoiceId } });
+  assert.equal(upgradedInvoice.status, "PAID");
+  const upgradedSubscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: tenantA.organizationId },
+  });
+  assert.equal(upgradedSubscription.status, "ACTIVE");
+  assert.equal(upgradedSubscription.planId, professionalPlanForBilling.id,
+    "A successful Professional upgrade payment must activate the Professional plan.");
   if (previousPaystackWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
   else process.env.PAYSTACK_WEBHOOK_SECRET = previousPaystackWebhookSecret;
   if (previousPaystackKey === undefined) delete process.env.PAYSTACK_SECRET_KEY;
