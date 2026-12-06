@@ -127,6 +127,14 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(plans.response.status, 200, JSON.stringify(plans.data));
   assert.deepEqual(plans.data.plans.map(plan => plan.code), ["free", "starter", "professional", "enterprise"]);
   assert.equal(plans.data.plans[0].monthlyPrice, "0");
+  const planByCode = Object.fromEntries(plans.data.plans.map(plan => [plan.code, plan]));
+  assert.equal(planByCode.free.maxEmployees, 10);
+  assert.equal(planByCode.starter.maxEmployees, 10);
+  assert.equal(planByCode.professional.maxEmployees, 20);
+  assert.equal(planByCode.enterprise.maxEmployees, null, "Enterprise supports 100+ employees without a fixed seat ceiling.");
+  assert.equal(planByCode.starter.monthlyPrice, "2499");
+  assert.equal(planByCode.professional.monthlyPrice, "7999");
+  assert.equal(planByCode.enterprise.monthlyPrice, "19999");
 
   const tenantASubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(tenantASubscription.response.status, 200, JSON.stringify(tenantASubscription.data));
@@ -138,7 +146,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const freePerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freePerformance.response.status, 200, "Free includes basic performance goals.");
 
-  const freeShifts = await api("/api/shifts", { token: tenantA.token, organizationId: tenantA.organizationId });
+  const freeShifts = await api("/api/shifts?from=2026-12-01&to=2026-12-31", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeShifts.response.status, 200, "Free includes basic shift scheduling.");
   const freeTimesheets = await api("/api/timesheets", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeTimesheets.response.status, 403, "Timesheets require Starter or higher.");
