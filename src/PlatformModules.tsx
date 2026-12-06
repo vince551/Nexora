@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, Building2, CreditCard, RefreshCw, Server, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Activity, Building2, CreditCard, ReceiptText, RefreshCw, Server, ShieldCheck, UserRound, Users } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import { CompanyIdentity } from "./Identity";
 
