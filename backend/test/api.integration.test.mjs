@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { createHmac } from "node:crypto";
 import { app, prisma } from "../dist/index.js";
 
 let server;
@@ -1847,6 +1848,27 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(unsignedPaystackWebhook.response.status, 401,
     "Paystack webhooks without a valid signature must be rejected.");
+  const previousPaystackWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
+  process.env.PAYSTACK_WEBHOOK_SECRET = "whsec_nexora_ci_webhook_secret";
+  const signedWebhookPayload = { event: "charge.success", data: { reference: "NEXORA-WEBHOOK-SIGNATURE-TEST" } };
+  const signedWebhookBody = JSON.stringify(signedWebhookPayload);
+  const signedWebhookTimestamp = Math.floor(Date.now() / 1000);
+  const signedWebhookDigest = createHmac("sha512", process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(String(signedWebhookTimestamp) + ".")
+    .update(Buffer.from(signedWebhookBody))
+    .digest("hex");
+  const signedPaystackWebhook = await fetch(baseUrl + "/api/webhooks/paystack", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "paystack-signature": `t=${signedWebhookTimestamp},v1=whk_ci:${signedWebhookDigest}`,
+    },
+    body: signedWebhookBody,
+  });
+  assert.equal(signedPaystackWebhook.status, 503,
+    "A valid timestamped Paystack signature must pass authentication before an unknown reference is reconciled.");
+  if (previousPaystackWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+  else process.env.PAYSTACK_WEBHOOK_SECRET = previousPaystackWebhookSecret;
   if (previousPaystackKey === undefined) delete process.env.PAYSTACK_SECRET_KEY;
   else process.env.PAYSTACK_SECRET_KEY = previousPaystackKey;
   const leaveBalances = await api("/api/leave-balances?year=2026", { token: tenantA.token, organizationId: tenantA.organizationId });
