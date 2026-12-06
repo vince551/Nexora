@@ -224,6 +224,16 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const downgradeSourcePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
   assert.ok(downgradeSourcePlan);
   await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: downgradeSourcePlan.id } });
+  await prisma.employee.createMany({ data: Array.from({ length: 11 }, (_, index) => ({
+    organizationId: tenantA.organizationId, name: `Downgrade Capacity ${index + 1}`,
+    email: `downgrade-capacity-${index + 1}@nexora.test`, jobTitle: "Test employee",
+  })) });
+  const capacityBlockedDowngrade = await api("/api/subscription/downgrade", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { planId: starterPlan.id },
+  });
+  assert.equal(capacityBlockedDowngrade.response.status, 409);
+  assert.equal(capacityBlockedDowngrade.data.code, "PLAN_CAPACITY_TOO_LOW");
+  await prisma.employee.deleteMany({ where: { organizationId: tenantA.organizationId, email: { startsWith: "downgrade-capacity-" } } });
   const scheduledDowngrade = await api("/api/subscription/downgrade", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { planId: starterPlan.id },
   });
