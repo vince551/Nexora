@@ -776,8 +776,9 @@ app.get("/api/platform/analytics", requireAuth, requirePlatformAdmin, asyncRoute
   }));
   const mrrByCurrency = sumByCurrency(mrrRows);
   const collected30dByCurrency = sumByCurrency(settledPayments.map(payment => ({ currency: payment.currency, amount: payment.amount })));
-  const outstandingByCurrency = sumByCurrency(openInvoices.map(invoice => ({ currency: invoice.currency, amount: invoice.total })));
-  const overdueByCurrency = sumByCurrency(openInvoices.filter(invoice => invoice.dueDate < now).map(invoice => ({ currency: invoice.currency, amount: invoice.total })));
+  const invoiceBalances = openInvoices.map(invoice => ({ currency: invoice.currency, amount: Math.max(0, Number(invoice.total) - invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)) }));
+  const outstandingByCurrency = sumByCurrency(invoiceBalances);
+  const overdueByCurrency = sumByCurrency(openInvoices.filter(invoice => invoice.dueDate < now).map(invoice => ({ currency: invoice.currency, amount: Math.max(0, Number(invoice.total) - invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)) })));
   return res.json({ success: true, generatedAt: now, periodDays: 30,
     totals: { organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers },
     revenue: {
