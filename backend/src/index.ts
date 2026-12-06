@@ -1291,7 +1291,7 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
 }));
 
 
-const intasendMpesaSchema = z.object({
+const kenyanMpesaPhoneSchema = z.object({
   phoneNumber: z.string().trim().regex(/^(?:254[17]\d{8}|0[17]\d{8})$/, "Enter a valid Kenyan M-Pesa number, e.g. 0712345678 or 254712345678."),
 });
 
@@ -1307,7 +1307,7 @@ function decimalToCents(value: unknown) {
 
 app.post("/api/billing/invoices/:id/pay/paystack/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
-  const parsed = intasendMpesaSchema.safeParse(req.body);
+  const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
@@ -1430,7 +1430,7 @@ app.post("/api/billing/invoices/:id/pay/paystack/mpesa", requireAuth, requireOrg
 
 app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
-  const parsed = intasendMpesaSchema.safeParse(req.body);
+  const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
@@ -1579,7 +1579,7 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
 
 app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
-  const parsed = intasendMpesaSchema.safeParse(req.body);
+  const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const shortcode = process.env.MPESA_BUSINESS_SHORTCODE ?? "";
