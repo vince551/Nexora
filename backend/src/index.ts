@@ -1683,17 +1683,48 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
 
 app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
   const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
-  const signature = req.header("x-paystack-signature") ?? "";
+  const webhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET ?? "";
+  const modernSignature = req.header("paystack-signature") ?? "";
+  const legacySignature = req.header("x-paystack-signature") ?? "";
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
-  if ((!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) || !rawBody || !/^[0-9a-f]{128}$/i.test(signature)) {
-    return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
+  let signatureValid = false;
+
+  if (rawBody && modernSignature && webhookSecret.startsWith("whsec_")) {
+    let timestamp: number | null = null;
+    const signatures: string[] = [];
+    for (const part of modernSignature.split(",")) {
+      const separator = part.indexOf("=");
+      if (separator < 0) continue;
+      const key = part.slice(0, separator).trim();
+      const value = part.slice(separator + 1).trim();
+      if (key === "t") {
+        if (timestamp !== null || !/^\\d+$/.test(value)) {
+          timestamp = null;
+          signatures.length = 0;
+          break;
+        }
+        timestamp = Number(value);
+      } else if (key === "v1") {
+        const colon = value.indexOf(":");
+        if (colon > 0) signatures.push(value.slice(colon + 1));
+      }
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (timestamp !== null && Number.isSafeInteger(timestamp) && Math.abs(now - timestamp) <= 300 && signatures.length > 0) {
+      const expected = createHmac("sha512", webhookSecret).update(String(timestamp) + ".").update(rawBody).digest();
+      signatureValid = signatures.some(signature => {
+        if (!/^[0-9a-f]{128}$/.test(signature)) return false;
+        const supplied = Buffer.from(signature, "hex");
+        return supplied.length === expected.length && timingSafeEqual(expected, supplied);
+      });
+    }
+  } else if (rawBody && (secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_")) && /^[0-9a-f]{128}$/i.test(legacySignature)) {
+    const expected = createHmac("sha512", secretKey).update(rawBody).digest();
+    const supplied = Buffer.from(legacySignature, "hex");
+    signatureValid = supplied.length === expected.length && timingSafeEqual(expected, supplied);
   }
-  const expected = createHmac("sha512", secretKey).update(rawBody).digest("hex");
-  const supplied = Buffer.from(signature, "hex");
-  const expectedBuffer = Buffer.from(expected, "hex");
-  if (supplied.length !== expectedBuffer.length || !timingSafeEqual(expectedBuffer, supplied)) {
-    return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
-  }
+
+  if (!signatureValid) return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
 
   const event = req.body as Record<string, any>;
   if (event.event !== "charge.success") return res.status(200).json({ success: true, ignored: true });
