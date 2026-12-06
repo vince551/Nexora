@@ -1698,7 +1698,7 @@ app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
       const key = part.slice(0, separator).trim();
       const value = part.slice(separator + 1).trim();
       if (key === "t") {
-        if (timestamp !== null || !/^\\d+$/.test(value)) {
+        if (timestamp !== null || !/^\d+$/.test(value)) {
           timestamp = null;
           signatures.length = 0;
           break;
