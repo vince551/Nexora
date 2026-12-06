@@ -7,7 +7,7 @@ let server;
 let baseUrl;
 let billingInvoiceId = null;
 
-async function api(path, { token, organizationId, cookie, method = "GET", body } = {}) {
+async function api(path, { token, organizationId, cookie, method = "GET", body, headers: extraHeaders = {} } = {}) {
   const response = await fetch(baseUrl + path, {
     method,
     headers: {
@@ -15,6 +15,7 @@ async function api(path, { token, organizationId, cookie, method = "GET", body }
       ...(organizationId ? { "x-organization-id": organizationId } : {}),
       ...(cookie ? { cookie } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...extraHeaders,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -388,6 +389,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const priorIntasendKey = process.env.INTASEND_SECRET_KEY;
   const priorWebhookChallenge = process.env.INTASEND_WEBHOOK_CHALLENGE;
+  const priorPaystackKey = process.env.PAYSTACK_SECRET_KEY;
+  const priorPaystackWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
   const webhookChallenge = "ci-webhook-challenge-that-is-long-enough-2026";
   process.env.INTASEND_SECRET_KEY = "ISSecretKey_test_ci_only";
   process.env.INTASEND_WEBHOOK_CHALLENGE = webhookChallenge;
@@ -706,6 +709,142 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(blockedUnknownRetry.response.status, 409);
   assert.equal(blockedUnknownRetry.data.code, "PAYMENT_ALREADY_PENDING");
+
+
+  // Exercise Paystack M-Pesa initiation, signed webhook verification and
+  // subscription activation. Provider calls are mocked; CI never charges a phone.
+  const paystackSecret = "sk_test_ci_paystack_secret";
+  const paystackWebhookSecret = "whsec_ci_paystack_webhook_secret";
+  process.env.PAYSTACK_SECRET_KEY = paystackSecret;
+  process.env.PAYSTACK_WEBHOOK_SECRET = paystackWebhookSecret;
+  const paystackInvoice = await prisma.invoice.create({
+    data: {
+      organizationId: tenantB.organizationId,
+      subscriptionId: tenantBSubscription.id,
+      planId: starterPlan.id,
+      billingInterval: "MONTHLY",
+      invoiceNumber: "CI-PAYSTACK-SUCCESS-001",
+      status: "OPEN",
+      currency: "KES",
+      subtotal: 2499,
+      taxAmount: 0,
+      total: 2499,
+      description: "CI verified Paystack Starter subscription",
+      lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
+      billingSnapshot: { planCode: "starter", interval: "MONTHLY", billingEmail: "accounts-tenant-b@nexora.test" },
+      periodStart: new Date("2027-04-01T00:00:00.000Z"),
+      periodEnd: new Date("2027-04-30T23:59:59.999Z"),
+      dueDate: new Date("2027-03-08T00:00:00.000Z"),
+    },
+  });
+  const paystackFetch = globalThis.fetch;
+  let paystackChargeCalls = 0;
+  let paystackVerifyCalls = 0;
+  let paystackChargePayload;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "https://api.paystack.co/charge") {
+      paystackChargeCalls += 1;
+      paystackChargePayload = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(JSON.stringify({
+        status: true,
+        data: { reference: paystackChargePayload.reference, status: "send_otp", display_text: "Complete the M-Pesa prompt." },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.startsWith("https://api.paystack.co/transaction/verify/")) {
+      paystackVerifyCalls += 1;
+      const reference = decodeURIComponent(url.split("/").pop());
+      return new Response(JSON.stringify({
+        status: true,
+        data: { reference, amount: 249900, currency: "KES", status: "success", paid_at: "2027-03-01T10:00:00.000Z" },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return paystackFetch(input, init);
+  };
+  let paystackInitiated;
+  try {
+    paystackInitiated = await api(`/api/billing/invoices/${paystackInvoice.id}/pay/paystack/mpesa`, {
+      token: tenantB.token,
+      organizationId: tenantB.organizationId,
+      method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+  } finally {
+    globalThis.fetch = paystackFetch;
+  }
+  assert.equal(paystackInitiated.response.status, 201, JSON.stringify(paystackInitiated.data));
+  assert.equal(paystackChargeCalls, 1);
+  assert.equal(paystackChargePayload.amount, 249900, "Paystack receives KES in minor units.");
+  assert.equal(paystackChargePayload.currency, "KES");
+  assert.equal(paystackChargePayload.mobile_money.provider, "mpesa");
+  assert.equal(paystackChargePayload.mobile_money.phone, "254712345678");
+  const paystackPayment = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: paystackInvoice.id, provider: "PAYSTACK" },
+  });
+  assert.ok(paystackPayment, "Paystack must be stored as its own payment provider.");
+  assert.equal(paystackPayment.status, "PENDING");
+  assert.equal(paystackPayment.providerReference, paystackChargePayload.reference);
+
+  const paystackEvent = { event: "charge.success", data: { reference: paystackPayment.providerReference } };
+  const paystackTimestamp = Math.floor(Date.now() / 1000);
+  const paystackRawBody = JSON.stringify(paystackEvent);
+  const paystackSignature = createHmac("sha512", paystackWebhookSecret)
+    .update(String(paystackTimestamp) + ".")
+    .update(paystackRawBody)
+    .digest("hex");
+  const unsignedPaystackWebhook = await api("/api/webhooks/paystack", { method: "POST", body: paystackEvent });
+  assert.equal(unsignedPaystackWebhook.response.status, 401, "Unsigned Paystack events must be rejected.");
+
+  const originalVerifyFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).startsWith("https://api.paystack.co/transaction/verify/")) {
+      paystackVerifyCalls += 1;
+      const reference = decodeURIComponent(String(input).split("/").pop());
+      return new Response(JSON.stringify({
+        status: true,
+        data: { reference, amount: 249900, currency: "KES", status: "success", paid_at: "2027-03-01T10:00:00.000Z" },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalVerifyFetch(input, init);
+  };
+  let confirmedPaystackWebhook;
+  try {
+    confirmedPaystackWebhook = await api("/api/webhooks/paystack", {
+      method: "POST",
+      body: paystackEvent,
+      headers: { "paystack-signature": `t=${paystackTimestamp},v1=${paystackSignature}` },
+    });
+  } finally {
+    globalThis.fetch = originalVerifyFetch;
+  }
+  assert.equal(confirmedPaystackWebhook.response.status, 200, JSON.stringify(confirmedPaystackWebhook.data));
+  assert.equal(confirmedPaystackWebhook.data.confirmed, true);
+  assert.equal(paystackVerifyCalls, 1);
+  const settledPaystackPayment = await prisma.paymentRecord.findUnique({ where: { id: paystackPayment.id } });
+  assert.equal(settledPaystackPayment.provider, "PAYSTACK");
+  assert.equal(settledPaystackPayment.status, "SUCCEEDED");
+  const settledPaystackInvoice = await prisma.invoice.findUnique({ where: { id: paystackInvoice.id } });
+  assert.equal(settledPaystackInvoice.status, "PAID");
+  const paystackActivatedSubscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: tenantB.organizationId },
+  });
+  assert.equal(paystackActivatedSubscription.status, "ACTIVE");
+  assert.equal(paystackActivatedSubscription.planId, starterPlan.id);
+  assert.equal(paystackActivatedSubscription.currentPeriodEnd.toISOString(), paystackInvoice.periodEnd.toISOString());
+
+  const repeatedPaystackWebhook = await api("/api/webhooks/paystack", {
+    method: "POST",
+    body: paystackEvent,
+    headers: { "paystack-signature": `t=${paystackTimestamp},v1=${paystackSignature}` },
+  });
+  assert.equal(repeatedPaystackWebhook.response.status, 200);
+  assert.equal(repeatedPaystackWebhook.data.duplicate, true,
+    "Repeated Paystack webhooks must not reapply subscription periods.");
+
+  if (priorPaystackKey === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+  else process.env.PAYSTACK_SECRET_KEY = priorPaystackKey;
+  if (priorPaystackWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
+  else process.env.PAYSTACK_WEBHOOK_SECRET = priorPaystackWebhookSecret;
 
   if (priorIntasendKey === undefined) delete process.env.INTASEND_SECRET_KEY;
   else process.env.INTASEND_SECRET_KEY = priorIntasendKey;
