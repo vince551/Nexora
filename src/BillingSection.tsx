@@ -69,6 +69,8 @@ export default function BillingSection({ canManage, organizationId, companyName,
       if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
       setInvoices(invoiceResult.invoices);
+      setSubscription({ ...subscriptionResult.subscription, usage: subscriptionResult.usage });
+      setDowngradePlanId(current => current || plans.find(plan => plan.sortOrder < (plans.find(item => item.id === currentPlanId)?.sortOrder ?? 0))?.id || "");
     } catch (cause) {
       if (requestId === loadRequestId.current) {
         setError(cause instanceof Error ? cause.message : "Unable to load billing information.");
