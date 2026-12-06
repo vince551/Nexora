@@ -1222,7 +1222,7 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   const now = new Date();
   const cycleDays = billingInterval === "YEARLY" ? 365 : 30;
   const isPlanChange = targetPlan.id !== subscription.planId;
-  const periodStart = isPlanChange
+  const periodStart = isPlanChange && !isScheduledDowngrade
     ? now
     : subscription.currentPeriodEnd && subscription.currentPeriodEnd > now
       ? subscription.currentPeriodEnd
@@ -1743,7 +1743,7 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
             status: "ACTIVE",
             currentPeriodStart: payment.invoice.periodStart,
             currentPeriodEnd: payment.invoice.periodEnd,
-            canceledAt: null,
+            canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null,
           },
         });
         await tx.auditLog.create({
