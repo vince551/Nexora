@@ -951,7 +951,7 @@ async function settlePaystackPayment(payment: any, verified: any, actorUserId?: 
           status: "ACTIVE",
           currentPeriodStart: payment.invoice.periodStart,
           currentPeriodEnd: payment.invoice.periodEnd,
-          canceledAt: null,
+          canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null,
         },
       });
       await tx.auditLog.create({
@@ -1180,13 +1180,15 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   if (!profile) return res.status(400).json({ success: false, code: "BILLING_PROFILE_REQUIRED", message: "Save your company billing details before requesting an invoice." });
   if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") return res.status(409).json({ success: false, message: "An invoice cannot be generated for a canceled or expired subscription." });
 
+  if (subscription.cancelAtPeriodEnd) return res.status(409).json({ success: false, code: "CANCELLATION_SCHEDULED", message: "Resume your subscription before requesting a renewal invoice." });
   const targetPlan = request.data.planId
     ? await prisma.subscriptionPlan.findFirst({ where: { id: request.data.planId, isActive: true } })
-    : subscription.plan;
+    : subscription.pendingPlanId
+      ? await prisma.subscriptionPlan.findUnique({ where: { id: subscription.pendingPlanId } })
+      : subscription.plan;
   if (!targetPlan) return res.status(404).json({ success: false, message: "The selected subscription plan is unavailable." });
-  if (targetPlan.sortOrder < subscription.plan.sortOrder) {
-    return res.status(409).json({ success: false, code: "DOWNGRADE_REQUIRES_REVIEW", message: "Plan downgrades require a review by Nexora support so employee capacity and existing features are not interrupted." });
-  }
+  const isScheduledDowngrade = targetPlan.id === subscription.pendingPlanId;
+  if (targetPlan.sortOrder < subscription.plan.sortOrder && !isScheduledDowngrade) return res.status(409).json({ success: false, code: "DOWNGRADE_REQUIRES_SCHEDULE", message: "Schedule a downgrade from subscription settings so it takes effect at the end of the paid period." });
 
   const billingInterval = request.data.billingInterval ?? subscription.billingInterval;
   const amount = billingInterval === "YEARLY" ? targetPlan.yearlyPrice : targetPlan.monthlyPrice;
@@ -1237,16 +1239,16 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
       organizationId: req.organizationId!, subscriptionId: subscription.id, planId: targetPlan.id, billingInterval,
       invoiceNumber: `NX-${now.toISOString().slice(0,10).replace(/-/g,"")}-${randomUUID().slice(0,8).toUpperCase()}`,
       currency: targetPlan.currency, subtotal: amount, taxAmount: 0, total: amount,
-      description: `${targetPlan.name} ${billingInterval.toLowerCase()} subscription${isPlanChange ? " upgrade" : " renewal"}`,
+      description: `${targetPlan.name} ${billingInterval.toLowerCase()} subscription${isScheduledDowngrade ? " scheduled downgrade renewal" : isPlanChange ? " upgrade" : " renewal"}`,
       lineItems: [{ description: `${targetPlan.name} plan — ${billingInterval.toLowerCase()}`, quantity: 1, unitPrice: amount.toString(), total: amount.toString() }],
       billingSnapshot: { legalName: profile.legalName, billingEmail: profile.billingEmail, billingPhone: profile.billingPhone, address: profile.address, taxPin: profile.taxPin, billingContactName: profile.billingContactName },
       periodStart, periodEnd, issueDate: now, dueDate: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
     },
   });
   await prisma.auditLog.create({ data: {
-    organizationId: req.organizationId!, userId: req.userId!, action: isPlanChange ? "PLAN_UPGRADE_INVOICE_ISSUED" : "INVOICE_ISSUED",
+    organizationId: req.organizationId!, userId: req.userId!, action: isScheduledDowngrade ? "PLAN_DOWNGRADE_RENEWAL_INVOICE_ISSUED" : isPlanChange ? "PLAN_UPGRADE_INVOICE_ISSUED" : "INVOICE_ISSUED",
     entityType: "Invoice", entityId: invoice.id,
-    metadata: { invoiceNumber: invoice.invoiceNumber, planCode: targetPlan.code, billingInterval, total: invoice.total.toString(), currency: invoice.currency },
+    metadata: { invoiceNumber: invoice.invoiceNumber, planCode: targetPlan.code, billingInterval, total: invoice.total.toString(), currency: invoice.currency, scheduledDowngrade: isScheduledDowngrade },
   } });
   return res.status(201).json({ success: true, invoice: { ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString() } });
 }));
@@ -1823,7 +1825,7 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
     await tx.invoice.update({ where: { id: invoice.id }, data: { status: "PAID", paidAt: new Date() } });
     await tx.organizationSubscription.update({
       where: { id: invoice.subscriptionId },
-      data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
+      data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null },
     });
     await tx.platformAuditLog.create({ data: {
       actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
@@ -1871,13 +1873,59 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
 }));
 
+app.post("/api/subscription/cancel", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can manage subscription cancellation." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! } });
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (subscription.status !== "ACTIVE" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) return res.status(409).json({ success: false, code: "CANCELLATION_NOT_AVAILABLE", message: "Only an active paid subscription with a future period end can be scheduled for cancellation." });
+  if (subscription.cancelAtPeriodEnd) return res.json({ success: true, scheduled: true, currentPeriodEnd: subscription.currentPeriodEnd });
+  await prisma.$transaction(async tx => {
+    await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { cancelAtPeriodEnd: true, pendingPlanId: null } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_CANCELLATION_SCHEDULED", entityType: "OrganizationSubscription", entityId: subscription.id, metadata: { effectiveAt: subscription.currentPeriodEnd!.toISOString() } } });
+  });
+  return res.json({ success: true, scheduled: true, currentPeriodEnd: subscription.currentPeriodEnd });
+}));
+
+app.post("/api/subscription/resume", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can resume a subscription." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! } });
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (!subscription.cancelAtPeriodEnd) return res.json({ success: true, resumed: true, alreadyActive: true });
+  if (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) return res.status(409).json({ success: false, code: "CANCELLATION_ALREADY_EFFECTIVE", message: "The paid period has ended. Generate a renewal invoice to restore access." });
+  await prisma.$transaction(async tx => {
+    await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { cancelAtPeriodEnd: false } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_CANCELLATION_REVERSED", entityType: "OrganizationSubscription", entityId: subscription.id } });
+  });
+  return res.json({ success: true, resumed: true });
+}));
+
+app.post("/api/subscription/downgrade", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can schedule plan downgrades." });
+  const parsed = z.object({ planId: z.string().trim().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid plan." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: true } });
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (subscription.status !== "ACTIVE" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) return res.status(409).json({ success: false, code: "SUBSCRIPTION_NOT_ACTIVE", message: "Plan changes can only be scheduled during an active paid period." });
+  if (subscription.cancelAtPeriodEnd) return res.status(409).json({ success: false, code: "CANCELLATION_SCHEDULED", message: "Resume the scheduled cancellation before changing plans." });
+  const targetPlan = await prisma.subscriptionPlan.findFirst({ where: { id: parsed.data.planId, isActive: true } });
+  if (!targetPlan) return res.status(404).json({ success: false, message: "The selected plan is unavailable." });
+  if (targetPlan.sortOrder >= subscription.plan.sortOrder) return res.status(400).json({ success: false, code: "NOT_A_DOWNGRADE", message: "Choose a lower-tier plan. Upgrades are requested through a new invoice." });
+  const employees = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+  if (!subscription.isGrandfathered && targetPlan.maxEmployees !== null && employees > targetPlan.maxEmployees) return res.status(409).json({ success: false, code: "PLAN_CAPACITY_TOO_LOW", employees, employeeLimit: targetPlan.maxEmployees, message: `This workspace has ${employees} employees. Reduce the active employee count to ${targetPlan.maxEmployees} or fewer before scheduling this downgrade.` });
+  await prisma.$transaction(async tx => {
+    await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { pendingPlanId: targetPlan.id } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_DOWNGRADE_SCHEDULED", entityType: "OrganizationSubscription", entityId: subscription.id, metadata: { fromPlan: subscription.plan.code, toPlan: targetPlan.code, effectiveAt: subscription.currentPeriodEnd!.toISOString(), employees, employeeLimit: targetPlan.maxEmployees } } });
+  });
+  return res.json({ success: true, scheduled: true, effectiveAt: subscription.currentPeriodEnd, plan: { id: targetPlan.id, code: targetPlan.code, name: targetPlan.name, maxEmployees: targetPlan.maxEmployees } });
+}));
+
 app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view subscription and usage details." });
   }
   const subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: req.organizationId! },
-    include: { plan: true },
+    include: { plan: true, pendingPlan: true },
   });
   if (!subscription) return res.status(503).json({ success: false, message: "This workspace does not have a subscription record. Contact support." });
   const [employees, documentUsage] = await Promise.all([
@@ -1896,7 +1944,7 @@ app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async 
       currentPeriodStart: subscription.currentPeriodStart,
       currentPeriodEnd: subscription.currentPeriodEnd,
       trialEndsAt: subscription.trialEndsAt,
-      canceledAt: subscription.canceledAt,
+      canceledAt: subscription.canceledAt,\n      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,\n      pendingPlan: subscription.pendingPlan ? { id: subscription.pendingPlan.id, code: subscription.pendingPlan.code, name: subscription.pendingPlan.name, maxEmployees: subscription.pendingPlan.maxEmployees } : null,
       plan: {
         id: subscription.plan.id,
         code: subscription.plan.code,
