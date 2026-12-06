@@ -240,7 +240,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(downgradeInvoice.data.invoice.planId, starterPlan.id, "Renewal invoice honors the scheduled downgrade.");
   assert.ok(new Date(downgradeInvoice.data.invoice.periodStart).getTime() >= paidPeriodEnd.getTime(), "Scheduled downgrade starts after the paid period boundary.");
   await prisma.invoice.update({ where: { id: downgradeInvoice.data.invoice.id }, data: { status: "VOID" } });
-  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { pendingPlanId: null } });
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: starterPlan.id, pendingPlanId: null, currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) } });
 
   const starterPerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterPerformance.response.status, 200, "Starter unlocks basic performance management.");
