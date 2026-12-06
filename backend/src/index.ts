@@ -752,17 +752,41 @@ app.patch("/api/platform/subscriptions/:id", requireAuth, requirePlatformAdmin, 
 }));
 
 app.get("/api/platform/analytics", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers, subscriptionGroups, planGroups] = await Promise.all([
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const [organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers, subscriptionGroups, planGroups, activeSubscriptions, settledPayments, openInvoices, plans] = await Promise.all([
     prisma.organization.count(), prisma.user.count(), prisma.employee.count(),
     prisma.organization.count({ where: { isSuspended: true } }), prisma.user.count({ where: { isSuspended: true } }),
     prisma.organization.count({ where: { createdAt: { gte: since } } }), prisma.user.count({ where: { createdAt: { gte: since } } }),
     prisma.organizationSubscription.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.organizationSubscription.groupBy({ by: ["planId"], _count: { _all: true } }),
+    prisma.organizationSubscription.findMany({ where: { status: "ACTIVE" }, include: { plan: { select: { monthlyPrice: true, yearlyPrice: true, currency: true } } } }),
+    prisma.paymentRecord.findMany({ where: { status: "SUCCEEDED", createdAt: { gte: since } }, select: { amount: true, currency: true } }),
+    prisma.invoice.findMany({ where: { status: "OPEN" }, select: { total: true, currency: true, dueDate: true } }),
+    prisma.subscriptionPlan.findMany({ select: { id: true, code: true, name: true } }),
   ]);
-  const plans = await prisma.subscriptionPlan.findMany({ select: { id: true, code: true, name: true } });
-  return res.json({ success: true, generatedAt: new Date(), periodDays: 30,
+  const sumByCurrency = (rows: Array<{ currency: string; amount: any }>) => {
+    const totals = new Map<string, number>();
+    for (const row of rows) totals.set(row.currency, (totals.get(row.currency) ?? 0) + Number(row.amount));
+    return [...totals.entries()].map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 }));
+  };
+  const mrrRows = activeSubscriptions.map(subscription => ({
+    currency: subscription.plan.currency,
+    amount: Number(subscription.billingInterval === "YEARLY" ? subscription.plan.yearlyPrice ?? 0 : subscription.plan.monthlyPrice ?? 0) / (subscription.billingInterval === "YEARLY" ? 12 : 1),
+  }));
+  const mrrByCurrency = sumByCurrency(mrrRows);
+  const collected30dByCurrency = sumByCurrency(settledPayments.map(payment => ({ currency: payment.currency, amount: payment.amount })));
+  const outstandingByCurrency = sumByCurrency(openInvoices.map(invoice => ({ currency: invoice.currency, amount: invoice.total })));
+  const overdueByCurrency = sumByCurrency(openInvoices.filter(invoice => invoice.dueDate < now).map(invoice => ({ currency: invoice.currency, amount: invoice.total })));
+  return res.json({ success: true, generatedAt: now, periodDays: 30,
     totals: { organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers },
+    revenue: {
+      mrrByCurrency,
+      arrByCurrency: mrrByCurrency.map(item => ({ currency: item.currency, amount: Math.round(item.amount * 1200) / 100 })),
+      collected30dByCurrency,
+      outstandingByCurrency,
+      overdueByCurrency,
+    },
     subscriptionsByStatus: subscriptionGroups.map(item => ({ status: item.status, count: item._count._all })),
     subscriptionsByPlan: planGroups.map(item => ({ plan: plans.find(plan => plan.id === item.planId)?.name ?? "Unknown plan", code: plans.find(plan => plan.id === item.planId)?.code ?? "unknown", count: item._count._all })),
   });
