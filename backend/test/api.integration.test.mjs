@@ -700,6 +700,15 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(platformOverview.response.status, 200, JSON.stringify(platformOverview.data));
   assert.ok(platformOverview.data.metrics.organizations >= 2);
   assert.ok(platformOverview.data.plans.some(plan => plan.code === "free"));
+  const platformAnalytics = await api("/api/platform/analytics", { token: tenantA.token });
+  assert.equal(platformAnalytics.response.status, 200, JSON.stringify(platformAnalytics.data));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.mrrByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.arrByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.collected30dByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.outstandingByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.overdueByCurrency));
+  const deniedPlatformAnalytics = await api("/api/platform/analytics", { token: tenantB.token });
+  assert.equal(deniedPlatformAnalytics.response.status, 403, "Revenue analytics must remain restricted to the platform administrator.");
 
   const platformOrganizations = await api("/api/platform/organizations?search=CI%20Workspace", { token: tenantA.token });
   assert.equal(platformOrganizations.response.status, 200);
