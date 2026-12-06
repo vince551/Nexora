@@ -1992,6 +1992,36 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(upgradedSubscription.status, "ACTIVE");
   assert.equal(upgradedSubscription.planId, professionalPlanForBilling.id,
     "A successful Professional upgrade payment must activate the Professional plan.");
+  // Enforce Starter's ten-employee ceiling at the API boundary.
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: starterPlan.id },
+  });
+  await prisma.employee.createMany({
+    data: Array.from({ length: 10 }, (_, index) => ({
+      organizationId: tenantA.organizationId,
+      name: `Starter Seat ${index + 1}`,
+      email: `starter-seat-${index + 1}@nexora.test`,
+      jobTitle: "CI seat-limit test",
+    })),
+  });
+  const overLimitEmployee = await api("/api/employees", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { name: "Eleventh Starter Employee", email: "starter-seat-eleventh@nexora.test", jobTitle: "Blocked by plan limit" },
+  });
+  assert.equal(overLimitEmployee.response.status, 402, JSON.stringify(overLimitEmployee.data));
+  assert.equal(overLimitEmployee.data.code, "PLAN_LIMIT_REACHED");
+  assert.equal(overLimitEmployee.data.limit, 10);
+  await prisma.employee.deleteMany({
+    where: { organizationId: tenantA.organizationId, email: { startsWith: "starter-seat-" } },
+  });
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: professionalPlanForBilling.id },
+  });
+
   if (previousPaystackWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
   else process.env.PAYSTACK_WEBHOOK_SECRET = previousPaystackWebhookSecret;
   if (previousPaystackKey === undefined) delete process.env.PAYSTACK_SECRET_KEY;
