@@ -238,7 +238,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const downgradeInvoice = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
   assert.equal(downgradeInvoice.response.status, 201, JSON.stringify(downgradeInvoice.data));
   assert.equal(downgradeInvoice.data.invoice.planId, starterPlan.id, "Renewal invoice honors the scheduled downgrade.");
-  assert.ok(new Date(downgradeInvoice.data.invoice.periodStart).getTime() >= paidPeriodEnd.getTime(), "Scheduled downgrade starts after the paid period boundary.");
+  assert.ok(new Date(downgradeInvoice.data.invoice.periodStart).getTime() >= renewalBoundary.getTime(), "Scheduled downgrade renewal starts after the paid period boundary.");
   await prisma.invoice.update({ where: { id: downgradeInvoice.data.invoice.id }, data: { status: "VOID" } });
   await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: starterPlan.id, pendingPlanId: null, currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) } });
 
