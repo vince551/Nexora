@@ -1189,6 +1189,7 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
       : subscription.plan;
   if (!targetPlan) return res.status(404).json({ success: false, message: "The selected subscription plan is unavailable." });
   const isScheduledDowngrade = targetPlan.id === subscription.pendingPlanId;
+  if (isScheduledDowngrade && subscription.currentPeriodEnd && subscription.currentPeriodEnd > new Date()) return res.status(409).json({ success: false, code: "DOWNGRADE_RENEWAL_NOT_DUE", message: "The downgrade renewal invoice becomes available when the current paid period ends. Your existing plan remains active until then." });
   if (targetPlan.sortOrder < subscription.plan.sortOrder && !isScheduledDowngrade) return res.status(409).json({ success: false, code: "DOWNGRADE_REQUIRES_SCHEDULE", message: "Schedule a downgrade from subscription settings so it takes effect at the end of the paid period." });
 
   const billingInterval = request.data.billingInterval ?? subscription.billingInterval;
