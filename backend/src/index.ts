@@ -128,6 +128,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
   const isBillingRecoveryRequest =
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
+    (req.method === "POST" && req.path === "/api/subscription/resume") ||
     (req.method === "PUT" && req.path === "/api/billing/profile") ||
     (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && req.path.endsWith("/pay/mpesa"));
   if (isWriteRequest && !isBillingRecoveryRequest) {
@@ -1893,7 +1894,6 @@ app.post("/api/subscription/resume", requireAuth, requireOrganization, asyncRout
   const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! } });
   if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
   if (!subscription.cancelAtPeriodEnd) return res.json({ success: true, resumed: true, alreadyActive: true });
-  if (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) return res.status(409).json({ success: false, code: "CANCELLATION_ALREADY_EFFECTIVE", message: "The paid period has ended. Generate a renewal invoice to restore access." });
   await prisma.$transaction(async tx => {
     await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { cancelAtPeriodEnd: false } });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_CANCELLATION_REVERSED", entityType: "OrganizationSubscription", entityId: subscription.id } });
