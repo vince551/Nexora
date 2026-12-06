@@ -121,10 +121,28 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
 
   // Subscription expiry never deletes or hides tenant data. It switches the workspace
   // to read-only until billing is resolved, while overdue accounts receive a 7-day grace period.
-  const subscription = await prisma.organizationSubscription.findUnique({
+  let subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId },
-    select: { status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true },
+    select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
   });
+  const lifecycleNow = new Date();
+  if (subscription?.pendingPlanId && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= lifecycleNow &&
+      Number(subscription.pendingPlan?.monthlyPrice ?? 0) === 0 && Number(subscription.pendingPlan?.yearlyPrice ?? 0) === 0) {
+    await prisma.$transaction(async tx => {
+      const applied = await tx.organizationSubscription.updateMany({
+        where: { id: subscription!.id, pendingPlanId: subscription!.pendingPlanId, currentPeriodEnd: { lte: lifecycleNow } },
+        data: { planId: subscription!.pendingPlanId!, pendingPlanId: null, currentPeriodStart: lifecycleNow, currentPeriodEnd: null, status: "ACTIVE", cancelAtPeriodEnd: false },
+      });
+      if (applied.count === 1) await tx.auditLog.create({ data: {
+        organizationId, action: "FREE_PLAN_DOWNGRADE_APPLIED", entityType: "OrganizationSubscription", entityId: subscription!.id,
+        metadata: { planId: subscription!.pendingPlanId, effectiveAt: lifecycleNow.toISOString() },
+      } });
+    });
+    subscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId },
+      select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
+    });
+  }
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
   const isBillingRecoveryRequest =
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
@@ -1948,7 +1966,7 @@ app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async 
       trialEndsAt: subscription.trialEndsAt,
       canceledAt: subscription.canceledAt,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-      pendingPlan: subscription.pendingPlan ? { id: subscription.pendingPlan.id, code: subscription.pendingPlan.code, name: subscription.pendingPlan.name, maxEmployees: subscription.pendingPlan.maxEmployees } : null,
+      pendingPlan: subscription.pendingPlan ? { id: subscription.pendingPlan.id, code: subscription.pendingPlan.code, name: subscription.pendingPlan.name, maxEmployees: subscription.pendingPlan.maxEmployees, monthlyPrice: subscription.pendingPlan.monthlyPrice?.toString() ?? null, yearlyPrice: subscription.pendingPlan.yearlyPrice?.toString() ?? null } : null,
       plan: {
         id: subscription.plan.id,
         code: subscription.plan.code,
