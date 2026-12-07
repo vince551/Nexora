@@ -1795,218 +1795,115 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(invalidPhonePayment.response.status, 400,
     "Invalid phone numbers must be rejected before any payment provider request.");
 
-  const previousPaystackKey = process.env.PAYSTACK_SECRET_KEY;
-  process.env.PAYSTACK_SECRET_KEY = "sk_test_nexora_ci_only";
-  const originalPaystackFetch = globalThis.fetch;
-  let paystackChargeCalls = 0;
-  let paystackRequestBody;
+  const darajaEnvironment = {
+    MPESA_ENVIRONMENT: process.env.MPESA_ENVIRONMENT,
+    MPESA_CONSUMER_KEY: process.env.MPESA_CONSUMER_KEY,
+    MPESA_CONSUMER_SECRET: process.env.MPESA_CONSUMER_SECRET,
+    MPESA_BUSINESS_SHORTCODE: process.env.MPESA_BUSINESS_SHORTCODE,
+    MPESA_PASSKEY: process.env.MPESA_PASSKEY,
+    MPESA_CALLBACK_URL: process.env.MPESA_CALLBACK_URL,
+  };
+  process.env.MPESA_ENVIRONMENT = "sandbox";
+  process.env.MPESA_CONSUMER_KEY = "ci-daraja-consumer-key";
+  process.env.MPESA_CONSUMER_SECRET = "ci-daraja-consumer-secret";
+  process.env.MPESA_BUSINESS_SHORTCODE = "174379";
+  process.env.MPESA_PASSKEY = "ci-daraja-passkey";
+  process.env.MPESA_CALLBACK_URL = "https://nexora-api-hs9r.onrender.com/api/webhooks/daraja";
+  const originalDarajaFetch = globalThis.fetch;
+  let checkoutSequence = 0;
+  let latestCheckoutId = "";
+  let darajaStkCalls = 0;
   globalThis.fetch = async (input, init) => {
-    if (String(input) === "https://api.paystack.co/charge") {
-      paystackChargeCalls += 1;
-      paystackRequestBody = JSON.parse(String(init?.body ?? "{}"));
+    const url = String(input);
+    if (url.includes("/oauth/v1/generate?grant_type=client_credentials")) {
+      return new Response(JSON.stringify({ access_token: "ci-daraja-token", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.endsWith("/mpesa/stkpush/v1/processrequest")) {
+      darajaStkCalls += 1;
+      checkoutSequence += 1;
+      latestCheckoutId = `ws_CO_CI_${checkoutSequence}`;
       return new Response(JSON.stringify({
-        status: true,
-        message: "Charge attempted",
-        data: {
-          reference: paystackRequestBody.reference,
-          status: "pay_offline",
-          display_text: "Please check your phone to authorize the M-Pesa payment.",
-        },
+        ResponseCode: "0", ResponseDescription: "Success. Request accepted for processing",
+        MerchantRequestID: `ci-merchant-${checkoutSequence}`, CheckoutRequestID: latestCheckoutId,
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
-    return originalPaystackFetch(input, init);
+    if (url.endsWith("/mpesa/stkpushquery/v1/query")) {
+      const query = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(JSON.stringify({
+        ResponseCode: "0", ResultCode: 0, ResultDesc: "The service request is processed successfully.",
+        CheckoutRequestID: query.CheckoutRequestID,
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalDarajaFetch(input, init);
   };
-  let paystackInitiation;
-  try {
-    paystackInitiation = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/paystack/mpesa`, {
+  const completeDarajaPayment = async (invoiceId, expectedAmount) => {
+    const initiation = await api(`/api/billing/invoices/${invoiceId}/pay/daraja`, {
       token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
       body: { phoneNumber: "0712345678" },
     });
-  } finally {
-    globalThis.fetch = originalPaystackFetch;
-  }
-  assert.equal(paystackInitiation.response.status, 201, JSON.stringify(paystackInitiation.data));
-  assert.equal(paystackChargeCalls, 1, "Paystack must receive exactly one charge request.");
-  assert.equal(paystackRequestBody.currency, "KES");
-  assert.equal(paystackRequestBody.amount, 249900, "Paystack amounts must be sent in minor units.");
-  assert.equal(paystackRequestBody.mobile_money.provider, "mpesa");
-  assert.equal(paystackRequestBody.mobile_money.phone, "254712345678");
-  assert.equal(paystackRequestBody.email, "billing@nexora.test");
-  const paystackPayment = await prisma.paymentRecord.findFirst({
-    where: { invoiceId: invoiceRequest.data.invoice.id, provider: "PAYSTACK", status: "PENDING" },
-  });
-  assert.equal(paystackPayment.providerReference, paystackRequestBody.reference);
-  assert.equal(paystackPayment.metadata.provider, "PAYSTACK");
-  const duplicatePaystackAttempt = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/paystack/mpesa`, {
-    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { phoneNumber: "0712345678" },
-  });
-  assert.equal(duplicatePaystackAttempt.response.status, 409);
-  assert.equal(duplicatePaystackAttempt.data.code, "PAYMENT_ALREADY_PENDING");
-  assert.equal(paystackChargeCalls, 1, "A duplicate attempt must not contact Paystack again.");
-  const unsignedPaystackWebhook = await api("/api/webhooks/paystack", {
-    method: "POST",
-    body: { event: "charge.success", data: { reference: paystackPayment.providerReference } },
-  });
-  assert.equal(unsignedPaystackWebhook.response.status, 401,
-    "Paystack webhooks without a valid signature must be rejected.");
-  const previousPaystackWebhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
-  process.env.PAYSTACK_WEBHOOK_SECRET = "whsec_nexora_ci_webhook_secret";
-  const signedWebhookPayload = { event: "charge.success", data: { reference: "NEXORA-WEBHOOK-SIGNATURE-TEST" } };
-  const signedWebhookBody = JSON.stringify(signedWebhookPayload);
-  const signedWebhookTimestamp = Math.floor(Date.now() / 1000);
-  const signedWebhookDigest = createHmac("sha512", process.env.PAYSTACK_WEBHOOK_SECRET)
-    .update(String(signedWebhookTimestamp) + ".")
-    .update(Buffer.from(signedWebhookBody))
-    .digest("hex");
-  const signedPaystackWebhook = await fetch(baseUrl + "/api/webhooks/paystack", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "paystack-signature": `t=${signedWebhookTimestamp},v1=whk_ci:${signedWebhookDigest}`,
-    },
-    body: signedWebhookBody,
-  });
-  assert.equal(signedPaystackWebhook.status, 503,
-    "A valid timestamped Paystack signature must pass authentication before an unknown reference is reconciled.");
-  // Verify the actual Paystack payment reference before settling the invoice.
-  const successfulPaystackEvent = { event: "charge.success", data: { reference: paystackPayment.providerReference } };
-  const successfulWebhookTimestamp = Math.floor(Date.now() / 1000);
-  const successfulWebhookBody = JSON.stringify(successfulPaystackEvent);
-  const successfulWebhookDigest = createHmac("sha512", process.env.PAYSTACK_WEBHOOK_SECRET)
-    .update(String(successfulWebhookTimestamp) + ".")
-    .update(Buffer.from(successfulWebhookBody))
-    .digest("hex");
-  const originalVerifyFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    if (String(input).startsWith("https://api.paystack.co/transaction/verify/")) {
-      const reference = decodeURIComponent(String(input).split("/").pop());
-      return new Response(JSON.stringify({
-        status: true,
-        data: { reference, amount: 249900, currency: "KES", status: "success", paid_at: "2026-12-06T10:00:00.000Z" },
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    return originalVerifyFetch(input, init);
-  };
-  let settledPaystackWebhook;
-  try {
-    settledPaystackWebhook = await api("/api/webhooks/paystack", {
-      method: "POST",
-      body: successfulPaystackEvent,
-      headers: { "paystack-signature": `t=${successfulWebhookTimestamp},v1=whk_ci:${successfulWebhookDigest}` },
-    });
-  } finally {
-    globalThis.fetch = originalVerifyFetch;
-  }
-  assert.equal(settledPaystackWebhook.response.status, 200, JSON.stringify(settledPaystackWebhook.data));
-  assert.equal(settledPaystackWebhook.data.confirmed, true);
-  const confirmedPaystackPayment = await prisma.paymentRecord.findUnique({ where: { id: paystackPayment.id } });
-  assert.equal(confirmedPaystackPayment.status, "SUCCEEDED");
-  assert.equal(confirmedPaystackPayment.provider, "PAYSTACK");
-  const confirmedPaystackInvoice = await prisma.invoice.findUnique({ where: { id: invoiceRequest.data.invoice.id } });
-  assert.equal(confirmedPaystackInvoice.status, "PAID");
-  const confirmedPaystackSubscription = await prisma.organizationSubscription.findUnique({
-    where: { organizationId: tenantA.organizationId },
-  });
-  assert.equal(confirmedPaystackSubscription.status, "ACTIVE");
-  assert.equal(confirmedPaystackSubscription.planId, starterPlan.id);
-  const repeatedSuccessfulPaystackWebhook = await api("/api/webhooks/paystack", {
-    method: "POST",
-    body: successfulPaystackEvent,
-    headers: { "paystack-signature": `t=${successfulWebhookTimestamp},v1=whk_ci:${successfulWebhookDigest}` },
-  });
-  assert.equal(repeatedSuccessfulPaystackWebhook.response.status, 200);
-  assert.equal(repeatedSuccessfulPaystackWebhook.data.duplicate, true,
-    "A repeated successful Paystack webhook must not settle the invoice twice.");
-
-  // Verify a paid Starter workspace can upgrade to Professional only after
-  // the new invoice is successfully settled through Paystack.
-  const professionalUpgradeInvoice = await api("/api/billing/invoices", {
-    token: tenantA.token,
-    organizationId: tenantA.organizationId,
-    method: "POST",
-    body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
-  });
-  assert.equal(professionalUpgradeInvoice.response.status, 201, JSON.stringify(professionalUpgradeInvoice.data));
-  assert.equal(Number(professionalUpgradeInvoice.data.invoice.total), 7999);
-  assert.equal(professionalUpgradeInvoice.data.invoice.status, "OPEN");
-  const upgradeInvoiceId = professionalUpgradeInvoice.data.invoice.id;
-  const originalUpgradeFetch = globalThis.fetch;
-  let upgradeChargeBody;
-  globalThis.fetch = async (input, init) => {
-    if (String(input) === "https://api.paystack.co/charge") {
-      upgradeChargeBody = JSON.parse(String(init?.body ?? "{}"));
-      return new Response(JSON.stringify({
-        status: true,
-        message: "Charge attempted",
-        data: { reference: upgradeChargeBody.reference, status: "pay_offline" },
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    if (String(input).startsWith("https://api.paystack.co/transaction/verify/")) {
-      const reference = decodeURIComponent(String(input).split("/").pop());
-      return new Response(JSON.stringify({
-        status: true,
-        data: { reference, amount: 799900, currency: "KES", status: "success", paid_at: new Date().toISOString() },
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    return originalUpgradeFetch(input, init);
-  };
-  let upgradeInitiation;
-  try {
-    upgradeInitiation = await api(`/api/billing/invoices/${upgradeInvoiceId}/pay/paystack/mpesa`, {
-      token: tenantA.token,
-      organizationId: tenantA.organizationId,
-      method: "POST",
+    assert.equal(initiation.response.status, 201, JSON.stringify(initiation.data));
+    assert.equal(initiation.data.payment.checkoutRequestId, latestCheckoutId);
+    const duplicate = await api(`/api/billing/invoices/${invoiceId}/pay/daraja`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
       body: { phoneNumber: "0712345678" },
     });
-  } finally {
-    globalThis.fetch = originalUpgradeFetch;
-  }
-  assert.equal(upgradeInitiation.response.status, 201, JSON.stringify(upgradeInitiation.data));
-  assert.equal(upgradeChargeBody.amount, 799900);
-  const upgradePayment = await prisma.paymentRecord.findFirst({
-    where: { invoiceId: upgradeInvoiceId, provider: "PAYSTACK", status: "PENDING" },
-  });
-  assert.ok(upgradePayment);
-  const upgradeEvent = { event: "charge.success", data: { reference: upgradePayment.providerReference } };
-  const upgradeTimestamp = Math.floor(Date.now() / 1000);
-  const upgradeBody = JSON.stringify(upgradeEvent);
-  const upgradeDigest = createHmac("sha512", process.env.PAYSTACK_WEBHOOK_SECRET)
-    .update(String(upgradeTimestamp) + ".")
-    .update(Buffer.from(upgradeBody))
-    .digest("hex");
-  globalThis.fetch = async (input, init) => {
-    if (String(input).startsWith("https://api.paystack.co/transaction/verify/")) {
-      const reference = decodeURIComponent(String(input).split("/").pop());
-      return new Response(JSON.stringify({
-        status: true,
-        data: { reference, amount: 799900, currency: "KES", status: "success", paid_at: new Date().toISOString() },
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    return originalUpgradeFetch(input, init);
-  };
-  let upgradeWebhook;
-  try {
-    upgradeWebhook = await fetch(baseUrl + "/api/webhooks/paystack", {
+    assert.equal(duplicate.response.status, 409);
+    assert.equal(duplicate.data.code, "PAYMENT_ALREADY_PENDING");
+    const callback = await api("/api/webhooks/daraja", {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "paystack-signature": `t=${upgradeTimestamp},v1=whk_ci:${upgradeDigest}`,
-      },
-      body: upgradeBody,
+      body: { Body: { stkCallback: {
+        MerchantRequestID: `ci-merchant-${checkoutSequence}`,
+        CheckoutRequestID: latestCheckoutId, ResultCode: 0,
+        ResultDesc: "The service request is processed successfully.",
+        CallbackMetadata: { Item: [
+          { Name: "Amount", Value: expectedAmount },
+          { Name: "MpesaReceiptNumber", Value: `CIReceipt${checkoutSequence}` },
+          { Name: "PhoneNumber", Value: 254712345678 },
+        ] },
+      } } },
     });
+    assert.equal(callback.response.status, 200, JSON.stringify(callback.data));
+    assert.equal(callback.data.confirmed, true);
+    const payment = await prisma.paymentRecord.findFirst({
+      where: { invoiceId, provider: "MPESA" }, orderBy: { createdAt: "desc" },
+    });
+    assert.equal(payment.status, "SUCCEEDED");
+    assert.equal(payment.metadata.provider, "DARAJA");
+    const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+    assert.equal(invoice.status, "PAID");
+    return invoice;
+  };
+
+  try {
+    await completeDarajaPayment(invoiceRequest.data.invoice.id, 2499);
+    const paidStarterSubscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId: tenantA.organizationId },
+    });
+    assert.equal(paidStarterSubscription.status, "ACTIVE");
+    assert.equal(paidStarterSubscription.planId, starterPlan.id);
+
+    const professionalUpgradeInvoice = await api("/api/billing/invoices", {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
+    });
+    assert.equal(professionalUpgradeInvoice.response.status, 201, JSON.stringify(professionalUpgradeInvoice.data));
+    assert.equal(Number(professionalUpgradeInvoice.data.invoice.total), 7999);
+    await completeDarajaPayment(professionalUpgradeInvoice.data.invoice.id, 7999);
+    const upgradedSubscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId: tenantA.organizationId },
+    });
+    assert.equal(upgradedSubscription.status, "ACTIVE");
+    assert.equal(upgradedSubscription.planId, professionalPlanForBilling.id,
+      "A verified Daraja payment must activate the selected Professional plan.");
+    assert.equal(darajaStkCalls, 2, "Only one STK Push should be initiated for each invoice.");
   } finally {
-    globalThis.fetch = originalUpgradeFetch;
+    globalThis.fetch = originalDarajaFetch;
+    for (const [key, value] of Object.entries(darajaEnvironment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
-  assert.equal(upgradeWebhook.status, 200, await upgradeWebhook.text());
-  const upgradedInvoice = await prisma.invoice.findUnique({ where: { id: upgradeInvoiceId } });
-  assert.equal(upgradedInvoice.status, "PAID");
-  const upgradedSubscription = await prisma.organizationSubscription.findUnique({
-    where: { organizationId: tenantA.organizationId },
-  });
-  assert.equal(upgradedSubscription.status, "ACTIVE");
-  assert.equal(upgradedSubscription.planId, professionalPlanForBilling.id,
-    "A successful Professional upgrade payment must activate the Professional plan.");
+
   // Enforce Starter's ten-employee ceiling at the API boundary.
   await prisma.organizationSubscription.update({
     where: { organizationId: tenantA.organizationId },
@@ -2037,10 +1934,6 @@ test("health check, request protections, tenant isolation, asset custody and rol
     data: { planId: professionalPlanForBilling.id },
   });
 
-  if (previousPaystackWebhookSecret === undefined) delete process.env.PAYSTACK_WEBHOOK_SECRET;
-  else process.env.PAYSTACK_WEBHOOK_SECRET = previousPaystackWebhookSecret;
-  if (previousPaystackKey === undefined) delete process.env.PAYSTACK_SECRET_KEY;
-  else process.env.PAYSTACK_SECRET_KEY = previousPaystackKey;
   const leaveBalances = await api("/api/leave-balances?year=2026", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(leaveBalances.response.status, 200, JSON.stringify(leaveBalances.data));
   assert.ok(leaveBalances.data.balances.some(item => item.employee.id === employeeA.data.employee.id));
