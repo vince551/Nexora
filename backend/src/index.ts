@@ -1269,6 +1269,11 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   const phoneNumber = normalizeKenyanPhone(parsed.data.phoneNumber);
   const reservation = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
+    const payableInvoice = await tx.invoice.findFirst({
+      where: { id: invoice.id, organizationId: req.organizationId!, status: "OPEN" },
+      select: { id: true },
+    });
+    if (!payableInvoice) return { created: false as const, invalidInvoice: true as const };
     const existing = await tx.paymentRecord.findFirst({
       where: { invoiceId: invoice.id, provider: "MPESA", status: "PENDING" },
       orderBy: { createdAt: "desc" }, select: { id: true },
@@ -1286,6 +1291,10 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
       metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: payment.id },
     } });
     return { created: true as const, paymentId: payment.id };
+  });
+  if ("invalidInvoice" in reservation) return res.status(409).json({
+    success: false, code: "INVOICE_NOT_PAYABLE",
+    message: "This invoice is no longer open. Refresh billing records before starting a payment.",
   });
   if (!reservation.created) return res.status(409).json({
     success: false, code: "PAYMENT_ALREADY_PENDING",
