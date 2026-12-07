@@ -2010,7 +2010,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   // Enforce Starter's ten-employee ceiling at the API boundary.
   await prisma.organizationSubscription.update({
     where: { organizationId: tenantA.organizationId },
-    data: { planId: starterPlan.id },
+    data: { planId: starterPlan.id, isGrandfathered: false },
   });
   await prisma.employee.createMany({
     data: Array.from({ length: 10 }, (_, index) => ({
