@@ -1068,7 +1068,7 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can reconcile subscription payments." });
   const invoice = await prisma.invoice.findFirst({
     where: { id: req.params.id, organizationId: req.organizationId! },
-    include: { payments: { where: { provider: { in: ["MPESA", "PAYSTACK"] }, status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
+    include: { payments: { where: { provider: "MPESA", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } },
   });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
   if (invoice.status === "PAID") return res.json({ success: true, state: "SUCCESS", alreadyPaid: true });
