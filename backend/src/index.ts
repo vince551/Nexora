@@ -923,8 +923,10 @@ function darajaCallbackUrl() {
   const configured = process.env.MPESA_CALLBACK_URL ??
     `${(process.env.PUBLIC_API_URL ?? "https://nexora-api-hs9r.onrender.com").replace(/\/+$/, "")}/api/webhooks/daraja`;
   const parsed = new URL(configured);
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
-    throw new Error("MPESA_CALLBACK_URL must be a public HTTPS URL.");
+  const callbackPath = parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname;
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || callbackPath !== "/api/webhooks/daraja" ||
+      ["localhost", "127.0.0.1"].includes(parsed.hostname.toLowerCase())) {
+    throw new Error("MPESA_CALLBACK_URL must be a public HTTPS URL ending in /api/webhooks/daraja.");
   }
   return parsed.toString();
 }
