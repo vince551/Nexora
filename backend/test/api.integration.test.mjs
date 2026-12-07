@@ -715,11 +715,20 @@ test("health check, request protections, tenant isolation, asset custody and rol
   if (priorWebhookChallenge === undefined) delete process.env.INTASEND_WEBHOOK_CHALLENGE;
   else process.env.INTASEND_WEBHOOK_CHALLENGE = priorWebhookChallenge;
 
-  const recordedPayment = await api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
-    token: tenantA.token, method: "POST",
-    body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
-  });
-  assert.equal(recordedPayment.response.status, 201, JSON.stringify(recordedPayment.data));
+  const manualSettlementAttempts = await Promise.all([
+    api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
+      token: tenantA.token, method: "POST",
+      body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
+    }),
+    api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
+      token: tenantA.token, method: "POST",
+      body: { providerReference: "CI-MPESA-TEST-REF-002", amount: 2499, notes: "Concurrent settlement attempt" },
+    }),
+  ]);
+  assert.deepEqual(manualSettlementAttempts.map(result => result.response.status).sort(), [201, 409],
+    "Concurrent manual settlement attempts must result in exactly one payment and one conflict.");
+  const recordedPayment = manualSettlementAttempts.find(result => result.response.status === 201);
+  assert.ok(recordedPayment, "Exactly one manual settlement should succeed.");
   const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
   assert.equal(paidInvoices.data.invoices[0].payments.length, 2,
