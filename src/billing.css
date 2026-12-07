@@ -25,3 +25,16 @@
 @media(max-width:700px){.billing-heading-identity{align-items:flex-start;flex-direction:column;gap:10px}}
 
 .billing-reconcile-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;background:#f8fafc;color:#1e293b;font-size:11px;font-weight:750;cursor:pointer;white-space:nowrap}.billing-reconcile-button:disabled{opacity:.6;cursor:wait}
+
+
+/* Stable invoice columns: constrain each cell and scroll instead of allowing overlap. */
+.billing-table{min-width:1060px;table-layout:fixed}
+.billing-table th:first-child,.billing-table td:first-child{width:250px;min-width:250px;white-space:normal;overflow-wrap:anywhere}
+.billing-table th:nth-child(2),.billing-table td:nth-child(2){width:100px}
+.billing-table th:nth-child(3),.billing-table td:nth-child(3){width:100px}
+.billing-table th:nth-child(4),.billing-table td:nth-child(4){width:130px;min-width:130px}
+.billing-table th:nth-child(5),.billing-table td:nth-child(5){width:105px;min-width:105px}
+.billing-table th:nth-child(6),.billing-table td:nth-child(6){width:235px;min-width:235px;white-space:normal;overflow-wrap:anywhere}
+.billing-table th:last-child,.billing-table td:last-child{width:110px;min-width:110px}
+.billing-table td:first-child small{overflow-wrap:anywhere;white-space:normal}
+.billing-table td:nth-child(2),.billing-table td:nth-child(3),.billing-table td:nth-child(4),.billing-table td:nth-child(5),.billing-table td:last-child{white-space:nowrap}
