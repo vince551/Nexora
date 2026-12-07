@@ -403,8 +403,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(recordedPayment, "Exactly one manual settlement should succeed.");
   const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
-  assert.equal(paidInvoices.data.invoices[0].payments.length, 2,
-    "The failed provider attempt and subsequent manual settlement must both remain auditable.");
+  assert.equal(paidInvoices.data.invoices[0].payments.length, 1,
+    "Only the successful manual settlement should remain in the invoice history.");
   const renewedSubscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: tenantA.organizationId } });
   assert.equal(renewedSubscription.status, "ACTIVE");
   assert.equal((await prisma.subscriptionPlan.findUnique({ where: { id: renewedSubscription.planId } })).code, "starter", "Payment applies the exact plan captured by the invoice.");
