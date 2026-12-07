@@ -1814,6 +1814,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   let checkoutSequence = 0;
   let latestCheckoutId = "";
   let darajaStkCalls = 0;
+  let darajaQueryResultCode = 0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (url.includes("/oauth/v1/generate?grant_type=client_credentials")) {
@@ -1831,7 +1832,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     if (url.endsWith("/mpesa/stkpushquery/v1/query")) {
       const query = JSON.parse(String(init?.body ?? "{}"));
       return new Response(JSON.stringify({
-        ResponseCode: "0", ResultCode: 0, ResultDesc: "The service request is processed successfully.",
+        ResponseCode: "0", ResultCode: darajaQueryResultCode, ResultDesc: "The service request is processed successfully.",
         CheckoutRequestID: query.CheckoutRequestID,
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -1850,19 +1851,26 @@ test("health check, request protections, tenant isolation, asset custody and rol
     });
     assert.equal(duplicate.response.status, 409);
     assert.equal(duplicate.data.code, "PAYMENT_ALREADY_PENDING");
-    const callback = await api("/api/webhooks/daraja", {
-      method: "POST",
-      body: { Body: { stkCallback: {
-        MerchantRequestID: `ci-merchant-${checkoutSequence}`,
-        CheckoutRequestID: latestCheckoutId, ResultCode: 0,
-        ResultDesc: "The service request is processed successfully.",
-        CallbackMetadata: { Item: [
-          { Name: "Amount", Value: expectedAmount },
-          { Name: "MpesaReceiptNumber", Value: `CIReceipt${checkoutSequence}` },
-          { Name: "PhoneNumber", Value: 254712345678 },
-        ] },
-      } } },
+    const callbackPayload = { Body: { stkCallback: {
+      MerchantRequestID: `ci-merchant-${checkoutSequence}`,
+      CheckoutRequestID: latestCheckoutId, ResultCode: 0,
+      ResultDesc: "The service request is processed successfully.",
+      CallbackMetadata: { Item: [
+        { Name: "Amount", Value: expectedAmount },
+        { Name: "MpesaReceiptNumber", Value: `CIReceipt${checkoutSequence}` },
+        { Name: "PhoneNumber", Value: 254712345678 },
+      ] },
+    } } };
+    darajaQueryResultCode = 1032;
+    const conflictingCallback = await api("/api/webhooks/daraja", { method: "POST", body: callbackPayload });
+    assert.equal(conflictingCallback.response.status, 503,
+      "A successful callback must not settle a payment when the Daraja transaction query disagrees.");
+    const stillPending = await prisma.paymentRecord.findFirst({
+      where: { invoiceId, provider: "MPESA" }, orderBy: { createdAt: "desc" },
     });
+    assert.equal(stillPending.status, "PENDING");
+    darajaQueryResultCode = 0;
+    const callback = await api("/api/webhooks/daraja", { method: "POST", body: callbackPayload });
     assert.equal(callback.response.status, 200, JSON.stringify(callback.data));
     assert.equal(callback.data.confirmed, true);
     const payment = await prisma.paymentRecord.findFirst({
