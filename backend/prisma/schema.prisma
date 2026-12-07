@@ -664,7 +664,6 @@ enum InvoiceStatus {
 enum PaymentProvider {
   MANUAL
   MPESA
-  PAYSTACK
   CARD
 }
 
