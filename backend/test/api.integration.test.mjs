@@ -405,6 +405,31 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
   assert.equal(paidInvoices.data.invoices[0].payments.length, 1,
     "Only the successful manual settlement should remain in the invoice history.");
+  const sourceInvoice = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
+  assert.ok(sourceInvoice);
+  const legacyPeriodStart = new Date(Date.now() + 60_000);
+  const legacyPeriodEnd = new Date(legacyPeriodStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const legacyInvoice = await prisma.invoice.create({ data: {
+    organizationId: sourceInvoice.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+    billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-LEGACY-CLOSE-" + Date.now(), status: "OPEN",
+    currency: sourceInvoice.currency, subtotal: sourceInvoice.subtotal, taxAmount: sourceInvoice.taxAmount, total: sourceInvoice.total,
+    description: "CI legacy Paystack invoice", lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+    periodStart: legacyPeriodStart, periodEnd: legacyPeriodEnd, issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  } });
+  const legacyPayment = await prisma.paymentRecord.create({ data: {
+    organizationId: tenantA.organizationId, invoiceId: legacyInvoice.id, provider: "CARD", status: "PENDING",
+    amount: legacyInvoice.total, currency: legacyInvoice.currency, metadata: { provider: "PAYSTACK", provider_state: "PENDING" },
+  } });
+  const closedLegacyInvoice = await api(`/api/billing/invoices/${legacyInvoice.id}/close-legacy`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(closedLegacyInvoice.response.status, 200, JSON.stringify(closedLegacyInvoice.data));
+  assert.equal((await prisma.invoice.findUnique({ where: { id: legacyInvoice.id } })).status, "VOID");
+  assert.equal((await prisma.paymentRecord.findUnique({ where: { id: legacyPayment.id } })).status, "FAILED");
+  const paidInvoiceCloseDenied = await api(`/api/billing/invoices/${billingInvoiceId}/close-legacy`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(paidInvoiceCloseDenied.response.status, 409, "Legacy closure must never alter a paid invoice.");
   const renewedSubscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: tenantA.organizationId } });
   assert.equal(renewedSubscription.status, "ACTIVE");
   assert.equal((await prisma.subscriptionPlan.findUnique({ where: { id: renewedSubscription.planId } })).code, "starter", "Payment applies the exact plan captured by the invoice.");
