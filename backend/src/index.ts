@@ -1110,7 +1110,7 @@ app.post("/api/billing/invoices/:id/close-legacy", requireAuth, requireOrganizat
     if (invoice.status === "PAID") return { error: "ALREADY_PAID" as const };
     if (invoice.status === "VOID") return { closed: true as const, alreadyClosed: true };
     if (invoice.payments.some(payment => payment.status === "SUCCEEDED")) return { error: "PAYMENT_SUCCEEDED" as const };
-    if (invoice.payments.some(payment => { const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {}; return metadata.provider === "DARAJA"; })) return { error: "DARAJA_ATTEMPT_EXISTS" as const };
+    if (invoice.payments.some(payment => { const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {}; return metadata.provider === "DARAJA" && payment.status !== "FAILED"; })) return { error: "DARAJA_ATTEMPT_EXISTS" as const };
     await tx.paymentRecord.updateMany({ where: { invoiceId: invoice.id, status: "PENDING" }, data: { status: "FAILED", notes: "Legacy payment attempt closed by workspace owner before switching to Safaricom Daraja." } });
     await tx.invoice.update({ where: { id: invoice.id }, data: { status: "VOID" } });
     await tx.auditLog.create({ data: { organizationId: invoice.organizationId, userId: req.userId!, action: "LEGACY_INVOICE_CLOSED_FOR_DARAJA", entityType: "Invoice", entityId: invoice.id, metadata: { invoiceNumber: invoice.invoiceNumber, paymentRecordsClosed: invoice.payments.filter(payment => payment.status === "PENDING").length } } });
