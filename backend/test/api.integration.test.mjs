@@ -430,6 +430,45 @@ test("health check, request protections, tenant isolation, asset custody and rol
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
   });
   assert.equal(paidInvoiceCloseDenied.response.status, 409, "Legacy closure must never alter a paid invoice.");
+  const failedDarajaInvoice = await prisma.invoice.create({ data: {
+    organizationId: sourceInvoice.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+    billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-DARAJA-FAILED-CLOSE-" + Date.now(), status: "OPEN",
+    currency: sourceInvoice.currency, subtotal: sourceInvoice.subtotal, taxAmount: sourceInvoice.taxAmount, total: sourceInvoice.total,
+    description: "CI failed Daraja invoice", lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+    periodStart: new Date(Date.now() + 120_000), periodEnd: new Date(Date.now() + 31 * 24 * 60 * 60 * 1000),
+    issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  } });
+  const failedDarajaPayment = await prisma.paymentRecord.create({ data: {
+    organizationId: tenantA.organizationId, invoiceId: failedDarajaInvoice.id, provider: "MPESA", status: "FAILED",
+    amount: failedDarajaInvoice.total, currency: failedDarajaInvoice.currency,
+    providerReference: "ws_CO_CI_FAILED_" + Date.now(),
+    metadata: { provider: "DARAJA", provider_state: "FAILED", checkout_request_id: "ws_CO_CI_FAILED_" + Date.now() },
+    notes: "Safaricom confirmed the STK Push did not complete.",
+  } });
+  const closedFailedDarajaInvoice = await api(`/api/billing/invoices/${failedDarajaInvoice.id}/close-legacy`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(closedFailedDarajaInvoice.response.status, 200, JSON.stringify(closedFailedDarajaInvoice.data));
+  assert.equal((await prisma.invoice.findUnique({ where: { id: failedDarajaInvoice.id } })).status, "VOID");
+  assert.equal((await prisma.paymentRecord.findUnique({ where: { id: failedDarajaPayment.id } })).status, "FAILED");
+  const pendingDarajaInvoice = await prisma.invoice.create({ data: {
+    organizationId: sourceInvoice.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+    billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-DARAJA-PENDING-CLOSE-" + Date.now(), status: "OPEN",
+    currency: sourceInvoice.currency, subtotal: sourceInvoice.subtotal, taxAmount: sourceInvoice.taxAmount, total: sourceInvoice.total,
+    description: "CI pending Daraja invoice", lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+    periodStart: new Date(Date.now() + 180_000), periodEnd: new Date(Date.now() + 32 * 24 * 60 * 60 * 1000),
+    issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  } });
+  await prisma.paymentRecord.create({ data: {
+    organizationId: tenantA.organizationId, invoiceId: pendingDarajaInvoice.id, provider: "MPESA", status: "PENDING",
+    amount: pendingDarajaInvoice.total, currency: pendingDarajaInvoice.currency,
+    providerReference: "ws_CO_CI_PENDING_" + Date.now(),
+    metadata: { provider: "DARAJA", provider_state: "PENDING", checkout_request_id: "ws_CO_CI_PENDING_" + Date.now() },
+  } });
+  const pendingDarajaCloseDenied = await api(`/api/billing/invoices/${pendingDarajaInvoice.id}/close-legacy`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(pendingDarajaCloseDenied.response.status, 409, "A pending Daraja attempt must never be closed before Safaricom reconciliation.");
   const renewedSubscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: tenantA.organizationId } });
   assert.equal(renewedSubscription.status, "ACTIVE");
   assert.equal((await prisma.subscriptionPlan.findUnique({ where: { id: renewedSubscription.planId } })).code, "starter", "Payment applies the exact plan captured by the invoice.");
