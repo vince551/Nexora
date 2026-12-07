@@ -1391,6 +1391,13 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   const amount = Number(invoice.total);
   if (!Number.isSafeInteger(amount) || amount < 1) return res.status(400).json({ success: false, message: "Daraja STK Push requires a whole-number KES invoice amount." });
 
+  let accessToken: string;
+  try {
+    accessToken = await darajaAccessToken();
+  } catch {
+    return res.status(503).json({ success: false, code: "DARAJA_AUTH_FAILED", message: "Nexora could not authenticate with Safaricom. No payment prompt was sent; try again later or contact support." });
+  }
+
   const phoneNumber = normalizeKenyanPhone(parsed.data.phoneNumber);
   const reservation = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
@@ -1420,10 +1427,9 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   const timestamp = darajaTimestamp();
   let providerResponse: any;
   try {
-    const token = await darajaAccessToken();
     const response = await fetch(`${darajaApiBaseUrl()}/mpesa/stkpush/v1/processrequest`, {
       method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
       body: JSON.stringify({
         BusinessShortCode: shortcode,
         Password: darajaPassword(shortcode, passkey, timestamp),
@@ -1440,14 +1446,28 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
       signal: AbortSignal.timeout(20000),
     });
     providerResponse = await response.json().catch(() => null);
-    if (!response.ok || String(providerResponse?.ResponseCode ?? "") !== "0" ||
-        typeof providerResponse?.CheckoutRequestID !== "string" ||
-        typeof providerResponse?.MerchantRequestID !== "string") {
+    if (response.ok && providerResponse && providerResponse.ResponseCode !== undefined &&
+        String(providerResponse.ResponseCode) !== "0") {
       await prisma.paymentRecord.update({
         where: { id: reservation.paymentId },
-        data: { status: "FAILED", notes: "Safaricom rejected the STK Push initiation.", metadata: { provider: "DARAJA", provider_state: "INITIATION_FAILED", response_code: String(providerResponse?.ResponseCode ?? response.status), response_description: String(providerResponse?.ResponseDescription ?? providerResponse?.errorMessage ?? "Request rejected").slice(0, 240), phone_last4: phoneNumber.slice(-4) } },
+        data: { status: "FAILED", notes: "Safaricom explicitly rejected the STK Push initiation.", metadata: { provider: "DARAJA", provider_state: "INITIATION_FAILED", response_code: String(providerResponse.ResponseCode), response_description: String(providerResponse.ResponseDescription ?? providerResponse.errorMessage ?? "Request rejected").slice(0, 240), phone_last4: phoneNumber.slice(-4) } },
       });
-      return res.status(502).json({ success: false, message: providerResponse?.ResponseDescription || providerResponse?.errorMessage || "Safaricom could not start the M-Pesa prompt." });
+      return res.status(502).json({ success: false, message: providerResponse.ResponseDescription || providerResponse.errorMessage || "Safaricom rejected the M-Pesa request." });
+    }
+    if (!response.ok || !providerResponse || String(providerResponse.ResponseCode ?? "") !== "0") {
+      await prisma.paymentRecord.update({
+        where: { id: reservation.paymentId },
+        data: { notes: "Daraja returned an inconclusive response; payment status is unknown and requires reconciliation." },
+      });
+      return res.status(503).json({ success: false, code: "PAYMENT_STATUS_UNKNOWN", message: "Safaricom did not return a definitive response. Do not retry yet; check the invoice status first." });
+    }
+    if (typeof providerResponse.CheckoutRequestID !== "string" || !providerResponse.CheckoutRequestID ||
+        typeof providerResponse.MerchantRequestID !== "string" || !providerResponse.MerchantRequestID) {
+      await prisma.paymentRecord.update({
+        where: { id: reservation.paymentId },
+        data: { notes: "Daraja accepted the request but returned incomplete references. Payment status is unknown and requires support reconciliation." },
+      });
+      return res.status(503).json({ success: false, code: "PAYMENT_RECONCILIATION_REQUIRED", message: "Safaricom accepted the request but did not return all payment references. Do not retry; contact support." });
     }
   } catch (error) {
     await prisma.paymentRecord.update({
