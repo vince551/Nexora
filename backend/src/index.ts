@@ -164,7 +164,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
     (req.method === "POST" && req.path === "/api/subscription/resume") ||
     (req.method === "PUT" && req.path === "/api/billing/profile") ||
-    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && (req.path.endsWith("/pay/mpesa") || req.path.endsWith("/pay/paystack/mpesa")));
+    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && (req.path.endsWith("/pay/daraja") || req.path.endsWith("/reconcile")));
   if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
@@ -1019,12 +1019,31 @@ async function settlePaystackPayment(payment: any, verified: any, actorUserId?: 
     : { confirmed: false, mismatch: true, state: "REVIEW_REQUIRED" };
 }
 
+function darajaApiBaseUrl() {
+  const environment = (process.env.MPESA_ENVIRONMENT ?? "sandbox").trim().toLowerCase();
+  if (environment !== "sandbox" && environment !== "production") {
+    throw new Error("MPESA_ENVIRONMENT must be either sandbox or production.");
+  }
+  return environment === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
+}
+
+function darajaCallbackUrl() {
+  const configured = process.env.MPESA_CALLBACK_URL ??
+    `${(process.env.PUBLIC_API_URL ?? "https://nexora-api-hs9r.onrender.com").replace(/\\/+$/, "")}/api/webhooks/daraja`;
+  const parsed = new URL(configured);
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+    throw new Error("MPESA_CALLBACK_URL must be a public HTTPS URL.");
+  }
+  return parsed.toString();
+}
+
 async function darajaAccessToken() {
+  const baseUrl = darajaApiBaseUrl();
   const consumerKey = process.env.MPESA_CONSUMER_KEY ?? "";
   const consumerSecret = process.env.MPESA_CONSUMER_SECRET ?? "";
   if (!consumerKey || !consumerSecret) throw new Error("Daraja consumer credentials are not configured.");
   const credentials = Buffer.from(consumerKey + ":" + consumerSecret).toString("base64");
-  const response = await fetch("https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials", {
+  const response = await fetch(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
     headers: { Authorization: "Basic " + credentials, Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
   });
@@ -1052,7 +1071,7 @@ async function queryDarajaStk(checkoutRequestId: string) {
   if (!shortcode || !passkey) throw new Error("Daraja business shortcode or passkey is not configured.");
   const token = await darajaAccessToken();
   const timestamp = darajaTimestamp();
-  const response = await fetch("https://sandbox.safaricom.co.ke/mpesa/stkpushquery/v1/query", {
+  const response = await fetch(`${darajaApiBaseUrl()}/mpesa/stkpushquery/v1/query`, {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1128,6 +1147,8 @@ async function settleDarajaPayment(payment: any, queryBody: any, callbackMeta?: 
           currentPeriodStart: payment.invoice.periodStart,
           currentPeriodEnd: payment.invoice.periodEnd,
           canceledAt: null,
+          cancelAtPeriodEnd: false,
+          pendingPlanId: null,
         },
       });
       await tx.auditLog.create({ data: {
@@ -1584,8 +1605,15 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
 
   const shortcode = process.env.MPESA_BUSINESS_SHORTCODE ?? "";
   const passkey = process.env.MPESA_PASSKEY ?? "";
+  let callbackUrl = "";
+  try {
+    darajaApiBaseUrl();
+    callbackUrl = darajaCallbackUrl();
+  } catch (error) {
+    return res.status(503).json({ success: false, code: "DARAJA_CONFIGURATION_INVALID", message: error instanceof Error ? error.message : "Daraja configuration is invalid." });
+  }
   if (!process.env.MPESA_CONSUMER_KEY || !process.env.MPESA_CONSUMER_SECRET || !shortcode || !passkey) {
-    return res.status(503).json({ success: false, code: "DARAJA_NOT_CONFIGURED", message: "Safaricom Daraja sandbox credentials are incomplete on the server." });
+    return res.status(503).json({ success: false, code: "DARAJA_NOT_CONFIGURED", message: "Safaricom Daraja credentials are incomplete on the server." });
   }
   const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
@@ -1624,7 +1652,7 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   let providerResponse: any;
   try {
     const token = await darajaAccessToken();
-    const response = await fetch("https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest", {
+    const response = await fetch(`${darajaApiBaseUrl()}/mpesa/stkpush/v1/processrequest`, {
       method: "POST",
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1636,7 +1664,7 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
         PartyA: phoneNumber,
         PartyB: shortcode,
         PhoneNumber: phoneNumber,
-        CallBackURL: "https://nexora-api-hs9r.onrender.com/api/webhooks/daraja",
+        CallBackURL: callbackUrl,
         AccountReference: invoice.invoiceNumber.slice(0, 12),
         TransactionDesc: "Nexora plan",
       }),
