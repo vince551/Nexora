@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { randomBytes, randomUUID, createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -121,15 +121,50 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
 
   // Subscription expiry never deletes or hides tenant data. It switches the workspace
   // to read-only until billing is resolved, while overdue accounts receive a 7-day grace period.
-  const subscription = await prisma.organizationSubscription.findUnique({
+  let subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId },
-    select: { status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true },
+    select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
   });
+  const lifecycleNow = new Date();
+  if (subscription?.pendingPlanId && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= lifecycleNow &&
+      Number(subscription.pendingPlan?.monthlyPrice ?? 0) === 0 && Number(subscription.pendingPlan?.yearlyPrice ?? 0) === 0) {
+    await prisma.$transaction(async tx => {
+      const applied = await tx.organizationSubscription.updateMany({
+        where: { id: subscription!.id, pendingPlanId: subscription!.pendingPlanId, currentPeriodEnd: { lte: lifecycleNow } },
+        data: { planId: subscription!.pendingPlanId!, pendingPlanId: null, currentPeriodStart: lifecycleNow, currentPeriodEnd: null, status: "ACTIVE", cancelAtPeriodEnd: false },
+      });
+      if (applied.count === 1) await tx.auditLog.create({ data: {
+        organizationId, action: "FREE_PLAN_DOWNGRADE_APPLIED", entityType: "OrganizationSubscription", entityId: subscription!.id,
+        metadata: { planId: subscription!.pendingPlanId, effectiveAt: lifecycleNow.toISOString() },
+      } });
+    });
+    subscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId },
+      select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
+    });
+  }
+  if (subscription?.cancelAtPeriodEnd && subscription.status === "ACTIVE" && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= lifecycleNow) {
+    await prisma.$transaction(async tx => {
+      const canceled = await tx.organizationSubscription.updateMany({
+        where: { id: subscription!.id, status: "ACTIVE", cancelAtPeriodEnd: true, currentPeriodEnd: { lte: lifecycleNow } },
+        data: { status: "CANCELED", canceledAt: lifecycleNow, cancelAtPeriodEnd: false, pendingPlanId: null },
+      });
+      if (canceled.count === 1) await tx.auditLog.create({ data: {
+        organizationId, action: "SUBSCRIPTION_CANCELLATION_EFFECTIVE", entityType: "OrganizationSubscription", entityId: subscription!.id,
+        metadata: { effectiveAt: lifecycleNow.toISOString() },
+      } });
+    });
+    subscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId },
+      select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
+    });
+  }
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
   const isBillingRecoveryRequest =
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
+    (req.method === "POST" && req.path === "/api/subscription/resume") ||
     (req.method === "PUT" && req.path === "/api/billing/profile") ||
-    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && req.path.endsWith("/pay/mpesa"));
+    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && (req.path.endsWith("/pay/daraja") || req.path.endsWith("/reconcile")));
   if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
@@ -752,17 +787,42 @@ app.patch("/api/platform/subscriptions/:id", requireAuth, requirePlatformAdmin, 
 }));
 
 app.get("/api/platform/analytics", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers, subscriptionGroups, planGroups] = await Promise.all([
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const [organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers, subscriptionGroups, planGroups, activeSubscriptions, settledPayments, openInvoices, plans] = await Promise.all([
     prisma.organization.count(), prisma.user.count(), prisma.employee.count(),
     prisma.organization.count({ where: { isSuspended: true } }), prisma.user.count({ where: { isSuspended: true } }),
     prisma.organization.count({ where: { createdAt: { gte: since } } }), prisma.user.count({ where: { createdAt: { gte: since } } }),
     prisma.organizationSubscription.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.organizationSubscription.groupBy({ by: ["planId"], _count: { _all: true } }),
+    prisma.organizationSubscription.findMany({ where: { status: "ACTIVE", OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }] }, include: { plan: { select: { monthlyPrice: true, yearlyPrice: true, currency: true } } } }),
+    prisma.paymentRecord.findMany({ where: { status: "SUCCEEDED", createdAt: { gte: since } }, select: { amount: true, currency: true } }),
+    prisma.invoice.findMany({ where: { status: "OPEN" }, select: { total: true, currency: true, dueDate: true, payments: { where: { status: "SUCCEEDED" }, select: { amount: true } } } }),
+    prisma.subscriptionPlan.findMany({ select: { id: true, code: true, name: true } }),
   ]);
-  const plans = await prisma.subscriptionPlan.findMany({ select: { id: true, code: true, name: true } });
-  return res.json({ success: true, generatedAt: new Date(), periodDays: 30,
+  const sumByCurrency = (rows: Array<{ currency: string; amount: any }>) => {
+    const totals = new Map<string, number>();
+    for (const row of rows) totals.set(row.currency, (totals.get(row.currency) ?? 0) + Number(row.amount));
+    return [...totals.entries()].map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 }));
+  };
+  const mrrRows = activeSubscriptions.map(subscription => ({
+    currency: subscription.plan.currency,
+    amount: Number(subscription.billingInterval === "YEARLY" ? subscription.plan.yearlyPrice ?? 0 : subscription.plan.monthlyPrice ?? 0) / (subscription.billingInterval === "YEARLY" ? 12 : 1),
+  }));
+  const mrrByCurrency = sumByCurrency(mrrRows);
+  const collected30dByCurrency = sumByCurrency(settledPayments.map(payment => ({ currency: payment.currency, amount: payment.amount })));
+  const invoiceBalances = openInvoices.map(invoice => ({ currency: invoice.currency, amount: Math.max(0, Number(invoice.total) - invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)) }));
+  const outstandingByCurrency = sumByCurrency(invoiceBalances);
+  const overdueByCurrency = sumByCurrency(openInvoices.filter(invoice => invoice.dueDate < now).map(invoice => ({ currency: invoice.currency, amount: Math.max(0, Number(invoice.total) - invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)) })));
+  return res.json({ success: true, generatedAt: now, periodDays: 30,
     totals: { organizations, users, employees, suspendedOrganizations, suspendedUsers, newOrganizations, newUsers },
+    revenue: {
+      mrrByCurrency,
+      arrByCurrency: mrrByCurrency.map(item => ({ currency: item.currency, amount: Math.round(item.amount * 1200) / 100 })),
+      collected30dByCurrency,
+      outstandingByCurrency,
+      overdueByCurrency,
+    },
     subscriptionsByStatus: subscriptionGroups.map(item => ({ status: item.status, count: item._count._all })),
     subscriptionsByPlan: planGroups.map(item => ({ plan: plans.find(plan => plan.id === item.planId)?.name ?? "Unknown plan", code: plans.find(plan => plan.id === item.planId)?.code ?? "unknown", count: item._count._all })),
   });
@@ -851,120 +911,33 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
 }));
 
 
-async function verifyPaystackTransaction(reference: string) {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
-  if (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) {
-    return { configured: false as const, response: null, body: null };
+function darajaApiBaseUrl() {
+  const environment = (process.env.MPESA_ENVIRONMENT ?? "sandbox").trim().toLowerCase();
+  if (environment !== "sandbox" && environment !== "production") {
+    throw new Error("MPESA_ENVIRONMENT must be either sandbox or production.");
   }
-  try {
-    const response = await fetch("https://api.paystack.co/transaction/verify/" + encodeURIComponent(reference), {
-      method: "GET",
-      headers: { Authorization: "Bearer " + secretKey, Accept: "application/json" },
-      signal: AbortSignal.timeout(15000),
-    });
-    const body = await response.json().catch(() => null);
-    return { configured: true as const, response, body };
-  } catch {
-    return { configured: true as const, response: null, body: null };
-  }
+  return environment === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
 }
 
-async function settlePaystackPayment(payment: any, verified: any, actorUserId?: string) {
-  const data = verified?.data;
-  if (
-    !data ||
-    data.reference !== payment.providerReference ||
-    data.currency !== payment.currency ||
-    Number(data.amount) !== decimalToCents(payment.amount)
-  ) {
-    await prisma.auditLog.create({
-      data: {
-        organizationId: payment.organizationId,
-        ...(actorUserId ? { userId: actorUserId } : {}),
-        action: "PAYSTACK_PAYMENT_VALIDATION_FAILED",
-        entityType: "PaymentRecord",
-        entityId: payment.id,
-        metadata: { reason: "REFERENCE_AMOUNT_OR_CURRENCY_MISMATCH", receivedCurrency: data?.currency ?? null, receivedAmount: data?.amount ?? null },
-      },
-    });
-    return { confirmed: false, mismatch: true, state: "MISMATCH" };
+function darajaCallbackUrl() {
+  const configured = process.env.MPESA_CALLBACK_URL ??
+    `${(process.env.PUBLIC_API_URL ?? "https://nexora-api-hs9r.onrender.com").replace(/\/+$/, "")}/api/webhooks/daraja`;
+  const parsed = new URL(configured);
+  const callbackPath = parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname;
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || callbackPath !== "/api/webhooks/daraja" ||
+      ["localhost", "127.0.0.1"].includes(parsed.hostname.toLowerCase())) {
+    throw new Error("MPESA_CALLBACK_URL must be a public HTTPS URL ending in /api/webhooks/daraja.");
   }
-
-  const state = String(data.status ?? "unknown").toLowerCase();
-  if (state !== "success") {
-    if (state === "failed" || state === "abandoned") {
-      await prisma.paymentRecord.updateMany({
-        where: { id: payment.id, status: "PENDING" },
-        data: { status: "FAILED", notes: "Paystack verified the M-Pesa charge as " + state + ".", metadata: { provider: "PAYSTACK", provider_state: state, paystack_reference: data.reference, gateway_response: String(data.gateway_response ?? "").slice(0, 240) } },
-      });
-      return { confirmed: false, failed: true, state: state.toUpperCase() };
-    }
-    return { confirmed: false, pending: true, state: state.toUpperCase() };
-  }
-
-  if (payment.status === "SUCCEEDED") return { confirmed: true, duplicate: true, state: "SUCCESS" };
-  await prisma.$transaction(async tx => {
-    const claimed = await tx.paymentRecord.updateMany({
-      where: { id: payment.id, status: "PENDING" },
-      data: {
-        status: "SUCCEEDED",
-        providerReference: data.reference,
-        notes: "Paystack verified the M-Pesa payment as successful.",
-        metadata: { provider: "PAYSTACK", provider_state: "success", paystack_reference: data.reference, mpesa_reference: data.reference, paid_at: data.paid_at ?? null },
-      },
-    });
-    if (claimed.count !== 1) return;
-    const invoiceClaim = await tx.invoice.updateMany({
-      where: { id: payment.invoiceId, status: "OPEN" },
-      data: { status: "PAID", paidAt: new Date() },
-    });
-    if (invoiceClaim.count === 1) {
-      await tx.organizationSubscription.update({
-        where: { id: payment.invoice.subscriptionId },
-        data: {
-          planId: payment.invoice.planId,
-          billingInterval: payment.invoice.billingInterval,
-          status: "ACTIVE",
-          currentPeriodStart: payment.invoice.periodStart,
-          currentPeriodEnd: payment.invoice.periodEnd,
-          canceledAt: null,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          organizationId: payment.organizationId,
-          ...(actorUserId ? { userId: actorUserId } : {}),
-          action: "PAYSTACK_PAYMENT_CONFIRMED",
-          entityType: "Invoice",
-          entityId: payment.invoiceId,
-          metadata: { paymentId: payment.id, invoiceNumber: payment.invoice.invoiceNumber, paystackReference: data.reference },
-        },
-      });
-    } else {
-      await tx.auditLog.create({
-        data: {
-          organizationId: payment.organizationId,
-          ...(actorUserId ? { userId: actorUserId } : {}),
-          action: "PAYSTACK_PAYMENT_REQUIRES_REVIEW",
-          entityType: "Invoice",
-          entityId: payment.invoiceId,
-          metadata: { paymentId: payment.id, invoiceNumber: payment.invoice.invoiceNumber, paystackReference: data.reference },
-        },
-      });
-    }
-  });
-  const finalInvoice = await prisma.invoice.findUnique({ where: { id: payment.invoiceId }, select: { status: true } });
-  return finalInvoice?.status === "PAID"
-    ? { confirmed: true, state: "SUCCESS" }
-    : { confirmed: false, mismatch: true, state: "REVIEW_REQUIRED" };
+  return parsed.toString();
 }
 
 async function darajaAccessToken() {
+  const baseUrl = darajaApiBaseUrl();
   const consumerKey = process.env.MPESA_CONSUMER_KEY ?? "";
   const consumerSecret = process.env.MPESA_CONSUMER_SECRET ?? "";
   if (!consumerKey || !consumerSecret) throw new Error("Daraja consumer credentials are not configured.");
   const credentials = Buffer.from(consumerKey + ":" + consumerSecret).toString("base64");
-  const response = await fetch("https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials", {
+  const response = await fetch(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
     headers: { Authorization: "Basic " + credentials, Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
   });
@@ -992,7 +965,7 @@ async function queryDarajaStk(checkoutRequestId: string) {
   if (!shortcode || !passkey) throw new Error("Daraja business shortcode or passkey is not configured.");
   const token = await darajaAccessToken();
   const timestamp = darajaTimestamp();
-  const response = await fetch("https://sandbox.safaricom.co.ke/mpesa/stkpushquery/v1/query", {
+  const response = await fetch(`${darajaApiBaseUrl()}/mpesa/stkpushquery/v1/query`, {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1068,6 +1041,8 @@ async function settleDarajaPayment(payment: any, queryBody: any, callbackMeta?: 
           currentPeriodStart: payment.invoice.periodStart,
           currentPeriodEnd: payment.invoice.periodEnd,
           canceledAt: null,
+          cancelAtPeriodEnd: false,
+          pendingPlanId: null,
         },
       });
       await tx.auditLog.create({ data: {
@@ -1119,26 +1094,23 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
     return res.json({ success: true, state: result.state, pending: true });
   }
 
-  if (metadata.provider === "PAYSTACK") {
-    if (!payment.providerReference) return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_MISSING", message: "Paystack has not returned a transaction reference. Do not retry; support review is required." });
-    const verification = await verifyPaystackTransaction(payment.providerReference);
-    if (!verification.configured) return res.status(503).json({ success: false, message: "Paystack test credentials are not configured on the server." });
-    if (!verification.response?.ok || verification.body?.status !== true) {
-      return res.status(503).json({ success: false, message: "Paystack could not verify this transaction right now. The payment remains pending." });
-    }
-    const result = await settlePaystackPayment({ ...payment, invoice }, verification.body, req.userId);
-    if (result.confirmed) return res.json({ success: true, state: result.state, confirmed: true });
-    if (result.failed) return res.json({ success: true, state: result.state, failed: true });
-    if (result.mismatch) return res.status(409).json({ success: false, state: result.state, message: "Paystack transaction details did not match this invoice. Support review is required." });
-    return res.json({ success: true, state: result.state, pending: true });
-  }
-
   return res.status(409).json({
     success: false,
     code: "LEGACY_PROVIDER_RECONCILIATION_REQUIRED",
     message: "This pending payment belongs to the previous IntaSend integration. Do not retry or mark it failed. Nexora support must reconcile it directly with IntaSend before another M-Pesa attempt.",
   });
 }));
+
+function addBillingPeriod(start: Date, interval: "MONTHLY" | "YEARLY") {
+  const end = new Date(start);
+  const originalDay = end.getUTCDate();
+  end.setUTCDate(1);
+  if (interval === "MONTHLY") end.setUTCMonth(end.getUTCMonth() + 1);
+  else end.setUTCFullYear(end.getUTCFullYear() + 1);
+  const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
+  end.setUTCDate(Math.min(originalDay, lastDay));
+  return end;
+}
 
 app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can request invoices." });
@@ -1154,15 +1126,19 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   ]);
   if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required before an invoice can be issued." });
   if (!profile) return res.status(400).json({ success: false, code: "BILLING_PROFILE_REQUIRED", message: "Save your company billing details before requesting an invoice." });
-  if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") return res.status(409).json({ success: false, message: "An invoice cannot be generated for a canceled or expired subscription." });
+  // Canceled and expired workspaces may still renew. Billing recovery remains available
+  // while workspace writes are restricted by the subscription middleware.
 
+  if (subscription.cancelAtPeriodEnd) return res.status(409).json({ success: false, code: "CANCELLATION_SCHEDULED", message: "Resume your subscription before requesting a renewal invoice." });
   const targetPlan = request.data.planId
     ? await prisma.subscriptionPlan.findFirst({ where: { id: request.data.planId, isActive: true } })
-    : subscription.plan;
+    : subscription.pendingPlanId
+      ? await prisma.subscriptionPlan.findUnique({ where: { id: subscription.pendingPlanId } })
+      : subscription.plan;
   if (!targetPlan) return res.status(404).json({ success: false, message: "The selected subscription plan is unavailable." });
-  if (targetPlan.sortOrder < subscription.plan.sortOrder) {
-    return res.status(409).json({ success: false, code: "DOWNGRADE_REQUIRES_REVIEW", message: "Plan downgrades require a review by Nexora support so employee capacity and existing features are not interrupted." });
-  }
+  const isScheduledDowngrade = targetPlan.id === subscription.pendingPlanId;
+  if (isScheduledDowngrade && subscription.currentPeriodEnd && subscription.currentPeriodEnd > new Date()) return res.status(409).json({ success: false, code: "DOWNGRADE_RENEWAL_NOT_DUE", message: "The downgrade renewal invoice becomes available when the current paid period ends. Your existing plan remains active until then." });
+  if (targetPlan.sortOrder < subscription.plan.sortOrder && !isScheduledDowngrade) return res.status(409).json({ success: false, code: "DOWNGRADE_REQUIRES_SCHEDULE", message: "Schedule a downgrade from subscription settings so it takes effect at the end of the paid period." });
 
   const billingInterval = request.data.billingInterval ?? subscription.billingInterval;
   const amount = billingInterval === "YEARLY" ? targetPlan.yearlyPrice : targetPlan.monthlyPrice;
@@ -1194,14 +1170,13 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   }
 
   const now = new Date();
-  const cycleDays = billingInterval === "YEARLY" ? 365 : 30;
   const isPlanChange = targetPlan.id !== subscription.planId;
-  const periodStart = isPlanChange
+  const periodStart = isPlanChange && !isScheduledDowngrade
     ? now
     : subscription.currentPeriodEnd && subscription.currentPeriodEnd > now
       ? subscription.currentPeriodEnd
       : now;
-  const periodEnd = new Date(periodStart.getTime() + cycleDays * 24 * 60 * 60 * 1000);
+  const periodEnd = addBillingPeriod(periodStart, billingInterval);
   const existing = await prisma.invoice.findUnique({
     where: { organizationId_periodStart_periodEnd: { organizationId: req.organizationId!, periodStart, periodEnd } },
     include: { payments: true },
@@ -1213,23 +1188,23 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
       organizationId: req.organizationId!, subscriptionId: subscription.id, planId: targetPlan.id, billingInterval,
       invoiceNumber: `NX-${now.toISOString().slice(0,10).replace(/-/g,"")}-${randomUUID().slice(0,8).toUpperCase()}`,
       currency: targetPlan.currency, subtotal: amount, taxAmount: 0, total: amount,
-      description: `${targetPlan.name} ${billingInterval.toLowerCase()} subscription${isPlanChange ? " upgrade" : " renewal"}`,
+      description: `${targetPlan.name} ${billingInterval.toLowerCase()} subscription${isScheduledDowngrade ? " scheduled downgrade renewal" : isPlanChange ? " upgrade" : " renewal"}`,
       lineItems: [{ description: `${targetPlan.name} plan — ${billingInterval.toLowerCase()}`, quantity: 1, unitPrice: amount.toString(), total: amount.toString() }],
       billingSnapshot: { legalName: profile.legalName, billingEmail: profile.billingEmail, billingPhone: profile.billingPhone, address: profile.address, taxPin: profile.taxPin, billingContactName: profile.billingContactName },
       periodStart, periodEnd, issueDate: now, dueDate: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
     },
   });
   await prisma.auditLog.create({ data: {
-    organizationId: req.organizationId!, userId: req.userId!, action: isPlanChange ? "PLAN_UPGRADE_INVOICE_ISSUED" : "INVOICE_ISSUED",
+    organizationId: req.organizationId!, userId: req.userId!, action: isScheduledDowngrade ? "PLAN_DOWNGRADE_RENEWAL_INVOICE_ISSUED" : isPlanChange ? "PLAN_UPGRADE_INVOICE_ISSUED" : "INVOICE_ISSUED",
     entityType: "Invoice", entityId: invoice.id,
-    metadata: { invoiceNumber: invoice.invoiceNumber, planCode: targetPlan.code, billingInterval, total: invoice.total.toString(), currency: invoice.currency },
+    metadata: { invoiceNumber: invoice.invoiceNumber, planCode: targetPlan.code, billingInterval, total: invoice.total.toString(), currency: invoice.currency, scheduledDowngrade: isScheduledDowngrade },
   } });
   return res.status(201).json({ success: true, invoice: { ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString() } });
 }));
 
 
-const intasendMpesaSchema = z.object({
-  phoneNumber: z.string().trim().regex(/^(?:254[17]\d{8}|0[17]\d{8})$/, "Enter a valid Kenyan M-Pesa number, e.g. 0712345678 or 254712345678."),
+const kenyanMpesaPhoneSchema = z.object({
+  phoneNumber: z.string().trim().regex(/^\+?(?:254[17]\d{8}|0[17]\d{8})$/, "Enter a valid Kenyan M-Pesa number, e.g. 0712345678 or +254712345678."),
 });
 
 function normalizeKenyanPhone(phone: string) {
@@ -1244,7 +1219,10 @@ function decimalToCents(value: unknown) {
 
 app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
-  const parsed = intasendMpesaSchema.safeParse(req.body);
+  if (process.env.INTASEND_LEGACY_ENABLED !== "true") {
+    return res.status(410).json({ success: false, code: "PAYMENT_PROVIDER_RETIRED", message: "This legacy payment route is disabled. Use Safaricom Daraja M-Pesa instead." });
+  }
+  const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const secretKey = process.env.INTASEND_SECRET_KEY ?? "";
@@ -1393,13 +1371,20 @@ app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization
 
 app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
-  const parsed = intasendMpesaSchema.safeParse(req.body);
+  const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
   const shortcode = process.env.MPESA_BUSINESS_SHORTCODE ?? "";
   const passkey = process.env.MPESA_PASSKEY ?? "";
+  let callbackUrl = "";
+  try {
+    darajaApiBaseUrl();
+    callbackUrl = darajaCallbackUrl();
+  } catch (error) {
+    return res.status(503).json({ success: false, code: "DARAJA_CONFIGURATION_INVALID", message: error instanceof Error ? error.message : "Daraja configuration is invalid." });
+  }
   if (!process.env.MPESA_CONSUMER_KEY || !process.env.MPESA_CONSUMER_SECRET || !shortcode || !passkey) {
-    return res.status(503).json({ success: false, code: "DARAJA_NOT_CONFIGURED", message: "Safaricom Daraja sandbox credentials are incomplete on the server." });
+    return res.status(503).json({ success: false, code: "DARAJA_NOT_CONFIGURED", message: "Safaricom Daraja credentials are incomplete on the server." });
   }
   const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
@@ -1407,6 +1392,13 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   if (invoice.currency !== "KES") return res.status(400).json({ success: false, message: "M-Pesa payments are available for KES invoices only." });
   const amount = Number(invoice.total);
   if (!Number.isSafeInteger(amount) || amount < 1) return res.status(400).json({ success: false, message: "Daraja STK Push requires a whole-number KES invoice amount." });
+
+  let accessToken: string;
+  try {
+    accessToken = await darajaAccessToken();
+  } catch {
+    return res.status(503).json({ success: false, code: "DARAJA_AUTH_FAILED", message: "Nexora could not authenticate with Safaricom. No payment prompt was sent; try again later or contact support." });
+  }
 
   const phoneNumber = normalizeKenyanPhone(parsed.data.phoneNumber);
   const reservation = await prisma.$transaction(async tx => {
@@ -1437,10 +1429,9 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   const timestamp = darajaTimestamp();
   let providerResponse: any;
   try {
-    const token = await darajaAccessToken();
-    const response = await fetch("https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest", {
+    const response = await fetch(`${darajaApiBaseUrl()}/mpesa/stkpush/v1/processrequest`, {
       method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
       body: JSON.stringify({
         BusinessShortCode: shortcode,
         Password: darajaPassword(shortcode, passkey, timestamp),
@@ -1450,21 +1441,35 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
         PartyA: phoneNumber,
         PartyB: shortcode,
         PhoneNumber: phoneNumber,
-        CallBackURL: "https://nexora-api-hs9r.onrender.com/api/webhooks/daraja",
+        CallBackURL: callbackUrl,
         AccountReference: invoice.invoiceNumber.slice(0, 12),
         TransactionDesc: "Nexora plan",
       }),
       signal: AbortSignal.timeout(20000),
     });
     providerResponse = await response.json().catch(() => null);
-    if (!response.ok || String(providerResponse?.ResponseCode ?? "") !== "0" ||
-        typeof providerResponse?.CheckoutRequestID !== "string" ||
-        typeof providerResponse?.MerchantRequestID !== "string") {
+    if (response.ok && providerResponse && providerResponse.ResponseCode !== undefined &&
+        String(providerResponse.ResponseCode) !== "0") {
       await prisma.paymentRecord.update({
         where: { id: reservation.paymentId },
-        data: { status: "FAILED", notes: "Safaricom rejected the STK Push initiation.", metadata: { provider: "DARAJA", provider_state: "INITIATION_FAILED", response_code: String(providerResponse?.ResponseCode ?? response.status), response_description: String(providerResponse?.ResponseDescription ?? providerResponse?.errorMessage ?? "Request rejected").slice(0, 240), phone_last4: phoneNumber.slice(-4) } },
+        data: { status: "FAILED", notes: "Safaricom explicitly rejected the STK Push initiation.", metadata: { provider: "DARAJA", provider_state: "INITIATION_FAILED", response_code: String(providerResponse.ResponseCode), response_description: String(providerResponse.ResponseDescription ?? providerResponse.errorMessage ?? "Request rejected").slice(0, 240), phone_last4: phoneNumber.slice(-4) } },
       });
-      return res.status(502).json({ success: false, message: providerResponse?.ResponseDescription || providerResponse?.errorMessage || "Safaricom could not start the M-Pesa prompt." });
+      return res.status(502).json({ success: false, message: providerResponse.ResponseDescription || providerResponse.errorMessage || "Safaricom rejected the M-Pesa request." });
+    }
+    if (!response.ok || !providerResponse || String(providerResponse.ResponseCode ?? "") !== "0") {
+      await prisma.paymentRecord.update({
+        where: { id: reservation.paymentId },
+        data: { notes: "Daraja returned an inconclusive response; payment status is unknown and requires reconciliation." },
+      });
+      return res.status(503).json({ success: false, code: "PAYMENT_STATUS_UNKNOWN", message: "Safaricom did not return a definitive response. Do not retry yet; check the invoice status first." });
+    }
+    if (typeof providerResponse.CheckoutRequestID !== "string" || !providerResponse.CheckoutRequestID ||
+        typeof providerResponse.MerchantRequestID !== "string" || !providerResponse.MerchantRequestID) {
+      await prisma.paymentRecord.update({
+        where: { id: reservation.paymentId },
+        data: { notes: "Daraja accepted the request but returned incomplete references. Payment status is unknown and requires support reconciliation." },
+      });
+      return res.status(503).json({ success: false, code: "PAYMENT_RECONCILIATION_REQUIRED", message: "Safaricom accepted the request but did not return all payment references. Do not retry; contact support." });
     }
   } catch (error) {
     await prisma.paymentRecord.update({
@@ -1495,51 +1500,14 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
 }));
 
 
-app.post("/api/webhooks/paystack", asyncRoute(async (req, res) => {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY ?? "";
-  const signature = req.header("x-paystack-signature") ?? "";
-  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
-  if ((!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_")) || !rawBody || !/^[0-9a-f]{128}$/i.test(signature)) {
-    return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
-  }
-  const expected = createHmac("sha512", secretKey).update(rawBody).digest("hex");
-  const supplied = Buffer.from(signature, "hex");
-  const expectedBuffer = Buffer.from(expected, "hex");
-  if (supplied.length !== expectedBuffer.length || !timingSafeEqual(expectedBuffer, supplied)) {
-    return res.status(401).json({ success: false, message: "Invalid Paystack webhook signature." });
-  }
-
-  const event = req.body as Record<string, any>;
-  if (event.event !== "charge.success") return res.status(200).json({ success: true, ignored: true });
-  const reference = typeof event.data?.reference === "string" ? event.data.reference : "";
-  if (!reference) return res.status(400).json({ success: false, message: "Paystack event has no transaction reference." });
-  const payment = await prisma.paymentRecord.findFirst({
-    where: { provider: "MPESA", providerReference: reference },
-    include: { invoice: true },
-  });
-  if (!payment) return res.status(503).json({ success: false, message: "Payment attempt is not yet linked. Paystack may retry this webhook." });
-  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
-  if (metadata.provider !== "PAYSTACK" || metadata.paystack_reference !== reference) {
-    return res.status(409).json({ success: false, message: "Paystack reference does not match the recorded payment." });
-  }
-  if (payment.status === "SUCCEEDED") return res.status(200).json({ success: true, duplicate: true });
-
-  const verification = await verifyPaystackTransaction(reference);
-  if (!verification.configured || !verification.response?.ok || verification.body?.status !== true) {
-    return res.status(503).json({ success: false, message: "Paystack transaction verification is temporarily unavailable. Please retry the webhook." });
-  }
-  const result = await settlePaystackPayment(payment, verification.body);
-  if (result.confirmed) return res.status(200).json({ success: true, confirmed: true });
-  if (result.mismatch) return res.status(409).json({ success: false, message: "Verified Paystack transaction does not match the Nexora invoice." });
-  return res.status(200).json({ success: true, pending: true, state: result.state });
-}));
-
 app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
   const callback = req.body?.Body?.stkCallback;
-  if (!callback || typeof callback.CheckoutRequestID !== "string") {
+  if (!callback || typeof callback.CheckoutRequestID !== "string" ||
+      !callback.CheckoutRequestID.trim() || callback.CheckoutRequestID.length > 128 ||
+      !Number.isInteger(callback.ResultCode) || callback.ResultCode < 0) {
     return res.status(400).json({ success: false, message: "Invalid Daraja STK callback payload." });
   }
-  const checkoutId = callback.CheckoutRequestID;
+  const checkoutId = callback.CheckoutRequestID.trim();
   const payment = await prisma.paymentRecord.findFirst({
     where: { provider: "MPESA", providerReference: checkoutId },
     include: { invoice: true },
@@ -1567,6 +1535,9 @@ app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
   }
   if (!query.response.ok || !query.body || String(query.body.ResponseCode ?? "") !== "0") {
     return res.status(503).json({ success: false, message: "Daraja could not verify this STK request yet. Please retry the callback." });
+  }
+  if (String(resultCode) === "0" && String(query.body.ResultCode) !== "0") {
+    return res.status(503).json({ success: false, message: "Daraja callback reports success but the transaction query does not. Keep this payment pending for reconciliation." });
   }
   if (String(resultCode) !== "0") {
     if (String(query.body.ResultCode) === "0") {
@@ -1717,7 +1688,7 @@ app.post("/api/webhooks/intasend", asyncRoute(async (req, res) => {
             status: "ACTIVE",
             currentPeriodStart: payment.invoice.periodStart,
             currentPeriodEnd: payment.invoice.periodEnd,
-            canceledAt: null,
+            canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null,
           },
         });
         await tx.auditLog.create({
@@ -1791,15 +1762,19 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
   if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "Only open invoices can receive a payment." });
   if (Math.abs(Number(invoice.total) - parsed.data.amount) > 0.009) return res.status(400).json({ success: false, code: "PAYMENT_AMOUNT_MISMATCH", message: "The recorded amount must exactly match the invoice total." });
   const payment = await prisma.$transaction(async tx => {
+    const invoiceClaim = await tx.invoice.updateMany({
+      where: { id: invoice.id, status: "OPEN" },
+      data: { status: "PAID", paidAt: new Date() },
+    });
+    if (invoiceClaim.count !== 1) return null;
     const created = await tx.paymentRecord.create({ data: {
       organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
       status: "SUCCEEDED", amount: invoice.total, currency: invoice.currency,
       providerReference: parsed.data.providerReference, notes: parsed.data.notes, recordedByAdminId: req.userId!,
     } });
-    await tx.invoice.update({ where: { id: invoice.id }, data: { status: "PAID", paidAt: new Date() } });
     await tx.organizationSubscription.update({
       where: { id: invoice.subscriptionId },
-      data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null },
+      data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null },
     });
     await tx.platformAuditLog.create({ data: {
       actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
@@ -1808,6 +1783,7 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
     } });
     return created;
   });
+  if (!payment) return res.status(409).json({ success: false, message: "This invoice has already been settled or is being settled. Refresh billing before trying again." });
   return res.status(201).json({ success: true, payment: { ...payment, amount: payment.amount.toString() } });
 }));
 
@@ -1847,13 +1823,61 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
 }));
 
+app.post("/api/subscription/cancel", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can manage subscription cancellation." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! } });
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (subscription.status !== "ACTIVE" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) return res.status(409).json({ success: false, code: "CANCELLATION_NOT_AVAILABLE", message: "Only an active paid subscription with a future period end can be scheduled for cancellation." });
+  if (subscription.cancelAtPeriodEnd) return res.json({ success: true, scheduled: true, currentPeriodEnd: subscription.currentPeriodEnd });
+  await prisma.$transaction(async tx => {
+    await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { cancelAtPeriodEnd: true, pendingPlanId: null } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_CANCELLATION_SCHEDULED", entityType: "OrganizationSubscription", entityId: subscription.id, metadata: { effectiveAt: subscription.currentPeriodEnd!.toISOString() } } });
+  });
+  return res.json({ success: true, scheduled: true, currentPeriodEnd: subscription.currentPeriodEnd });
+}));
+
+app.post("/api/subscription/resume", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can resume a subscription." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! } });
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (subscription.status !== "ACTIVE" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) {
+    return res.status(409).json({ success: false, code: "CANCELLATION_ALREADY_EFFECTIVE", message: "The paid period has ended. Start a new subscription to restore paid access." });
+  }
+  if (!subscription.cancelAtPeriodEnd) return res.json({ success: true, resumed: true, alreadyActive: true });
+  await prisma.$transaction(async tx => {
+    await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { cancelAtPeriodEnd: false } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_CANCELLATION_REVERSED", entityType: "OrganizationSubscription", entityId: subscription.id } });
+  });
+  return res.json({ success: true, resumed: true });
+}));
+
+app.post("/api/subscription/downgrade", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can schedule plan downgrades." });
+  const parsed = z.object({ planId: z.string().trim().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid plan." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: true } });
+  if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required." });
+  if (subscription.status !== "ACTIVE" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd <= new Date()) return res.status(409).json({ success: false, code: "SUBSCRIPTION_NOT_ACTIVE", message: "Plan changes can only be scheduled during an active paid period." });
+  if (subscription.cancelAtPeriodEnd) return res.status(409).json({ success: false, code: "CANCELLATION_SCHEDULED", message: "Resume the scheduled cancellation before changing plans." });
+  const targetPlan = await prisma.subscriptionPlan.findFirst({ where: { id: parsed.data.planId, isActive: true } });
+  if (!targetPlan) return res.status(404).json({ success: false, message: "The selected plan is unavailable." });
+  if (targetPlan.sortOrder >= subscription.plan.sortOrder) return res.status(400).json({ success: false, code: "NOT_A_DOWNGRADE", message: "Choose a lower-tier plan. Upgrades are requested through a new invoice." });
+  const employees = await prisma.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+  if (!subscription.isGrandfathered && targetPlan.maxEmployees !== null && employees > targetPlan.maxEmployees) return res.status(409).json({ success: false, code: "PLAN_CAPACITY_TOO_LOW", employees, employeeLimit: targetPlan.maxEmployees, message: `This workspace has ${employees} employees. Reduce the active employee count to ${targetPlan.maxEmployees} or fewer before scheduling this downgrade.` });
+  await prisma.$transaction(async tx => {
+    await tx.organizationSubscription.update({ where: { id: subscription.id }, data: { pendingPlanId: targetPlan.id } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SUBSCRIPTION_DOWNGRADE_SCHEDULED", entityType: "OrganizationSubscription", entityId: subscription.id, metadata: { fromPlan: subscription.plan.code, toPlan: targetPlan.code, effectiveAt: subscription.currentPeriodEnd!.toISOString(), employees, employeeLimit: targetPlan.maxEmployees } } });
+  });
+  return res.json({ success: true, scheduled: true, effectiveAt: subscription.currentPeriodEnd, plan: { id: targetPlan.id, code: targetPlan.code, name: targetPlan.name, maxEmployees: targetPlan.maxEmployees } });
+}));
+
 app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view subscription and usage details." });
   }
   const subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: req.organizationId! },
-    include: { plan: true },
+    include: { plan: true, pendingPlan: true },
   });
   if (!subscription) return res.status(503).json({ success: false, message: "This workspace does not have a subscription record. Contact support." });
   const [employees, documentUsage] = await Promise.all([
@@ -1873,6 +1897,8 @@ app.get("/api/subscription", requireAuth, requireOrganization, asyncRoute(async 
       currentPeriodEnd: subscription.currentPeriodEnd,
       trialEndsAt: subscription.trialEndsAt,
       canceledAt: subscription.canceledAt,
+      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+      pendingPlan: subscription.pendingPlan ? { id: subscription.pendingPlan.id, code: subscription.pendingPlan.code, name: subscription.pendingPlan.name, maxEmployees: subscription.pendingPlan.maxEmployees, monthlyPrice: subscription.pendingPlan.monthlyPrice?.toString() ?? null, yearlyPrice: subscription.pendingPlan.yearlyPrice?.toString() ?? null } : null,
       plan: {
         id: subscription.plan.id,
         code: subscription.plan.code,

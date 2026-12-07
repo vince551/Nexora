@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { app, prisma } from "../dist/index.js";
 
+process.env.INTASEND_LEGACY_ENABLED = "true";
+
 let server;
 let baseUrl;
 let billingInvoiceId = null;
 
-async function api(path, { token, organizationId, cookie, method = "GET", body } = {}) {
+async function api(path, { token, organizationId, cookie, method = "GET", body, headers: extraHeaders = {} } = {}) {
   const response = await fetch(baseUrl + path, {
     method,
     headers: {
@@ -14,6 +16,7 @@ async function api(path, { token, organizationId, cookie, method = "GET", body }
       ...(organizationId ? { "x-organization-id": organizationId } : {}),
       ...(cookie ? { cookie } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...extraHeaders,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -127,6 +130,14 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(plans.response.status, 200, JSON.stringify(plans.data));
   assert.deepEqual(plans.data.plans.map(plan => plan.code), ["free", "starter", "professional", "enterprise"]);
   assert.equal(plans.data.plans[0].monthlyPrice, "0");
+  const planByCode = Object.fromEntries(plans.data.plans.map(plan => [plan.code, plan]));
+  assert.equal(planByCode.free.maxEmployees, 10);
+  assert.equal(planByCode.starter.maxEmployees, 10);
+  assert.equal(planByCode.professional.maxEmployees, 20);
+  assert.equal(planByCode.enterprise.maxEmployees, null, "Enterprise supports 100+ employees without a fixed seat ceiling.");
+  assert.equal(planByCode.starter.monthlyPrice, "2499");
+  assert.equal(planByCode.professional.monthlyPrice, "7999");
+  assert.equal(planByCode.enterprise.monthlyPrice, "19999");
 
   const tenantASubscription = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(tenantASubscription.response.status, 200, JSON.stringify(tenantASubscription.data));
@@ -138,7 +149,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const freePerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freePerformance.response.status, 200, "Free includes basic performance goals.");
 
-  const freeShifts = await api("/api/shifts", { token: tenantA.token, organizationId: tenantA.organizationId });
+  const freeShifts = await api("/api/shifts?from=2026-12-01&to=2026-12-31", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeShifts.response.status, 200, "Free includes basic shift scheduling.");
   const freeTimesheets = await api("/api/timesheets", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeTimesheets.response.status, 403, "Timesheets require Starter or higher.");
@@ -147,7 +158,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(freeShiftSwaps.response.status, 403, "Advanced shift swaps require Professional or Enterprise.");
   const freeLeavePolicies = await api("/api/leave-policies", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freeLeavePolicies.response.status, 403, "Advanced leave policies require a paid plan.");
-  assert.equal(freePerformance.data.feature, "performance");
+  assert.ok(Array.isArray(freePerformance.data.goals), "Free exposes the basic performance-goals endpoint.");
 
   const freePayroll = await api("/api/payroll-runs", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(freePayroll.response.status, 403, "Payroll is a paid-plan feature.");
@@ -196,6 +207,73 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(tenantInvoices.response.status, 200);
   assert.equal(tenantInvoices.data.invoices.length, 1);
   assert.equal(tenantInvoices.data.invoices[0].invoiceNumber, requestedInvoice.data.invoice.invoiceNumber);
+
+  const paidPeriodEnd = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  await prisma.invoice.update({ where: { id: billingInvoiceId }, data: { status: "VOID" } });
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "ACTIVE", currentPeriodEnd: paidPeriodEnd, cancelAtPeriodEnd: false, pendingPlanId: null },
+  });
+  const scheduledCancel = await api("/api/subscription/cancel", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(scheduledCancel.response.status, 200, JSON.stringify(scheduledCancel.data));
+  assert.equal(scheduledCancel.data.scheduled, true);
+  const cancellationState = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(cancellationState.data.subscription.cancelAtPeriodEnd, true);
+  const resumed = await api("/api/subscription/resume", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(resumed.response.status, 200, JSON.stringify(resumed.data));
+  const cancellationCleared = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(cancellationCleared.data.subscription.cancelAtPeriodEnd, false);
+
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { status: "ACTIVE", currentPeriodEnd: new Date(Date.now() + 60_000), cancelAtPeriodEnd: false, canceledAt: null },
+  });
+  const secondScheduledCancel = await api("/api/subscription/cancel", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(secondScheduledCancel.response.status, 200, JSON.stringify(secondScheduledCancel.data));
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { currentPeriodEnd: new Date(Date.now() - 1000) },
+  });
+  const endedCancellationState = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(endedCancellationState.response.status, 200, JSON.stringify(endedCancellationState.data));
+  assert.equal(endedCancellationState.data.subscription.status, "CANCELED");
+  assert.equal(endedCancellationState.data.subscription.cancelAtPeriodEnd, false);
+  const lateResume = await api("/api/subscription/resume", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(lateResume.response.status, 409);
+  assert.equal(lateResume.data.code, "CANCELLATION_ALREADY_EFFECTIVE");
+
+  const downgradeSourcePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(downgradeSourcePlan);
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: downgradeSourcePlan.id, status: "ACTIVE", currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), canceledAt: null, cancelAtPeriodEnd: false } });
+  await prisma.employee.createMany({ data: Array.from({ length: 11 }, (_, index) => ({
+    organizationId: tenantA.organizationId, name: `Downgrade Capacity ${index + 1}`,
+    email: `downgrade-capacity-${index + 1}@nexora.test`, jobTitle: "Test employee",
+  })) });
+  const capacityBlockedDowngrade = await api("/api/subscription/downgrade", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { planId: starterPlan.id },
+  });
+  assert.equal(capacityBlockedDowngrade.response.status, 409);
+  assert.equal(capacityBlockedDowngrade.data.code, "PLAN_CAPACITY_TOO_LOW");
+  await prisma.employee.deleteMany({ where: { organizationId: tenantA.organizationId, email: { startsWith: "downgrade-capacity-" } } });
+  const scheduledDowngrade = await api("/api/subscription/downgrade", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { planId: starterPlan.id },
+  });
+  assert.equal(scheduledDowngrade.response.status, 200, JSON.stringify(scheduledDowngrade.data));
+  assert.equal(scheduledDowngrade.data.scheduled, true);
+  const downgradeState = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(downgradeState.data.subscription.pendingPlan.id, starterPlan.id);
+  const earlyDowngradeInvoice = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(earlyDowngradeInvoice.response.status, 409);
+  assert.equal(earlyDowngradeInvoice.data.code, "DOWNGRADE_RENEWAL_NOT_DUE", "A scheduled downgrade cannot activate before the paid period ends.");
+  const renewalBoundary = new Date(Date.now() - 1000);
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { currentPeriodEnd: renewalBoundary } });
+  const downgradeInvoice = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {} });
+  assert.equal(downgradeInvoice.response.status, 201, JSON.stringify(downgradeInvoice.data));
+  assert.equal(downgradeInvoice.data.invoice.planId, starterPlan.id, "Renewal invoice honors the scheduled downgrade.");
+  assert.ok(new Date(downgradeInvoice.data.invoice.periodStart).getTime() >= renewalBoundary.getTime(), "Scheduled downgrade renewal starts after the paid period boundary.");
+  billingInvoiceId = downgradeInvoice.data.invoice.id;
+  await prisma.organizationSubscription.update({ where: { organizationId: tenantA.organizationId }, data: { planId: starterPlan.id, pendingPlanId: null, currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) } });
+
   const starterPerformance = await api("/api/performance-goals", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterPerformance.response.status, 200, "Starter unlocks basic performance management.");
 
@@ -631,16 +709,26 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(blockedUnknownRetry.response.status, 409);
   assert.equal(blockedUnknownRetry.data.code, "PAYMENT_ALREADY_PENDING");
 
+
   if (priorIntasendKey === undefined) delete process.env.INTASEND_SECRET_KEY;
   else process.env.INTASEND_SECRET_KEY = priorIntasendKey;
   if (priorWebhookChallenge === undefined) delete process.env.INTASEND_WEBHOOK_CHALLENGE;
   else process.env.INTASEND_WEBHOOK_CHALLENGE = priorWebhookChallenge;
 
-  const recordedPayment = await api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
-    token: tenantA.token, method: "POST",
-    body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
-  });
-  assert.equal(recordedPayment.response.status, 201, JSON.stringify(recordedPayment.data));
+  const manualSettlementAttempts = await Promise.all([
+    api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
+      token: tenantA.token, method: "POST",
+      body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
+    }),
+    api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
+      token: tenantA.token, method: "POST",
+      body: { providerReference: "CI-MPESA-TEST-REF-002", amount: 2499, notes: "Concurrent settlement attempt" },
+    }),
+  ]);
+  assert.deepEqual(manualSettlementAttempts.map(result => result.response.status).sort(), [201, 409],
+    "Concurrent manual settlement attempts must result in exactly one payment and one conflict.");
+  const recordedPayment = manualSettlementAttempts.find(result => result.response.status === 201);
+  assert.ok(recordedPayment, "Exactly one manual settlement should succeed.");
   const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
   assert.equal(paidInvoices.data.invoices[0].payments.length, 2,
@@ -654,6 +742,15 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(platformOverview.response.status, 200, JSON.stringify(platformOverview.data));
   assert.ok(platformOverview.data.metrics.organizations >= 2);
   assert.ok(platformOverview.data.plans.some(plan => plan.code === "free"));
+  const platformAnalytics = await api("/api/platform/analytics", { token: tenantA.token });
+  assert.equal(platformAnalytics.response.status, 200, JSON.stringify(platformAnalytics.data));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.mrrByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.arrByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.collected30dByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.outstandingByCurrency));
+  assert.ok(Array.isArray(platformAnalytics.data.revenue.overdueByCurrency));
+  const deniedPlatformAnalytics = await api("/api/platform/analytics", { token: tenantB.token });
+  assert.equal(deniedPlatformAnalytics.response.status, 403, "Revenue analytics must remain restricted to the platform administrator.");
 
   const platformOrganizations = await api("/api/platform/organizations?search=CI%20Workspace", { token: tenantA.token });
   assert.equal(platformOrganizations.response.status, 200);
@@ -1695,18 +1792,198 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(invoices.data.invoices.some(invoice => invoice.id === invoiceRequest.data.invoice.id));
   const employeeInvoicesDenied = await api("/api/billing/invoices", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
   assert.equal(employeeInvoicesDenied.response.status, 403);
-  const paymentAttemptDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/mpesa`, {
+  const paymentAttemptDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
     token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
-    body: { phoneNumber: "0712345678" },
+    body: { phoneNumber: "+254712345678" },
   });
   assert.equal(paymentAttemptDenied.response.status, 403,
     "Employee accounts cannot initiate subscription payments.");
-  const invalidPhonePayment = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/mpesa`, {
+  const invalidPhonePayment = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { phoneNumber: "not-a-phone" },
   });
   assert.equal(invalidPhonePayment.response.status, 400,
     "Invalid phone numbers must be rejected before any payment provider request.");
+
+  const darajaEnvironment = {
+    MPESA_ENVIRONMENT: process.env.MPESA_ENVIRONMENT,
+    MPESA_CONSUMER_KEY: process.env.MPESA_CONSUMER_KEY,
+    MPESA_CONSUMER_SECRET: process.env.MPESA_CONSUMER_SECRET,
+    MPESA_BUSINESS_SHORTCODE: process.env.MPESA_BUSINESS_SHORTCODE,
+    MPESA_PASSKEY: process.env.MPESA_PASSKEY,
+    MPESA_CALLBACK_URL: process.env.MPESA_CALLBACK_URL,
+  };
+  process.env.MPESA_ENVIRONMENT = "sandbox";
+  process.env.MPESA_CONSUMER_KEY = "ci-daraja-consumer-key";
+  process.env.MPESA_CONSUMER_SECRET = "ci-daraja-consumer-secret";
+  process.env.MPESA_BUSINESS_SHORTCODE = "174379";
+  process.env.MPESA_PASSKEY = "ci-daraja-passkey";
+  process.env.MPESA_CALLBACK_URL = "https://nexora-api-hs9r.onrender.com/api/webhooks/daraja";
+  const originalDarajaFetch = globalThis.fetch;
+  let checkoutSequence = 0;
+  let latestCheckoutId = "";
+  let darajaStkCalls = 0;
+  let darajaQueryResultCode = 0;
+  let darajaAuthFails = false;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("/oauth/v1/generate?grant_type=client_credentials")) {
+      if (darajaAuthFails) return new Response(JSON.stringify({ errorMessage: "Invalid credentials" }), { status: 401, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ access_token: "ci-daraja-token", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.endsWith("/mpesa/stkpush/v1/processrequest")) {
+      darajaStkCalls += 1;
+      checkoutSequence += 1;
+      latestCheckoutId = `ws_CO_CI_${checkoutSequence}`;
+      return new Response(JSON.stringify({
+        ResponseCode: "0", ResponseDescription: "Success. Request accepted for processing",
+        MerchantRequestID: `ci-merchant-${checkoutSequence}`, CheckoutRequestID: latestCheckoutId,
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.endsWith("/mpesa/stkpushquery/v1/query")) {
+      const query = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(JSON.stringify({
+        ResponseCode: "0", ResultCode: darajaQueryResultCode, ResultDesc: "The service request is processed successfully.",
+        CheckoutRequestID: query.CheckoutRequestID,
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalDarajaFetch(input, init);
+  };
+  const completeDarajaPayment = async (invoiceId, expectedAmount) => {
+    const initiation = await api(`/api/billing/invoices/${invoiceId}/pay/daraja`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+    assert.equal(initiation.response.status, 201, JSON.stringify(initiation.data));
+    assert.equal(initiation.data.payment.checkoutRequestId, latestCheckoutId);
+    const duplicate = await api(`/api/billing/invoices/${invoiceId}/pay/daraja`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+    assert.equal(duplicate.response.status, 409);
+    assert.equal(duplicate.data.code, "PAYMENT_ALREADY_PENDING");
+    const callbackPayload = { Body: { stkCallback: {
+      MerchantRequestID: `ci-merchant-${checkoutSequence}`,
+      CheckoutRequestID: latestCheckoutId, ResultCode: 0,
+      ResultDesc: "The service request is processed successfully.",
+      CallbackMetadata: { Item: [
+        { Name: "Amount", Value: expectedAmount },
+        { Name: "MpesaReceiptNumber", Value: `CIReceipt${checkoutSequence}` },
+        { Name: "PhoneNumber", Value: 254712345678 },
+      ] },
+    } } };
+    darajaQueryResultCode = 1032;
+    const conflictingCallback = await api("/api/webhooks/daraja", { method: "POST", body: callbackPayload });
+    assert.equal(conflictingCallback.response.status, 503,
+      "A successful callback must not settle a payment when the Daraja transaction query disagrees.");
+    const stillPending = await prisma.paymentRecord.findFirst({
+      where: { invoiceId, provider: "MPESA" }, orderBy: { createdAt: "desc" },
+    });
+    assert.equal(stillPending.status, "PENDING");
+    darajaQueryResultCode = 0;
+    const callback = await api("/api/webhooks/daraja", { method: "POST", body: callbackPayload });
+    assert.equal(callback.response.status, 200, JSON.stringify(callback.data));
+    assert.equal(callback.data.confirmed, true);
+    const payment = await prisma.paymentRecord.findFirst({
+      where: { invoiceId, provider: "MPESA" }, orderBy: { createdAt: "desc" },
+    });
+    assert.equal(payment.status, "SUCCEEDED");
+    assert.equal(payment.metadata.provider, "DARAJA");
+    const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+    assert.equal(invoice.status, "PAID");
+    return invoice;
+  };
+
+  try {
+    darajaAuthFails = true;
+    const authFailure = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+    assert.equal(authFailure.response.status, 503);
+    assert.equal(authFailure.data.code, "DARAJA_AUTH_FAILED");
+    const noReservation = await prisma.paymentRecord.count({
+      where: { invoiceId: invoiceRequest.data.invoice.id, provider: "MPESA", status: "PENDING" },
+    });
+    assert.equal(noReservation, 0, "Daraja authentication failure must not reserve a pending payment attempt.");
+    darajaAuthFails = false;
+    await completeDarajaPayment(invoiceRequest.data.invoice.id, 2499);
+    const paidStarterSubscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId: tenantA.organizationId },
+    });
+    assert.equal(paidStarterSubscription.status, "ACTIVE");
+    assert.equal(paidStarterSubscription.planId, starterPlan.id);
+
+    const professionalUpgradeInvoice = await api("/api/billing/invoices", {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
+    });
+    assert.equal(professionalUpgradeInvoice.response.status, 201, JSON.stringify(professionalUpgradeInvoice.data));
+    assert.equal(Number(professionalUpgradeInvoice.data.invoice.total), 7999);
+    await completeDarajaPayment(professionalUpgradeInvoice.data.invoice.id, 7999);
+    const upgradedSubscription = await prisma.organizationSubscription.findUnique({
+      where: { organizationId: tenantA.organizationId },
+    });
+    assert.equal(upgradedSubscription.status, "ACTIVE");
+    assert.equal(upgradedSubscription.planId, professionalPlanForBilling.id,
+      "A verified Daraja payment must activate the selected Professional plan.");
+    const savedPeriodEnd = upgradedSubscription.currentPeriodEnd;
+    await prisma.organizationSubscription.update({
+      where: { organizationId: tenantA.organizationId },
+      data: { currentPeriodEnd: new Date("2027-01-31T12:00:00.000Z") },
+    });
+    const calendarMonthInvoice = await api("/api/billing/invoices", {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
+    });
+    assert.equal(calendarMonthInvoice.response.status, 201, JSON.stringify(calendarMonthInvoice.data));
+    assert.equal(new Date(calendarMonthInvoice.data.invoice.periodStart).toISOString(), "2027-01-31T12:00:00.000Z");
+    assert.equal(new Date(calendarMonthInvoice.data.invoice.periodEnd).toISOString(), "2027-02-28T12:00:00.000Z",
+      "Monthly subscription periods must follow calendar months instead of fixed 30-day windows.");
+    await prisma.invoice.delete({ where: { id: calendarMonthInvoice.data.invoice.id } });
+    await prisma.organizationSubscription.update({
+      where: { organizationId: tenantA.organizationId },
+      data: { currentPeriodEnd: savedPeriodEnd },
+    });
+    assert.equal(darajaStkCalls, 2, "Only one STK Push should be initiated for each invoice.");
+  } finally {
+    globalThis.fetch = originalDarajaFetch;
+    for (const [key, value] of Object.entries(darajaEnvironment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
+  // Enforce Starter's ten-employee ceiling at the API boundary.
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: starterPlan.id, isGrandfathered: false },
+  });
+  await prisma.employee.createMany({
+    data: Array.from({ length: 10 }, (_, index) => ({
+      organizationId: tenantA.organizationId,
+      name: `Starter Seat ${index + 1}`,
+      email: `starter-seat-${index + 1}@nexora.test`,
+      jobTitle: "CI seat-limit test",
+    })),
+  });
+  const overLimitEmployee = await api("/api/employees", {
+    token: tenantA.token,
+    organizationId: tenantA.organizationId,
+    method: "POST",
+    body: { name: "Eleventh Starter Employee", email: "starter-seat-eleventh@nexora.test", jobTitle: "Blocked by plan limit" },
+  });
+  assert.equal(overLimitEmployee.response.status, 402, JSON.stringify(overLimitEmployee.data));
+  assert.equal(overLimitEmployee.data.code, "PLAN_LIMIT_REACHED");
+  assert.equal(overLimitEmployee.data.limit, 10);
+  await prisma.employee.deleteMany({
+    where: { organizationId: tenantA.organizationId, email: { startsWith: "starter-seat-" } },
+  });
+  await prisma.organizationSubscription.update({
+    where: { organizationId: tenantA.organizationId },
+    data: { planId: professionalPlanForBilling.id },
+  });
+
   const leaveBalances = await api("/api/leave-balances?year=2026", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(leaveBalances.response.status, 200, JSON.stringify(leaveBalances.data));
   assert.ok(leaveBalances.data.balances.some(item => item.employee.id === employeeA.data.employee.id));

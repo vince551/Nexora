@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, Building2, CreditCard, RefreshCw, Server, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Activity, Building2, CreditCard, ReceiptText, RefreshCw, Server, ShieldCheck, UserRound, Users } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import { CompanyIdentity } from "./Identity";
 
 type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; organization:{name:string;logoData?:string|null;slug:string}; plan:{id:string;name:string} };
 type Plan = {id:string;code:string;name:string};
-type Analytics = { generatedAt:string; totals:{organizations:number;users:number;employees:number;suspendedOrganizations:number;suspendedUsers:number;newOrganizations:number;newUsers:number}; subscriptionsByStatus:Array<{status:string;count:number}>; subscriptionsByPlan:Array<{plan:string;code:string;count:number}> };
+type MoneyByCurrency = Array<{currency:string;amount:number}>;
+type Analytics = { generatedAt:string; totals:{organizations:number;users:number;employees:number;suspendedOrganizations:number;suspendedUsers:number;newOrganizations:number;newUsers:number}; revenue:{mrrByCurrency:MoneyByCurrency;arrByCurrency:MoneyByCurrency;collected30dByCurrency:MoneyByCurrency;outstandingByCurrency:MoneyByCurrency;overdueByCurrency:MoneyByCurrency}; subscriptionsByStatus:Array<{status:string;count:number}>; subscriptionsByPlan:Array<{plan:string;code:string;count:number}> };
 type Health = {status:string;checkedAt:string;uptimeSeconds:number;database:string;api:string};
 type Audit = {id:string;actorUserId:string;action:string;entityType:string;entityId:string;reason:string|null;createdAt:string};
 type Pagination = {page:number;limit:number;total:number;pages:number};
@@ -83,6 +84,12 @@ export default function PlatformModules({activePage}:{activePage:string}) {
         const statusTotal=analytics.subscriptionsByStatus.reduce((sum,item)=>sum+item.count,0);
         const planTotal=analytics.subscriptionsByPlan.reduce((sum,item)=>sum+item.count,0);
         return <>
+          <div className="platform-analytics-summary">
+            <article className="platform-analytics-stat growth"><span className="platform-analytics-stat-icon"><CreditCard size={18}/></span><div><small>MONTHLY RECURRING REVENUE</small><strong>{analytics.revenue.mrrByCurrency.length ? analytics.revenue.mrrByCurrency.map(item=>item.currency+" "+item.amount.toLocaleString("en-KE",{maximumFractionDigits:2})).join(" · ") : "—"}</strong><span>Annualized: {analytics.revenue.arrByCurrency.map(item=>item.currency+" "+item.amount.toLocaleString("en-KE",{maximumFractionDigits:2})).join(" · ") || "—"}</span></div></article>
+            <article className="platform-analytics-stat users"><span className="platform-analytics-stat-icon"><Activity size={18}/></span><div><small>COLLECTED · LAST 30 DAYS</small><strong>{analytics.revenue.collected30dByCurrency.map(item=>item.currency+" "+item.amount.toLocaleString("en-KE",{maximumFractionDigits:2})).join(" · ") || "—"}</strong><span>Verified successful payments only</span></div></article>
+            <article className="platform-analytics-stat suspended"><span className="platform-analytics-stat-icon"><ReceiptText size={18}/></span><div><small>OUTSTANDING INVOICES</small><strong>{analytics.revenue.outstandingByCurrency.map(item=>item.currency+" "+item.amount.toLocaleString("en-KE",{maximumFractionDigits:2})).join(" · ") || "—"}</strong><span>Open invoice balances</span></div></article>
+            <article className="platform-analytics-stat restricted"><span className="platform-analytics-stat-icon"><CreditCard size={18}/></span><div><small>OVERDUE INVOICES</small><strong>{analytics.revenue.overdueByCurrency.map(item=>item.currency+" "+item.amount.toLocaleString("en-KE",{maximumFractionDigits:2})).join(" · ") || "—"}</strong><span>Open invoices past due date</span></div></article>
+          </div>
           <div className="platform-analytics-summary">
             <article className="platform-analytics-stat growth"><span className="platform-analytics-stat-icon"><Building2 size={18}/></span><div><small>NEW WORKSPACES</small><strong>{analytics.totals.newOrganizations.toLocaleString()}</strong><span>Created in the last 30 days</span></div></article>
             <article className="platform-analytics-stat users"><span className="platform-analytics-stat-icon"><Users size={18}/></span><div><small>NEW USERS</small><strong>{analytics.totals.newUsers.toLocaleString()}</strong><span>Registered in the last 30 days</span></div></article>
