@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { app, prisma } from "../dist/index.js";
 
-process.env.INTASEND_LEGACY_ENABLED = "true";
 
 let server;
 let baseUrl;
@@ -388,333 +387,6 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(platformInvoices.response.status, 200, JSON.stringify(platformInvoices.data));
   assert.ok(platformInvoices.data.invoices.some(invoice => invoice.id === billingInvoiceId));
 
-  const priorIntasendKey = process.env.INTASEND_SECRET_KEY;
-  const priorWebhookChallenge = process.env.INTASEND_WEBHOOK_CHALLENGE;
-  const webhookChallenge = "ci-webhook-challenge-that-is-long-enough-2026";
-  process.env.INTASEND_SECRET_KEY = "ISSecretKey_test_ci_only";
-  process.env.INTASEND_WEBHOOK_CHALLENGE = webhookChallenge;
-  const failedProviderInvoiceId = "CI-INTASEND-FAILED-001";
-  const failedApiRef = `NEXORA-${billingInvoiceId}-ci-failed-001`;
-  const pendingProviderPayment = await prisma.paymentRecord.create({
-    data: {
-      organizationId: tenantA.organizationId,
-      invoiceId: billingInvoiceId,
-      provider: "MPESA",
-      status: "PENDING",
-      amount: 2499,
-      currency: "KES",
-      providerReference: failedProviderInvoiceId,
-      metadata: { api_ref: failedApiRef, provider_state: "PENDING", phone_last4: "0001" },
-    },
-  });
-
-  const duplicateStkAttempt = await api(`/api/billing/invoices/${billingInvoiceId}/pay/mpesa`, {
-    token: tenantA.token,
-    organizationId: tenantA.organizationId,
-    method: "POST",
-    body: { phoneNumber: "254700000001" },
-  });
-  assert.equal(duplicateStkAttempt.response.status, 409);
-  assert.equal(duplicateStkAttempt.data.code, "PAYMENT_ALREADY_PENDING",
-    "A second STK prompt must be blocked while a previous payment remains pending.");
-
-  const invalidChallengeWebhook = await api("/api/webhooks/intasend", {
-    method: "POST",
-    body: {
-      challenge: "incorrect-webhook-challenge-that-is-long-enough-2026",
-      topic: "collection_event",
-      invoice_id: failedProviderInvoiceId,
-      api_ref: failedApiRef,
-      state: "FAILED",
-      currency: "KES",
-      value: "2499",
-    },
-  });
-  assert.equal(invalidChallengeWebhook.response.status, 401,
-    "Webhook challenge validation must reject unauthenticated provider events.");
-
-  const failedWebhook = await api("/api/webhooks/intasend", {
-    method: "POST",
-    body: {
-      challenge: webhookChallenge,
-      topic: "collection_event",
-      invoice_id: failedProviderInvoiceId,
-      api_ref: failedApiRef,
-      state: "FAILED",
-      currency: "KES",
-      value: "2499",
-      failed_reason: "CI simulated timeout",
-    },
-  });
-  assert.equal(failedWebhook.response.status, 200, JSON.stringify(failedWebhook.data));
-  const failedPaymentState = await prisma.paymentRecord.findUnique({ where: { id: pendingProviderPayment.id } });
-  assert.equal(failedPaymentState.status, "FAILED");
-  const invoiceAfterFailedWebhook = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
-  assert.equal(invoiceAfterFailedWebhook.status, "OPEN",
-    "A failed IntaSend event must never mark an invoice paid.");
-
-  const repeatedFailedWebhook = await api("/api/webhooks/intasend", {
-    method: "POST",
-    body: {
-      challenge: webhookChallenge,
-      topic: "collection_event",
-      invoice_id: failedProviderInvoiceId,
-      api_ref: failedApiRef,
-      state: "FAILED",
-      currency: "KES",
-      value: "2499",
-    },
-  });
-  assert.equal(repeatedFailedWebhook.response.status, 200,
-    "Repeated failure events must be acknowledged idempotently.");
-  const tenantBSubscription = await prisma.organizationSubscription.findUnique({
-    where: { organizationId: tenantB.organizationId },
-  });
-  const successPeriodStart = new Date("2027-01-01T00:00:00.000Z");
-  const successPeriodEnd = new Date("2027-01-31T00:00:00.000Z");
-  const successInvoice = await prisma.invoice.create({
-    data: {
-      organizationId: tenantB.organizationId,
-      subscriptionId: tenantBSubscription.id,
-      planId: starterPlan.id,
-      billingInterval: "MONTHLY",
-      invoiceNumber: "CI-WEBHOOK-SUCCESS-001",
-      status: "OPEN",
-      currency: "KES",
-      subtotal: 2499,
-      taxAmount: 0,
-      total: 2499,
-      description: "CI verified IntaSend Starter subscription",
-      lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
-      billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
-      periodStart: successPeriodStart,
-      periodEnd: successPeriodEnd,
-      dueDate: new Date("2027-01-08T00:00:00.000Z"),
-    },
-  });
-  const successProviderInvoiceId = "CI-INTASEND-COMPLETE-001";
-  const successApiRef = `NEXORA-${successInvoice.id}-ci-success-001`;
-  const successPayment = await prisma.paymentRecord.create({
-    data: {
-      organizationId: tenantB.organizationId,
-      invoiceId: successInvoice.id,
-      provider: "MPESA",
-      status: "PENDING",
-      amount: 2499,
-      currency: "KES",
-      providerReference: successProviderInvoiceId,
-      metadata: { api_ref: successApiRef, provider_state: "PENDING", phone_last4: "0002" },
-    },
-  });
-
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    if (String(input).includes("/api/v1/payment/status/")) {
-      return new Response(JSON.stringify({
-        invoice: {
-          invoice_id: successProviderInvoiceId,
-          api_ref: successApiRef,
-          state: "COMPLETE",
-          currency: "KES",
-          value: "2499",
-        },
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    return originalFetch(input, init);
-  };
-  let successfulWebhook;
-  try {
-    successfulWebhook = await api("/api/webhooks/intasend", {
-      method: "POST",
-      body: {
-        challenge: webhookChallenge,
-        topic: "collection_event",
-        invoice_id: successProviderInvoiceId,
-        api_ref: successApiRef,
-        state: "COMPLETE",
-        currency: "KES",
-        value: "2499",
-      },
-    });
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-  assert.equal(successfulWebhook.response.status, 200, JSON.stringify(successfulWebhook.data));
-  const confirmedPayment = await prisma.paymentRecord.findUnique({ where: { id: successPayment.id } });
-  assert.equal(confirmedPayment.status, "SUCCEEDED");
-  assert.equal(confirmedPayment.providerReference, successProviderInvoiceId);
-  const confirmedInvoice = await prisma.invoice.findUnique({ where: { id: successInvoice.id } });
-  assert.equal(confirmedInvoice.status, "PAID");
-  const activatedSubscription = await prisma.organizationSubscription.findUnique({
-    where: { organizationId: tenantB.organizationId },
-  });
-  assert.equal(activatedSubscription.status, "ACTIVE");
-  assert.equal(activatedSubscription.planId, starterPlan.id);
-  assert.equal(activatedSubscription.currentPeriodEnd.toISOString(), successPeriodEnd.toISOString());
-
-  const repeatedSuccessWebhook = await api("/api/webhooks/intasend", {
-    method: "POST",
-    body: {
-      challenge: webhookChallenge,
-      topic: "collection_event",
-      invoice_id: successProviderInvoiceId,
-      api_ref: successApiRef,
-      state: "COMPLETE",
-      currency: "KES",
-      value: "2499",
-    },
-  });
-  assert.equal(repeatedSuccessWebhook.response.status, 200);
-  assert.equal(repeatedSuccessWebhook.data.duplicate, true,
-    "Repeated successful webhook delivery must not re-apply a subscription period.");
-
-  const lateFailureWebhook = await api("/api/webhooks/intasend", {
-    method: "POST",
-    body: {
-      challenge: webhookChallenge,
-      topic: "collection_event",
-      invoice_id: successProviderInvoiceId,
-      api_ref: successApiRef,
-      state: "FAILED",
-      currency: "KES",
-      value: "2499",
-    },
-  });
-  assert.equal(lateFailureWebhook.response.status, 200);
-  const paymentAfterLateFailure = await prisma.paymentRecord.findUnique({ where: { id: successPayment.id } });
-  assert.equal(paymentAfterLateFailure.status, "SUCCEEDED",
-    "A late failure event must never downgrade an already confirmed payment.");
-  const invoiceAfterLateFailure = await prisma.invoice.findUnique({ where: { id: successInvoice.id } });
-  assert.equal(invoiceAfterLateFailure.status, "PAID");
-
-
-  // Exercise the real STK initiation route with a mocked provider response.
-  // This never contacts IntaSend or sends a phone prompt from CI.
-  const stkInvoice = await prisma.invoice.create({
-    data: {
-      organizationId: tenantB.organizationId,
-      subscriptionId: tenantBSubscription.id,
-      planId: starterPlan.id,
-      billingInterval: "MONTHLY",
-      invoiceNumber: "CI-STK-ACCEPTED-001",
-      status: "OPEN",
-      currency: "KES",
-      subtotal: 2499,
-      taxAmount: 0,
-      total: 2499,
-      description: "CI mocked STK initiation",
-      lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
-      billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
-      periodStart: new Date("2027-02-01T00:00:00.000Z"),
-      periodEnd: new Date("2027-02-28T23:59:59.999Z"),
-      dueDate: new Date("2027-01-08T00:00:00.000Z"),
-    },
-  });
-  const originalStkFetch = globalThis.fetch;
-  let stkProviderCalls = 0;
-  globalThis.fetch = async (input, init) => {
-    if (String(input).includes("/api/v1/payment/mpesa-stk-push/")) {
-      stkProviderCalls += 1;
-      return new Response(JSON.stringify({
-        invoice: { invoice_id: "CI-INTASEND-STK-ACCEPTED-001", state: "PENDING" },
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    return originalStkFetch(input, init);
-  };
-  let stkAccepted;
-  try {
-    stkAccepted = await api(`/api/billing/invoices/${stkInvoice.id}/pay/mpesa`, {
-      token: tenantB.token,
-      organizationId: tenantB.organizationId,
-      method: "POST",
-      body: { phoneNumber: "254700000002" },
-    });
-  } finally {
-    globalThis.fetch = originalStkFetch;
-  }
-  assert.equal(stkAccepted.response.status, 201, JSON.stringify(stkAccepted.data));
-  assert.equal(stkAccepted.data.payment.status, "PENDING");
-  assert.equal(stkProviderCalls, 1, "A fresh invoice should create exactly one mocked STK request.");
-  const acceptedStkPayment = await prisma.paymentRecord.findFirst({
-    where: { invoiceId: stkInvoice.id, provider: "MPESA" },
-  });
-  assert.equal(acceptedStkPayment.status, "PENDING");
-  assert.equal(acceptedStkPayment.providerReference, "CI-INTASEND-STK-ACCEPTED-001");
-
-  const duplicateAcceptedStk = await api(`/api/billing/invoices/${stkInvoice.id}/pay/mpesa`, {
-    token: tenantB.token,
-    organizationId: tenantB.organizationId,
-    method: "POST",
-    body: { phoneNumber: "254700000002" },
-  });
-  assert.equal(duplicateAcceptedStk.response.status, 409);
-  assert.equal(duplicateAcceptedStk.data.code, "PAYMENT_ALREADY_PENDING");
-  assert.equal(stkProviderCalls, 1, "Duplicate requests must not contact IntaSend again.");
-
-  // A lost provider response is ambiguous: retain the reservation and block
-  // retries rather than risking a second STK prompt or duplicate debit.
-  const unknownStkInvoice = await prisma.invoice.create({
-    data: {
-      organizationId: tenantB.organizationId,
-      subscriptionId: tenantBSubscription.id,
-      planId: starterPlan.id,
-      billingInterval: "MONTHLY",
-      invoiceNumber: "CI-STK-UNKNOWN-001",
-      status: "OPEN",
-      currency: "KES",
-      subtotal: 2499,
-      taxAmount: 0,
-      total: 2499,
-      description: "CI ambiguous STK response",
-      lineItems: [{ description: "Starter monthly subscription", amount: 2499 }],
-      billingSnapshot: { planCode: "starter", interval: "MONTHLY" },
-      periodStart: new Date("2027-03-01T00:00:00.000Z"),
-      periodEnd: new Date("2027-03-31T23:59:59.999Z"),
-      dueDate: new Date("2027-01-08T00:00:00.000Z"),
-    },
-  });
-  let unknownStkCalls = 0;
-  globalThis.fetch = async (input, init) => {
-    if (String(input).includes("/api/v1/payment/mpesa-stk-push/")) {
-      unknownStkCalls += 1;
-      throw new Error("Simulated network timeout after request transmission.");
-    }
-    return originalStkFetch(input, init);
-  };
-  let unknownStkResult;
-  try {
-    unknownStkResult = await api(`/api/billing/invoices/${unknownStkInvoice.id}/pay/mpesa`, {
-      token: tenantB.token,
-      organizationId: tenantB.organizationId,
-      method: "POST",
-      body: { phoneNumber: "254700000002" },
-    });
-  } finally {
-    globalThis.fetch = originalStkFetch;
-  }
-  assert.equal(unknownStkResult.response.status, 503);
-  assert.equal(unknownStkResult.data.code, "PAYMENT_STATUS_UNKNOWN");
-  assert.equal(unknownStkCalls, 1);
-  const unknownStkPayment = await prisma.paymentRecord.findFirst({
-    where: { invoiceId: unknownStkInvoice.id, provider: "MPESA" },
-  });
-  assert.equal(unknownStkPayment.status, "PENDING",
-    "An ambiguous provider response must keep its reservation pending for reconciliation.");
-  const blockedUnknownRetry = await api(`/api/billing/invoices/${unknownStkInvoice.id}/pay/mpesa`, {
-    token: tenantB.token,
-    organizationId: tenantB.organizationId,
-    method: "POST",
-    body: { phoneNumber: "254700000002" },
-  });
-  assert.equal(blockedUnknownRetry.response.status, 409);
-  assert.equal(blockedUnknownRetry.data.code, "PAYMENT_ALREADY_PENDING");
-
-
-  if (priorIntasendKey === undefined) delete process.env.INTASEND_SECRET_KEY;
-  else process.env.INTASEND_SECRET_KEY = priorIntasendKey;
-  if (priorWebhookChallenge === undefined) delete process.env.INTASEND_WEBHOOK_CHALLENGE;
-  else process.env.INTASEND_WEBHOOK_CHALLENGE = priorWebhookChallenge;
-
   const manualSettlementAttempts = await Promise.all([
     api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
       token: tenantA.token, method: "POST",
@@ -731,8 +403,33 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(recordedPayment, "Exactly one manual settlement should succeed.");
   const paidInvoices = await api("/api/billing/invoices", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
-  assert.equal(paidInvoices.data.invoices[0].payments.length, 2,
-    "The failed provider attempt and subsequent manual settlement must both remain auditable.");
+  assert.equal(paidInvoices.data.invoices[0].payments.length, 1,
+    "Only the successful manual settlement should remain in the invoice history.");
+  const sourceInvoice = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
+  assert.ok(sourceInvoice);
+  const legacyPeriodStart = new Date(Date.now() + 60_000);
+  const legacyPeriodEnd = new Date(legacyPeriodStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const legacyInvoice = await prisma.invoice.create({ data: {
+    organizationId: sourceInvoice.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+    billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-LEGACY-CLOSE-" + Date.now(), status: "OPEN",
+    currency: sourceInvoice.currency, subtotal: sourceInvoice.subtotal, taxAmount: sourceInvoice.taxAmount, total: sourceInvoice.total,
+    description: "CI legacy Paystack invoice", lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+    periodStart: legacyPeriodStart, periodEnd: legacyPeriodEnd, issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  } });
+  const legacyPayment = await prisma.paymentRecord.create({ data: {
+    organizationId: tenantA.organizationId, invoiceId: legacyInvoice.id, provider: "CARD", status: "PENDING",
+    amount: legacyInvoice.total, currency: legacyInvoice.currency, metadata: { provider: "PAYSTACK", provider_state: "PENDING" },
+  } });
+  const closedLegacyInvoice = await api(`/api/billing/invoices/${legacyInvoice.id}/close-legacy`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(closedLegacyInvoice.response.status, 200, JSON.stringify(closedLegacyInvoice.data));
+  assert.equal((await prisma.invoice.findUnique({ where: { id: legacyInvoice.id } })).status, "VOID");
+  assert.equal((await prisma.paymentRecord.findUnique({ where: { id: legacyPayment.id } })).status, "FAILED");
+  const paidInvoiceCloseDenied = await api(`/api/billing/invoices/${billingInvoiceId}/close-legacy`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(paidInvoiceCloseDenied.response.status, 409, "Legacy closure must never alter a paid invoice.");
   const renewedSubscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: tenantA.organizationId } });
   assert.equal(renewedSubscription.status, "ACTIVE");
   assert.equal((await prisma.subscriptionPlan.findUnique({ where: { id: renewedSubscription.planId } })).code, "starter", "Payment applies the exact plan captured by the invoice.");

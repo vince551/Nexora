@@ -57,7 +57,7 @@ Nexora uses Safaricom Daraja STK Push for Kenyan subscription invoices. Configur
 - `MPESA_BUSINESS_SHORTCODE` and `MPESA_PASSKEY`: STK Push business credentials.
 - `MPESA_CALLBACK_URL`: public HTTPS URL ending in `/api/webhooks/daraja`. If omitted, Nexora uses `PUBLIC_API_URL` (or the current Render API URL) plus that route.
 
-Keep sandbox credentials paired with `MPESA_ENVIRONMENT=sandbox`. Do not switch to production until Safaricom has approved the shortcode and production credentials have been installed. The former IntaSend initiation endpoint is disabled by default; its callback handler remains available only to reconcile historical pending payments. Keep `INTASEND_LEGACY_ENABLED=false` in production. A payment is marked successful only after the Daraja callback is checked against a Daraja STK query and the invoice amount, phone number and checkout reference are validated. Owners can reconcile an unresolved attempt from the invoice list; they must not initiate another STK prompt while one is pending.
+Keep sandbox credentials paired with `MPESA_ENVIRONMENT=sandbox`. Do not switch to production until Safaricom has approved the shortcode and production credentials have been installed. Legacy payment-provider initiation and webhook routes have been removed; close any unpaid invoice from the retired provider before creating a new Daraja invoice. A payment is marked successful only after the Daraja callback is checked against a Daraja STK query and the invoice amount, phone number and checkout reference are validated. Owners can reconcile an unresolved attempt from the invoice list; they must not initiate another STK prompt while one is pending.
 
 ${anchor}
 

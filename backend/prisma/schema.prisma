@@ -340,7 +340,7 @@ model PayrollRun {
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   items          PayrollItem[]
 
-  @@unique([organizationId, periodStart, periodEnd])
+  @@index([organizationId, periodStart, periodEnd])
   @@index([organizationId, status, periodStart])
 }
 
@@ -714,7 +714,7 @@ model Invoice {
   payments           PaymentRecord[]
   plan               SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
 
-  @@unique([organizationId, periodStart, periodEnd])
+  @@index([organizationId, periodStart, periodEnd])
   @@index([organizationId, status, issueDate])
   @@index([subscriptionId, periodStart])
 }
