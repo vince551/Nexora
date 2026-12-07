@@ -1782,13 +1782,13 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(invoices.data.invoices.some(invoice => invoice.id === invoiceRequest.data.invoice.id));
   const employeeInvoicesDenied = await api("/api/billing/invoices", { token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId });
   assert.equal(employeeInvoicesDenied.response.status, 403);
-  const paymentAttemptDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/mpesa`, {
+  const paymentAttemptDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
     token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
     body: { phoneNumber: "0712345678" },
   });
   assert.equal(paymentAttemptDenied.response.status, 403,
     "Employee accounts cannot initiate subscription payments.");
-  const invalidPhonePayment = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/mpesa`, {
+  const invalidPhonePayment = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { phoneNumber: "not-a-phone" },
   });
