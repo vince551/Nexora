@@ -1204,7 +1204,7 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
 
 
 const kenyanMpesaPhoneSchema = z.object({
-  phoneNumber: z.string().trim().regex(/^(?:254[17]\d{8}|0[17]\d{8})$/, "Enter a valid Kenyan M-Pesa number, e.g. 0712345678 or 254712345678."),
+  phoneNumber: z.string().trim().regex(/^\+?(?:254[17]\d{8}|0[17]\d{8})$/, "Enter a valid Kenyan M-Pesa number, e.g. 0712345678 or +254712345678."),
 });
 
 function normalizeKenyanPhone(phone: string) {
