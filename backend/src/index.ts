@@ -1207,6 +1207,9 @@ function decimalToCents(value: unknown) {
 
 app.post("/api/billing/invoices/:id/pay/mpesa", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
+  if (process.env.INTASEND_LEGACY_ENABLED !== "true") {
+    return res.status(410).json({ success: false, code: "PAYMENT_PROVIDER_RETIRED", message: "This legacy payment route is disabled. Use Safaricom Daraja M-Pesa instead." });
+  }
   const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid Kenyan M-Pesa number." });
 
