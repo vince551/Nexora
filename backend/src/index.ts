@@ -1113,7 +1113,8 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   ]);
   if (!subscription) return res.status(503).json({ success: false, message: "A verified subscription is required before an invoice can be issued." });
   if (!profile) return res.status(400).json({ success: false, code: "BILLING_PROFILE_REQUIRED", message: "Save your company billing details before requesting an invoice." });
-  if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") return res.status(409).json({ success: false, message: "An invoice cannot be generated for a canceled or expired subscription." });
+  // Canceled and expired workspaces may still renew. Billing recovery remains available
+  // while workspace writes are restricted by the subscription middleware.
 
   if (subscription.cancelAtPeriodEnd) return res.status(409).json({ success: false, code: "CANCELLATION_SCHEDULED", message: "Resume your subscription before requesting a renewal invoice." });
   const targetPlan = request.data.planId
