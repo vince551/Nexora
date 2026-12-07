@@ -714,7 +714,7 @@ model Invoice {
   payments           PaymentRecord[]
   plan               SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
 
-  @@unique([organizationId, periodStart, periodEnd])
+  @@index([organizationId, periodStart, periodEnd])
   @@index([organizationId, status, issueDate])
   @@index([subscriptionId, periodStart])
 }
