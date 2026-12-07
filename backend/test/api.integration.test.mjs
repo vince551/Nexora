@@ -1904,6 +1904,24 @@ test("health check, request protections, tenant isolation, asset custody and rol
     assert.equal(upgradedSubscription.status, "ACTIVE");
     assert.equal(upgradedSubscription.planId, professionalPlanForBilling.id,
       "A verified Daraja payment must activate the selected Professional plan.");
+    const savedPeriodEnd = upgradedSubscription.currentPeriodEnd;
+    await prisma.organizationSubscription.update({
+      where: { organizationId: tenantA.organizationId },
+      data: { currentPeriodEnd: new Date("2027-01-31T12:00:00.000Z") },
+    });
+    const calendarMonthInvoice = await api("/api/billing/invoices", {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { planId: professionalPlanForBilling.id, billingInterval: "MONTHLY" },
+    });
+    assert.equal(calendarMonthInvoice.response.status, 201, JSON.stringify(calendarMonthInvoice.data));
+    assert.equal(new Date(calendarMonthInvoice.data.invoice.periodStart).toISOString(), "2027-01-31T12:00:00.000Z");
+    assert.equal(new Date(calendarMonthInvoice.data.invoice.periodEnd).toISOString(), "2027-02-28T12:00:00.000Z",
+      "Monthly subscription periods must follow calendar months instead of fixed 30-day windows.");
+    await prisma.invoice.delete({ where: { id: calendarMonthInvoice.data.invoice.id } });
+    await prisma.organizationSubscription.update({
+      where: { organizationId: tenantA.organizationId },
+      data: { currentPeriodEnd: savedPeriodEnd },
+    });
     assert.equal(darajaStkCalls, 2, "Only one STK Push should be initiated for each invoice.");
   } finally {
     globalThis.fetch = originalDarajaFetch;
