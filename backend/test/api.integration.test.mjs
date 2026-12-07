@@ -1517,6 +1517,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
   });
   assert.equal(pendingDarajaCloseDenied.response.status, 409, "A pending Daraja attempt must never be closed before Safaricom reconciliation.");
+  // This synthetic pending invoice has served its closure-guard assertion; void it so it does not block later billing lifecycle tests.
+  await prisma.invoice.update({ where: { id: pendingDarajaInvoice.id }, data: { status: "VOID" } });
   const professionalPlanForBilling = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
   assert.ok(professionalPlanForBilling);
   const conflictingInvoiceRequest = await api("/api/billing/invoices", {
