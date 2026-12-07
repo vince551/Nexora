@@ -1760,12 +1760,16 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
   if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "Only open invoices can receive a payment." });
   if (Math.abs(Number(invoice.total) - parsed.data.amount) > 0.009) return res.status(400).json({ success: false, code: "PAYMENT_AMOUNT_MISMATCH", message: "The recorded amount must exactly match the invoice total." });
   const payment = await prisma.$transaction(async tx => {
+    const invoiceClaim = await tx.invoice.updateMany({
+      where: { id: invoice.id, status: "OPEN" },
+      data: { status: "PAID", paidAt: new Date() },
+    });
+    if (invoiceClaim.count !== 1) return null;
     const created = await tx.paymentRecord.create({ data: {
       organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
       status: "SUCCEEDED", amount: invoice.total, currency: invoice.currency,
       providerReference: parsed.data.providerReference, notes: parsed.data.notes, recordedByAdminId: req.userId!,
     } });
-    await tx.invoice.update({ where: { id: invoice.id }, data: { status: "PAID", paidAt: new Date() } });
     await tx.organizationSubscription.update({
       where: { id: invoice.subscriptionId },
       data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null },
@@ -1777,6 +1781,7 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
     } });
     return created;
   });
+  if (!payment) return res.status(409).json({ success: false, message: "This invoice has already been settled or is being settled. Refresh billing before trying again." });
   return res.status(201).json({ success: true, payment: { ...payment, amount: payment.amount.toString() } });
 }));
 
