@@ -1470,10 +1470,12 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
 
 app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
   const callback = req.body?.Body?.stkCallback;
-  if (!callback || typeof callback.CheckoutRequestID !== "string") {
+  if (!callback || typeof callback.CheckoutRequestID !== "string" ||
+      !callback.CheckoutRequestID.trim() || callback.CheckoutRequestID.length > 128 ||
+      !Number.isInteger(callback.ResultCode) || callback.ResultCode < 0) {
     return res.status(400).json({ success: false, message: "Invalid Daraja STK callback payload." });
   }
-  const checkoutId = callback.CheckoutRequestID;
+  const checkoutId = callback.CheckoutRequestID.trim();
   const payment = await prisma.paymentRecord.findFirst({
     where: { provider: "MPESA", providerReference: checkoutId },
     include: { invoice: true },
