@@ -1099,6 +1099,17 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
   });
 }));
 
+function addBillingPeriod(start: Date, interval: "MONTHLY" | "YEARLY") {
+  const end = new Date(start);
+  const originalDay = end.getUTCDate();
+  end.setUTCDate(1);
+  if (interval === "MONTHLY") end.setUTCMonth(end.getUTCMonth() + 1);
+  else end.setUTCFullYear(end.getUTCFullYear() + 1);
+  const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
+  end.setUTCDate(Math.min(originalDay, lastDay));
+  return end;
+}
+
 app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can request invoices." });
   const request = z.object({
@@ -1157,14 +1168,13 @@ app.post("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(a
   }
 
   const now = new Date();
-  const cycleDays = billingInterval === "YEARLY" ? 365 : 30;
   const isPlanChange = targetPlan.id !== subscription.planId;
   const periodStart = isPlanChange && !isScheduledDowngrade
     ? now
     : subscription.currentPeriodEnd && subscription.currentPeriodEnd > now
       ? subscription.currentPeriodEnd
       : now;
-  const periodEnd = new Date(periodStart.getTime() + cycleDays * 24 * 60 * 60 * 1000);
+  const periodEnd = addBillingPeriod(periodStart, billingInterval);
   const existing = await prisma.invoice.findUnique({
     where: { organizationId_periodStart_periodEnd: { organizationId: req.organizationId!, periodStart, periodEnd } },
     include: { payments: true },
