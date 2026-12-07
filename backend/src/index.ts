@@ -1502,6 +1502,9 @@ app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
   if (!query.response.ok || !query.body || String(query.body.ResponseCode ?? "") !== "0") {
     return res.status(503).json({ success: false, message: "Daraja could not verify this STK request yet. Please retry the callback." });
   }
+  if (String(resultCode) === "0" && String(query.body.ResultCode) !== "0") {
+    return res.status(503).json({ success: false, message: "Daraja callback reports success but the transaction query does not. Keep this payment pending for reconciliation." });
+  }
   if (String(resultCode) !== "0") {
     if (String(query.body.ResultCode) === "0") {
       return res.status(503).json({ success: false, message: "Safaricom callback and transaction query disagree. Keep this payment pending for reconciliation." });
