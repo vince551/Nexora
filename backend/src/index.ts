@@ -1104,7 +1104,7 @@ app.post("/api/billing/invoices/:id/reconcile", requireAuth, requireOrganization
 app.post("/api/billing/invoices/:id/close-legacy", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can close legacy invoices." });
   const result = await prisma.$transaction(async tx => {
-    await tx.$queryRaw\`SELECT pg_advisory_xact_lock(hashtext(${req.params.id})) IS NULL AS locked\`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.params.id})) IS NULL AS locked`;
     const invoice = await tx.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! }, include: { payments: { orderBy: { createdAt: "desc" } } } });
     if (!invoice) return { error: "NOT_FOUND" as const };
     if (invoice.status === "PAID") return { error: "ALREADY_PAID" as const };
