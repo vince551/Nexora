@@ -1815,9 +1815,11 @@ test("health check, request protections, tenant isolation, asset custody and rol
   let latestCheckoutId = "";
   let darajaStkCalls = 0;
   let darajaQueryResultCode = 0;
+  let darajaAuthFails = false;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (url.includes("/oauth/v1/generate?grant_type=client_credentials")) {
+      if (darajaAuthFails) return new Response(JSON.stringify({ errorMessage: "Invalid credentials" }), { status: 401, headers: { "content-type": "application/json" } });
       return new Response(JSON.stringify({ access_token: "ci-daraja-token", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.endsWith("/mpesa/stkpush/v1/processrequest")) {
@@ -1884,6 +1886,18 @@ test("health check, request protections, tenant isolation, asset custody and rol
   };
 
   try {
+    darajaAuthFails = true;
+    const authFailure = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+      body: { phoneNumber: "0712345678" },
+    });
+    assert.equal(authFailure.response.status, 503);
+    assert.equal(authFailure.data.code, "DARAJA_AUTH_FAILED");
+    const noReservation = await prisma.paymentRecord.count({
+      where: { invoiceId: invoiceRequest.data.invoice.id, provider: "MPESA", status: "PENDING" },
+    });
+    assert.equal(noReservation, 0, "Daraja authentication failure must not reserve a pending payment attempt.");
+    darajaAuthFails = false;
     await completeDarajaPayment(invoiceRequest.data.invoice.id, 2499);
     const paidStarterSubscription = await prisma.organizationSubscription.findUnique({
       where: { organizationId: tenantA.organizationId },
