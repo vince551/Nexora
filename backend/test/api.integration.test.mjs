@@ -1975,14 +1975,29 @@ test("health check, request protections, tenant isolation, asset custody and rol
     .update(String(upgradeTimestamp) + ".")
     .update(Buffer.from(upgradeBody))
     .digest("hex");
-  const upgradeWebhook = await fetch(baseUrl + "/api/webhooks/paystack", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "paystack-signature": `t=${upgradeTimestamp},v1=whk_ci:${upgradeDigest}`,
-    },
-    body: upgradeBody,
-  });
+  globalThis.fetch = async (input, init) => {
+    if (String(input).startsWith("https://api.paystack.co/transaction/verify/")) {
+      const reference = decodeURIComponent(String(input).split("/").pop());
+      return new Response(JSON.stringify({
+        status: true,
+        data: { reference, amount: 799900, currency: "KES", status: "success", paid_at: new Date().toISOString() },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return originalUpgradeFetch(input, init);
+  };
+  let upgradeWebhook;
+  try {
+    upgradeWebhook = await fetch(baseUrl + "/api/webhooks/paystack", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "paystack-signature": `t=${upgradeTimestamp},v1=whk_ci:${upgradeDigest}`,
+      },
+      body: upgradeBody,
+    });
+  } finally {
+    globalThis.fetch = originalUpgradeFetch;
+  }
   assert.equal(upgradeWebhook.status, 200, await upgradeWebhook.text());
   const upgradedInvoice = await prisma.invoice.findUnique({ where: { id: upgradeInvoiceId } });
   assert.equal(upgradedInvoice.status, "PAID");
