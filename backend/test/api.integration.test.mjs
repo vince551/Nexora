@@ -1794,7 +1794,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(employeeInvoicesDenied.response.status, 403);
   const paymentAttemptDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
     token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST",
-    body: { phoneNumber: "0712345678" },
+    body: { phoneNumber: "+254712345678" },
   });
   assert.equal(paymentAttemptDenied.response.status, 403,
     "Employee accounts cannot initiate subscription payments.");
