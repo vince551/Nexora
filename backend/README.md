@@ -48,7 +48,18 @@ All organization-scoped endpoints require a Bearer access token and `X-Organizat
 - Company asset inventory, assignments and returns
 - Notifications, workspace settings and audit logs
 
-## Integration tests
+## Safaricom Daraja M-Pesa billing
+
+Nexora uses Safaricom Daraja STK Push for Kenyan subscription invoices. Configure these Render environment variables without committing their values:
+
+- `MPESA_ENVIRONMENT`: `sandbox` for testing (default) or `production` after Safaricom production approval.
+- `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`: Daraja app credentials.
+- `MPESA_BUSINESS_SHORTCODE` and `MPESA_PASSKEY`: STK Push business credentials.
+- `MPESA_CALLBACK_URL`: public HTTPS URL ending in `/api/webhooks/daraja`. If omitted, Nexora uses `PUBLIC_API_URL` (or the current Render API URL) plus that route.
+
+Keep sandbox credentials paired with `MPESA_ENVIRONMENT=sandbox`. Do not switch to production until Safaricom has approved the shortcode and production credentials have been installed. A payment is marked successful only after the Daraja callback is checked against a Daraja STK query and the invoice amount, phone number and checkout reference are validated. Owners can reconcile an unresolved attempt from the invoice list; they must not initiate another STK prompt while one is pending.
+
+${anchor}
 
 The CI API job provisions a disposable PostgreSQL 16 service, runs `prisma migrate deploy`, builds the API, and executes `npm test`. The tests create isolated organizations and verify that membership is required for workspace access, cross-organization employee-linked records are rejected at the database layer, asset assignments cannot cross tenant boundaries, approved payroll runs are immutable, duplicate active asset assignments are blocked, return states are persisted, and employee roles cannot register company assets.
 
