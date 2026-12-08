@@ -15,6 +15,13 @@ test("caps NSSF at the 2026 upper earnings limit", () => {
   assert.equal(result.deductions.employeeNssf, 6480);
 });
 
+test("applies the KRA salaried SHIF minimum only below KES 6,000", () => {
+  const belowThreshold = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: 5000 });
+  const atThreshold = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: 6000 });
+  assert.equal(belowThreshold.deductions.shif, 300);
+  assert.equal(atThreshold.deductions.shif, 165);
+});
+
 test("calculates SHIF and AHL using their distinct gross-pay bases", () => {
   const result = calculateKenyaMonthlyPayroll({
     payPeriodStart: "2026-04-01",
