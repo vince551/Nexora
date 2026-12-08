@@ -2824,6 +2824,7 @@ app.post("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(asy
   if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your active employee record could not be found in this workspace." });
   const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only create leave requests for employees in your department." });
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
     const overlap = await tx.leaveRequest.findFirst({
@@ -3036,6 +3037,7 @@ app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, req
     include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Attendance record not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employee.id))) return res.status(403).json({ success: false, message: "You can only correct attendance for employees in your department." });
   const updated = await prisma.$transaction(async (tx) => {
     const record = await tx.attendance.update({
       where: { id: existing.id },
@@ -3981,6 +3983,7 @@ app.post("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftS
   if (!shiftDate || endAt <= startAt || endAt.getTime() - startAt.getTime() > 18 * 60 * 60 * 1000) return res.status(400).json({ success: false, message: "Enter a valid shift. Shifts must be no longer than 18 hours." });
   const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true, userId: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only assign shifts to employees in your department." });
   if (parsed.data.templateId) {
     const template = await prisma.shiftTemplate.findFirst({ where: { id: parsed.data.templateId, organizationId: req.organizationId! }, select: { id: true } });
     if (!template) return res.status(404).json({ success: false, message: "Shift template not found in this workspace." });
@@ -4004,8 +4007,9 @@ app.patch("/api/shifts/:shiftId/status", requireAuth, requireOrganization, requi
   if (!canManageShifts(req.role)) return res.status(403).json({ success: false, message: "Only HR and managers can update shift status." });
   const parsed = z.object({ status: z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid shift status." });
-  const existing = await prisma.workShift.findFirst({ where: { id: req.params.shiftId, organizationId: req.organizationId! }, select: { id: true, status: true } });
+  const existing = await prisma.workShift.findFirst({ where: { id: req.params.shiftId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Shift not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only update shifts for employees in your department." });
   const shift = await prisma.workShift.update({ where: { id: existing.id }, data: { status: parsed.data.status }, include: { employee: { select: { id: true, name: true, department: true , user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "SHIFT_STATUS_UPDATED", entityType: "WorkShift", entityId: shift.id, metadata: { from: existing.status, to: shift.status } } });
   return res.json({ success: true, shift });
@@ -4187,6 +4191,7 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
   if (parsed.data.status === "REJECTED" && !parsed.data.reviewNote.trim()) return res.status(400).json({ success: false, message: "Add a reason when returning a timesheet." });
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only review timesheets for employees in your department." });
   if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
   const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
@@ -4206,6 +4211,7 @@ app.patch("/api/timesheets/:timesheetId/reopen", requireAuth, requireOrganizatio
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a reason of at least 5 characters for reopening this timesheet." });
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, periodStart: true, periodEnd: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only reopen timesheets for employees in your department." });
   if (existing.status !== "APPROVED" && existing.status !== "REJECTED") return res.status(409).json({ success: false, message: "Only approved or rejected timesheets can be reopened." });
   if (existing.status === "APPROVED") {
     const processedPayroll = await prisma.payrollRun.findFirst({
