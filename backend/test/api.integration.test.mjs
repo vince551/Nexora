@@ -1928,4 +1928,16 @@ test("department managers are restricted to employees in departments they lead",
     body: { status: "APPROVED", reviewNote: "Approved" },
   });
   assert.equal(reviewOutsideDepartment.response.status, 403, "Managers must not review leave outside departments they lead.");
+
+  const checkInOutsideDepartment = await api("/api/attendance/check-in", {
+    token: manager.token, organizationId: manager.organizationId, method: "POST",
+    body: { employeeId: outsideEmployee.id, note: "Out-of-scope attendance attempt" },
+  });
+  assert.equal(checkInOutsideDepartment.response.status, 403, "Managers must not check in employees outside departments they lead.");
+
+  const checkOutOutsideDepartment = await api("/api/attendance/check-out", {
+    token: manager.token, organizationId: manager.organizationId, method: "POST",
+    body: { employeeId: outsideEmployee.id, note: "Out-of-scope attendance attempt" },
+  });
+  assert.equal(checkOutOutsideDepartment.response.status, 403, "Managers must not check out employees outside departments they lead.");
 });
