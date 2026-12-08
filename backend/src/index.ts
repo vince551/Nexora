@@ -2588,8 +2588,9 @@ app.delete("/api/documents/:documentId", requireAuth, requireOrganization, requi
 }));
 
 app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const employees = await prisma.employee.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}), ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { user: { select: { id: true, profileImageData: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
     orderBy: { name: "asc" },
   });
@@ -2774,14 +2775,35 @@ const canManageEmployeeDocuments = (role?: MembershipRole) =>
 const canManageAttendance = (role?: MembershipRole) =>
   !!role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role);
 
+async function getManagerEmployeeIds(req: Request): Promise<string[] | null> {
+  if (req.role !== "MANAGER") return null;
+  const departments = await prisma.department.findMany({
+    where: { organizationId: req.organizationId!, headEmployee: { userId: req.userId! } },
+    select: { name: true },
+  });
+  if (!departments.length) return [];
+  const employees = await prisma.employee.findMany({
+    where: { organizationId: req.organizationId!, department: { in: departments.map(item => item.name) } },
+    select: { id: true },
+  });
+  return employees.map(employee => employee.id);
+}
+
+async function managerCanAccessEmployee(req: Request, employeeId: string) {
+  if (req.role !== "MANAGER") return true;
+  const scopedIds = await getManagerEmployeeIds(req);
+  return !!scopedIds?.includes(employeeId);
+}
+
 
 app.get("/api/leave-requests", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const ownEmployee = req.role === "EMPLOYEE"
     ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })
     : null;
   if (!canManageAttendance(req.role) && req.role !== "EMPLOYEE") return res.status(403).json({ success: false, message: "You do not have permission to view leave requests." });
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const requests = await prisma.leaveRequest.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ status: "asc" }, { startDate: "asc" }, { createdAt: "desc" }],
   });
@@ -2862,6 +2884,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
   const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, employee: { select: { userId: true , user: { select: { profileImageData: true } } } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only review leave requests for employees in your department." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${existing.employeeId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
@@ -2914,16 +2937,17 @@ app.get("/api/attendance", requireAuth, requireOrganization, asyncRoute(async (r
   const ownEmployee = req.role === "EMPLOYEE"
     ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })
     : null;
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const today = currentDateInTimezone(organization?.timezone ?? "UTC");
   const date = req.query.date === undefined ? today : parseAttendanceDate(req.query.date);
   if (!date) return res.status(400).json({ success: false, message: "Date must use YYYY-MM-DD format." });
   const records = await prisma.attendance.findMany({
-    where: { organizationId: req.organizationId!, date, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}) },
+    where: { organizationId: req.organizationId!, date, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__no_employee_link__" } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ checkInAt: "asc" }, { createdAt: "asc" }],
   });
-  const totalEmployees = req.role === "EMPLOYEE" ? (ownEmployee ? 1 : 0) : await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE" } });
+  const totalEmployees = req.role === "EMPLOYEE" ? (ownEmployee ? 1 : 0) : await prisma.employee.count({ where: { organizationId: req.organizationId!, status: "ACTIVE", ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}) } });
   return res.json({ success: true, date: date.toISOString().slice(0, 10), today: today.toISOString().slice(0, 10), totalEmployees, records });
 }));
 
@@ -3938,8 +3962,9 @@ app.get("/api/shifts", requireAuth, requireOrganization, requireFeature("shiftSc
   const to = parseAttendanceDate(req.query.to);
   if (!from || !to || to < from || (to.getTime() - from.getTime()) / 86400000 > 62) return res.status(400).json({ success: false, message: "Choose a valid shift date range of up to 63 days." });
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const shifts = await prisma.workShift.findMany({
-    where: { organizationId: req.organizationId!, shiftDate: { gte: from, lte: to }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
+    where: { organizationId: req.organizationId!, shiftDate: { gte: from, lte: to }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, department: true, jobTitle: true, status: true, user: { select: { profileImageData: true } } } }, template: { select: { id: true, name: true, color: true } } },
     orderBy: [{ shiftDate: "asc" }, { startAt: "asc" }], take: 1000,
   });
@@ -4071,8 +4096,9 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
 
 app.get("/api/timesheets", requireAuth, requireOrganization, requireFeature("timesheets"), asyncRoute(async (req, res) => {
   const ownEmployee = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const timesheets = await prisma.timesheet.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee?.id ?? "__none__" } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, department: true, jobTitle: true, status: true, user: { select: { profileImageData: true } } } } },
     orderBy: [{ periodStart: "desc" }, { createdAt: "desc" }], take: 500,
   });
@@ -4088,6 +4114,7 @@ app.post("/api/timesheets/generate", requireAuth, requireOrganization, requireFe
   const periodEnd = new Date(periodStart.getTime() + 6 * 86400000);
   const employee = await prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only manage timesheets for employees in your department." });
   const attendance = await prisma.attendance.findMany({ where: { organizationId: req.organizationId!, employeeId: employee.id, date: { gte: periodStart, lte: periodEnd } }, select: { date: true, checkInAt: true, checkOutAt: true, workShiftId: true } });
   const assignedShifts = await prisma.workShift.findMany({ where: { organizationId: req.organizationId!, employeeId: employee.id, shiftDate: { gte: periodStart, lte: periodEnd }, status: { not: "CANCELLED" } }, select: { id: true, shiftDate: true, startAt: true, endAt: true, breakMinutes: true } });
   const shiftsById = new Map(assignedShifts.map(shift => [shift.id, shift]));
