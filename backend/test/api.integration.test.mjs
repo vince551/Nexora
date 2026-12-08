@@ -1822,3 +1822,46 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
 
 });
+
+test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", async () => {
+  const payrollOwner = await register("payroll-estimate");
+  const starter = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" }, select: { id: true } });
+  assert.ok(starter, "Starter plan must exist for the payroll entitlement test.");
+  await prisma.organizationSubscription.update({
+    where: { organizationId: payrollOwner.organizationId },
+    data: { planId: starter.id },
+  });
+
+  const estimate = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 100000, regularCashAllowances: 0, resident: true },
+  });
+  assert.equal(estimate.response.status, 200, JSON.stringify(estimate.data));
+  assert.equal(estimate.data.estimate.deductions.employeeNssf, 6000);
+  assert.equal(estimate.data.estimate.deductions.shif, 2750);
+  assert.equal(estimate.data.estimate.deductions.employeeAhl, 1500);
+  assert.equal(estimate.data.estimate.taxableEmploymentIncome, 95750);
+  assert.equal(estimate.data.estimate.netPay, 68641.67);
+
+  const otherWorkspace = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: "not-a-workspace-membership",
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 100000 },
+  });
+  assert.equal(otherWorkspace.response.status, 403, "An owner must not calculate payroll in a workspace they do not belong to.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: payrollOwner.userId, organizationId: payrollOwner.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeDenied = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 100000 },
+  });
+  assert.equal(employeeDenied.response.status, 403, "Employees must not access organization-wide payroll estimates.");
+});
