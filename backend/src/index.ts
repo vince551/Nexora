@@ -10,6 +10,7 @@ import jwt from "jsonwebtoken";
 import webpush from "web-push";
 import { z } from "zod";
 import { PrismaClient, MembershipRole } from "@prisma/client";
+import { calculateKenyaMonthlyPayroll } from "./payroll/kenya-payroll.js";
 
 const app = express();
 const prisma = new PrismaClient();
@@ -3435,6 +3436,29 @@ app.get("/api/my-payroll-statements", requireAuth, requireOrganization, requireF
     run: { id: run.id, periodStart: run.periodStart, periodEnd: run.periodEnd, currency: run.currency, status: run.status, approvedAt: run.approvedAt },
   })));
   return res.json({ success: true, statements });
+}));
+
+const kenyaPayrollEstimateSchema = z.object({
+  payPeriodStart: z.string().regex(/^2026-(0[2-9]|1[0-2])-01$/),
+  basicSalary: z.number().nonnegative().max(999999999.99),
+  regularCashAllowances: z.number().nonnegative().max(999999999.99).optional(),
+  bonusAndIrregularCashPay: z.number().nonnegative().max(999999999.99).optional(),
+  taxableNonCashBenefits: z.number().nonnegative().max(999999999.99).optional(),
+  pensionablePay: z.number().nonnegative().max(999999999.99).optional(),
+  registeredPensionContribution: z.number().nonnegative().max(999999999.99).optional(),
+  postRetirementMedicalContribution: z.number().nonnegative().max(999999999.99).optional(),
+  mortgageInterest: z.number().nonnegative().max(999999999.99).optional(),
+  insurancePremiums: z.number().nonnegative().max(999999999.99).optional(),
+  resident: z.boolean().optional(),
+});
+
+app.post("/api/payroll/kenya/estimate", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to calculate payroll." });
+  }
+  const parsed = kenyaPayrollEstimateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid monthly payroll period from February to December 2026 and non-negative pay amounts." });
+  return res.json({ success: true, estimate: calculateKenyaMonthlyPayroll(parsed.data) });
 }));
 
 app.get("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
