@@ -32,6 +32,11 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
   const [basicSalary, setBasicSalary] = useState("");
   const [regularAllowances, setRegularAllowances] = useState("0");
   const [bonus, setBonus] = useState("0");
+  const [pensionablePay, setPensionablePay] = useState("");
+  const [registeredPension, setRegisteredPension] = useState("0");
+  const [postRetirementMedical, setPostRetirementMedical] = useState("0");
+  const [mortgageInterest, setMortgageInterest] = useState("0");
+  const [insurancePremiums, setInsurancePremiums] = useState("0");
   const [resident, setResident] = useState(true);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,7 +50,7 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
     try {
       const result = await apiRequest<{ estimate: Estimate }>("/api/payroll/kenya/estimate", {
         method: "POST",
-        body: JSON.stringify({ payPeriodStart: period, basicSalary: Number(basicSalary), regularCashAllowances: Number(regularAllowances), bonusAndIrregularCashPay: Number(bonus), resident }),
+        body: JSON.stringify({ payPeriodStart: period, basicSalary: Number(basicSalary), regularCashAllowances: Number(regularAllowances), bonusAndIrregularCashPay: Number(bonus), pensionablePay: pensionablePay ? Number(pensionablePay) : undefined, registeredPensionContribution: Number(registeredPension), postRetirementMedicalContribution: Number(postRetirementMedical), mortgageInterest: Number(mortgageInterest), insurancePremiums: Number(insurancePremiums), resident }),
       }, organizationId);
       setEstimate(result.estimate);
     } catch (cause) {
@@ -69,7 +74,7 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
         method: "POST",
         body: JSON.stringify({ employeeId, grossPay: estimate.grossCashPay, deductions: estimate.deductions.total, notes }),
       }, organizationId);
-      setEstimate(null); setBasicSalary(""); setRegularAllowances("0"); setBonus("0"); setEmployeeId("");
+      setEstimate(null); setBasicSalary(""); setRegularAllowances("0"); setBonus("0"); setPensionablePay(""); setRegisteredPension("0"); setPostRetirementMedical("0"); setMortgageInterest("0"); setInsurancePremiums("0"); setEmployeeId("");
       await onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add this estimate to the draft payroll.");
@@ -84,6 +89,11 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
         <label>Basic monthly salary (KES)<input required type="number" min="0" max="999999999.99" step="0.01" value={basicSalary} onChange={event=>{setBasicSalary(event.target.value);setEstimate(null)}}/></label>
         <label>Regular cash allowances (KES)<input type="number" min="0" max="999999999.99" step="0.01" value={regularAllowances} onChange={event=>{setRegularAllowances(event.target.value);setEstimate(null)}}/></label>
         <label>Bonus / irregular cash pay (KES)<input type="number" min="0" max="999999999.99" step="0.01" value={bonus} onChange={event=>{setBonus(event.target.value);setEstimate(null)}}/></label>
+        <label>NSSF pensionable pay override (KES, optional)<input type="number" min="0" max="999999999.99" step="0.01" value={pensionablePay} onChange={event=>{setPensionablePay(event.target.value);setEstimate(null)}} placeholder="Defaults to basic salary + regular allowances"/></label>
+        <label>Registered pension contribution (KES)<input type="number" min="0" max="999999999.99" step="0.01" value={registeredPension} onChange={event=>{setRegisteredPension(event.target.value);setEstimate(null)}}/></label>
+        <label>Post-retirement medical fund contribution (KES)<input type="number" min="0" max="999999999.99" step="0.01" value={postRetirementMedical} onChange={event=>{setPostRetirementMedical(event.target.value);setEstimate(null)}}/></label>
+        <label>Qualifying mortgage interest (KES)<input type="number" min="0" max="999999999.99" step="0.01" value={mortgageInterest} onChange={event=>{setMortgageInterest(event.target.value);setEstimate(null)}}/></label>
+        <label>Qualifying insurance premiums (KES)<input type="number" min="0" max="999999999.99" step="0.01" value={insurancePremiums} onChange={event=>{setInsurancePremiums(event.target.value);setEstimate(null)}}/></label>
         <label className="checkbox-label"><input type="checkbox" checked={resident} onChange={event=>{setResident(event.target.checked);setEstimate(null)}}/> Resident employee (personal relief)</label>
         <button className="btn primary" type="submit" disabled={busy||!employeeId||!basicSalary||Number(basicSalary)<0||Number(regularAllowances)<0||Number(bonus)<0}>{busy?"Calculating…":"Calculate statutory deductions"}</button>
       </form>
