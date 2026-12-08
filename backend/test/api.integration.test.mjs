@@ -1825,6 +1825,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
 test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", async () => {
   const payrollOwner = await register("payroll-estimate");
+  const unrelatedOwner = await register("payroll-other-workspace");
   const starter = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" }, select: { id: true } });
   assert.ok(starter, "Starter plan must exist for the payroll entitlement test.");
   await prisma.organizationSubscription.update({
@@ -1847,7 +1848,7 @@ test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", 
 
   const otherWorkspace = await api("/api/payroll/kenya/estimate", {
     token: payrollOwner.token,
-    organizationId: "not-a-workspace-membership",
+    organizationId: unrelatedOwner.organizationId,
     method: "POST",
     body: { payPeriodStart: "2026-02-01", basicSalary: 100000 },
   });
