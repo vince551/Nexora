@@ -2775,7 +2775,7 @@ const canManageEmployeeDocuments = (role?: MembershipRole) =>
 const canManageAttendance = (role?: MembershipRole) =>
   !!role && (["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(role);
 
-async function getManagerEmployeeIds(req: Request): Promise<string[] | null> {
+async function getManagerEmployeeIds(req: AuthRequest): Promise<string[] | null> {
   if (req.role !== "MANAGER") return null;
   const departments = await prisma.department.findMany({
     where: { organizationId: req.organizationId!, headEmployee: { userId: req.userId! } },
@@ -2789,7 +2789,7 @@ async function getManagerEmployeeIds(req: Request): Promise<string[] | null> {
   return employees.map(employee => employee.id);
 }
 
-async function managerCanAccessEmployee(req: Request, employeeId: string) {
+async function managerCanAccessEmployee(req: AuthRequest, employeeId: string) {
   if (req.role !== "MANAGER") return true;
   const scopedIds = await getManagerEmployeeIds(req);
   return !!scopedIds?.includes(employeeId);
