@@ -68,6 +68,8 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
       "SHIF " + estimate.deductions.shif.toFixed(2),
       "AHL " + estimate.deductions.employeeAhl.toFixed(2),
       "PAYE " + estimate.deductions.paye.toFixed(2),
+      "PENSION " + estimate.deductions.registeredPensionContribution.toFixed(2),
+      "PRMF " + estimate.deductions.postRetirementMedicalContribution.toFixed(2),
       "NET " + estimate.netPay.toFixed(2),
     ].join(" | ");
     try {
@@ -106,6 +108,8 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
           <tr><td>NSSF (Tier I + II)</td><td>{kes(estimate.deductions.employeeNssf)}</td><td>{kes(estimate.employerContributions.employerNssf)}</td></tr>
           <tr><td>SHIF</td><td>{kes(estimate.deductions.shif)}</td><td>—</td></tr>
           <tr><td>Affordable Housing Levy</td><td>{kes(estimate.deductions.employeeAhl)}</td><td>{kes(estimate.employerContributions.employerAhl)}</td></tr>
+          <tr><td>Registered pension contribution</td><td>{kes(estimate.deductions.registeredPensionContribution)}</td><td>—</td></tr>
+          <tr><td>Post-retirement medical fund</td><td>{kes(estimate.deductions.postRetirementMedicalContribution)}</td><td>—</td></tr>
           <tr><td>PAYE after applicable reliefs</td><td>{kes(estimate.deductions.paye)}</td><td>—</td></tr>
           <tr><td>Employer statutory contributions</td><td>—</td><td>{kes(estimate.employerContributions.total)}</td></tr>
         </tbody></table></div>
