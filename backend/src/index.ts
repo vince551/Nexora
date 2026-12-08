@@ -4032,8 +4032,9 @@ app.patch("/api/shifts/:shiftId/status", requireAuth, requireOrganization, requi
 const shiftSwapSchema = z.object({ shiftId: z.string().min(1), note: z.string().trim().max(1000).default("") });
 app.get("/api/shift-swaps", requireAuth, requireOrganization, requireFeature("shiftScheduling", "advanced"), asyncRoute(async (req, res) => {
   const own = req.role === "EMPLOYEE" ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } }) : null;
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const requests = await prisma.shiftSwapRequest.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { OR: [{ requesterEmployeeId: own?.id ?? "__none__" }, { targetEmployeeId: own?.id ?? "__none__" }] } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { OR: [{ requesterEmployeeId: own?.id ?? "__none__" }, { targetEmployeeId: own?.id ?? "__none__" }] } : {}), ...(req.role === "MANAGER" ? { OR: [{ requesterEmployeeId: { in: managerEmployeeIds ?? [] } }, { targetEmployeeId: { in: managerEmployeeIds ?? [] } }] } : {}) },
     orderBy: { createdAt: "desc" }, take: 200,
   });
   const enriched = await Promise.all(requests.map(async request => {
