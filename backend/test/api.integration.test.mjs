@@ -1822,3 +1822,122 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
 
 });
+
+test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", async () => {
+  const payrollOwner = await register("payroll-estimate");
+  const unrelatedOwner = await register("payroll-other-workspace");
+  const starter = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" }, select: { id: true } });
+  assert.ok(starter, "Starter plan must exist for the payroll entitlement test.");
+  await prisma.organizationSubscription.update({
+    where: { organizationId: payrollOwner.organizationId },
+    data: { planId: starter.id },
+  });
+
+  const estimate = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 100000, regularCashAllowances: 0, resident: true },
+  });
+  assert.equal(estimate.response.status, 200, JSON.stringify(estimate.data));
+  assert.equal(estimate.data.estimate.deductions.employeeNssf, 6000);
+  assert.equal(estimate.data.estimate.deductions.shif, 2750);
+  assert.equal(estimate.data.estimate.deductions.employeeAhl, 1500);
+  assert.equal(estimate.data.estimate.taxableEmploymentIncome, 95750);
+  assert.equal(estimate.data.estimate.netPay, 68641.67);
+
+  const payrollEmployee = await prisma.employee.create({
+    data: { organizationId: payrollOwner.organizationId, name: "Payroll Test Employee", email: "payroll-test-employee@example.test", jobTitle: "Analyst", department: "Finance" },
+  });
+  const payrollRun = await prisma.payrollRun.create({
+    data: { organizationId: payrollOwner.organizationId, periodStart: new Date("2026-02-01T00:00:00.000Z"), periodEnd: new Date("2026-02-28T00:00:00.000Z"), createdById: payrollOwner.userId },
+  });
+  const statutoryBreakdown = { tax: { paye: 1200 }, deductions: { employeeNssf: 6000, shif: 2750, employeeAhl: 1500 }, netPay: 68550 };
+  const savedPayrollItem = await api("/api/payroll-runs/" + payrollRun.id + "/items", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { employeeId: payrollEmployee.id, grossPay: 100000, deductions: 31500, statutoryBreakdown },
+  });
+  assert.equal(savedPayrollItem.response.status, 201, JSON.stringify(savedPayrollItem.data));
+  const persistedPayrollItem = await prisma.payrollItem.findUnique({ where: { id: savedPayrollItem.data.item.id }, select: { statutoryBreakdown: true } });
+  assert.deepEqual(persistedPayrollItem.statutoryBreakdown, statutoryBreakdown, "Itemized statutory breakdown must persist as structured JSON, not only free-text notes.");
+
+  const excessiveDeductions = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 10000, registeredPensionContribution: 30000 },
+  });
+  assert.equal(excessiveDeductions.response.status, 422, "An estimate with employee deductions above gross pay must not be added to payroll.");
+
+  const otherWorkspace = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: unrelatedOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 100000 },
+  });
+  assert.equal(otherWorkspace.response.status, 403, "An owner must not calculate payroll in a workspace they do not belong to.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: payrollOwner.userId, organizationId: payrollOwner.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeDenied = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 100000 },
+  });
+  assert.equal(employeeDenied.response.status, 403, "Employees must not access organization-wide payroll estimates.");
+});
+
+
+test("department managers are restricted to employees in departments they lead", async () => {
+  const manager = await register("department-manager");
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "MANAGER" },
+  });
+  const managerEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, userId: manager.userId, name: "Department Manager", email: "dept-manager@example.test", jobTitle: "Team Lead", department: "Engineering" },
+  });
+  await prisma.department.create({
+    data: { organizationId: manager.organizationId, name: "Engineering", headEmployeeId: managerEmployee.id },
+  });
+  const teamEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Team Member", email: "team-member@example.test", jobTitle: "Developer", department: "Engineering" },
+  });
+  const outsideEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Finance Member", email: "finance-member@example.test", jobTitle: "Accountant", department: "Finance" },
+  });
+  const outsideLeave = await prisma.leaveRequest.create({
+    data: { organizationId: manager.organizationId, employeeId: outsideEmployee.id, type: "ANNUAL", startDate: new Date("2026-12-10T00:00:00.000Z"), endDate: new Date("2026-12-11T00:00:00.000Z"), reason: "Annual leave" },
+  });
+
+  const employees = await api("/api/employees", { token: manager.token, organizationId: manager.organizationId });
+  assert.equal(employees.response.status, 200);
+  assert.deepEqual(employees.data.employees.map(item => item.id).sort(), [managerEmployee.id, teamEmployee.id].sort());
+
+  const leaveRequests = await api("/api/leave-requests", { token: manager.token, organizationId: manager.organizationId });
+  assert.equal(leaveRequests.response.status, 200);
+  assert.equal(leaveRequests.data.requests.some(item => item.employeeId === outsideEmployee.id), false);
+
+  const reviewOutsideDepartment = await api("/api/leave-requests/" + outsideLeave.id + "/review", {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "Approved" },
+  });
+  assert.equal(reviewOutsideDepartment.response.status, 403, "Managers must not review leave outside departments they lead.");
+
+  const checkInOutsideDepartment = await api("/api/attendance/check-in", {
+    token: manager.token, organizationId: manager.organizationId, method: "POST",
+    body: { employeeId: outsideEmployee.id, note: "Out-of-scope attendance attempt" },
+  });
+  assert.equal(checkInOutsideDepartment.response.status, 403, "Managers must not check in employees outside departments they lead.");
+
+  const checkOutOutsideDepartment = await api("/api/attendance/check-out", {
+    token: manager.token, organizationId: manager.organizationId, method: "POST",
+    body: { employeeId: outsideEmployee.id, note: "Out-of-scope attendance attempt" },
+  });
+  assert.equal(checkOutOutsideDepartment.response.status, 403, "Managers must not check out employees outside departments they lead.");
+});

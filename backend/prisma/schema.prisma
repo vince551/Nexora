@@ -351,6 +351,7 @@ model PayrollItem {
   grossPay     Decimal    @db.Decimal(12, 2)
   deductions   Decimal    @db.Decimal(12, 2)
   netPay       Decimal    @db.Decimal(12, 2)
+  statutoryBreakdown Json?
   notes        String     @default("")
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
