@@ -1846,6 +1846,23 @@ test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", 
   assert.equal(estimate.data.estimate.taxableEmploymentIncome, 95750);
   assert.equal(estimate.data.estimate.netPay, 68641.67);
 
+  const payrollEmployee = await prisma.employee.create({
+    data: { organizationId: payrollOwner.organizationId, name: "Payroll Test Employee", email: "payroll-test-employee@example.test", jobTitle: "Analyst", department: "Finance" },
+  });
+  const payrollRun = await prisma.payrollRun.create({
+    data: { organizationId: payrollOwner.organizationId, periodStart: new Date("2026-02-01T00:00:00.000Z"), periodEnd: new Date("2026-02-28T00:00:00.000Z"), createdById: payrollOwner.userId },
+  });
+  const statutoryBreakdown = { tax: { paye: 1200 }, deductions: { employeeNssf: 6000, shif: 2750, employeeAhl: 1500 }, netPay: 68550 };
+  const savedPayrollItem = await api("/api/payroll-runs/" + payrollRun.id + "/items", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { employeeId: payrollEmployee.id, grossPay: 100000, deductions: 31500, statutoryBreakdown },
+  });
+  assert.equal(savedPayrollItem.response.status, 201, JSON.stringify(savedPayrollItem.data));
+  const persistedPayrollItem = await prisma.payrollItem.findUnique({ where: { id: savedPayrollItem.data.item.id }, select: { statutoryBreakdown: true } });
+  assert.deepEqual(persistedPayrollItem.statutoryBreakdown, statutoryBreakdown, "Itemized statutory breakdown must persist as structured JSON, not only free-text notes.");
+
   const excessiveDeductions = await api("/api/payroll/kenya/estimate", {
     token: payrollOwner.token,
     organizationId: payrollOwner.organizationId,
