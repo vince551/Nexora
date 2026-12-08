@@ -1891,3 +1891,41 @@ test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", 
   });
   assert.equal(employeeDenied.response.status, 403, "Employees must not access organization-wide payroll estimates.");
 });
+
+
+test("department managers are restricted to employees in departments they lead", async () => {
+  const manager = await register("department-manager");
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "MANAGER" },
+  });
+  const managerEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, userId: manager.userId, name: "Department Manager", email: "dept-manager@example.test", jobTitle: "Team Lead", department: "Engineering" },
+  });
+  await prisma.department.create({
+    data: { organizationId: manager.organizationId, name: "Engineering", headEmployeeId: managerEmployee.id },
+  });
+  const teamEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Team Member", email: "team-member@example.test", jobTitle: "Developer", department: "Engineering" },
+  });
+  const outsideEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Finance Member", email: "finance-member@example.test", jobTitle: "Accountant", department: "Finance" },
+  });
+  const outsideLeave = await prisma.leaveRequest.create({
+    data: { organizationId: manager.organizationId, employeeId: outsideEmployee.id, type: "ANNUAL", startDate: new Date("2026-12-10T00:00:00.000Z"), endDate: new Date("2026-12-11T00:00:00.000Z"), reason: "Annual leave" },
+  });
+
+  const employees = await api("/api/employees", { token: manager.token, organizationId: manager.organizationId });
+  assert.equal(employees.response.status, 200);
+  assert.deepEqual(employees.data.employees.map(item => item.id).sort(), [managerEmployee.id, teamEmployee.id].sort());
+
+  const leaveRequests = await api("/api/leave-requests", { token: manager.token, organizationId: manager.organizationId });
+  assert.equal(leaveRequests.response.status, 200);
+  assert.equal(leaveRequests.data.requests.some(item => item.employeeId === outsideEmployee.id), false);
+
+  const reviewOutsideDepartment = await api("/api/leave-requests/" + outsideLeave.id + "/review", {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "Approved" },
+  });
+  assert.equal(reviewOutsideDepartment.response.status, 403, "Managers must not review leave outside departments they lead.");
+});
