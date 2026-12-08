@@ -2994,6 +2994,7 @@ app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRout
   if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your active employee record could not be found." });
   const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId!, status: "ACTIVE" }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only record attendance for employees in your department." });
   const now = new Date();
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
@@ -3018,6 +3019,7 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   if (!targetEmployeeId) return res.status(404).json({ success: false, message: "Your employee record could not be found." });
   const employee = await prisma.employee.findFirst({ where: { id: targetEmployeeId, organizationId: req.organizationId! }, select: { id: true } });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only record attendance for employees in your department." });
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
   const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
@@ -4191,6 +4193,7 @@ app.post("/api/timesheets/:timesheetId/submit", requireAuth, requireOrganization
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employeeId: employee?.id ?? "__none__" } : {}) }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
   if (req.role !== "EMPLOYEE" && !canManageShifts(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to submit this timesheet." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only submit timesheets for employees in your department." });
   if (!["DRAFT", "REJECTED"].includes(existing.status)) return res.status(409).json({ success: false, message: "Only draft or returned timesheets can be submitted." });
   const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: "SUBMITTED", submittedAt: new Date(), reviewNote: "", reviewedAt: null, reviewedById: null }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "TIMESHEET_SUBMITTED", entityType: "Timesheet", entityId: timesheet.id } });
