@@ -107,7 +107,7 @@ function AuditMetadata({ metadata }: { metadata: unknown }) {
 
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
 type WorkspaceNotificationPreferences = { inAppNotifications: boolean; notifyLeaveUpdates: boolean; notifyShiftUpdates: boolean; notifyDocumentUpdates: boolean; notifyPeopleUpdates: boolean; notifyPayrollUpdates: boolean };
-type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
+type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; statutoryBreakdown?: { deductions?: Record<string, number>; employerContributions?: Record<string, number>; tax?: Record<string, number>; taxableEmploymentIncome?: number; employerCost?: number; assumptions?: string[] } | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
 type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
 type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; user?: { profileImageData?: string | null } | null } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
@@ -1467,6 +1467,19 @@ export default function App() {
     const money = (value: string | number) => new Intl.NumberFormat(undefined, { style: "currency", currency: run.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value));
     const date = (value: string) => { const [year, month, day] = value.slice(0, 10).split("-").map(Number); return new Date(year, month - 1, day).toLocaleDateString(); };
     const notes = item.notes ? escapeHtml(item.notes).replace(/\n/g, "<br>") : "—";
+    const statutoryLabels: Array<[string, number | undefined]> = [
+      ["Employee NSSF", item.statutoryBreakdown?.deductions?.employeeNssf],
+      ["SHIF", item.statutoryBreakdown?.deductions?.shif],
+      ["Affordable Housing Levy", item.statutoryBreakdown?.deductions?.employeeAhl],
+      ["PAYE", item.statutoryBreakdown?.deductions?.paye],
+      ["Registered pension", item.statutoryBreakdown?.deductions?.registeredPensionContribution],
+      ["Post-retirement medical fund", item.statutoryBreakdown?.deductions?.postRetirementMedicalContribution],
+    ];
+    const statutoryRows = statutoryLabels.filter(([, amount]) => typeof amount === "number").map(([label, amount]) => `<tr><td>${escapeHtml(label)}</td><td>− ${money(amount as number)}</td></tr>`).join("");
+    const statutoryTable = statutoryRows ? `<div class="notes"><span class="detail-label">Itemized statutory deductions · estimate</span><table class="amounts"><tbody>${statutoryRows}</tbody></table></div>` : "";
+    const statementDisclaimer = item.statutoryBreakdown
+      ? "This statement includes an estimated statutory payroll breakdown saved with the approved run. It is not a statutory tax certificate, statutory filing confirmation, or proof of salary payment. Employer must verify calculations and remit statutory amounts."
+      : "This statement reflects manually entered and approved payroll values. Deductions are not itemized or independently calculated by Nexora. This document is not a statutory tax certificate or proof of payment.";
     const companyName = escapeHtml(activeOrganization?.name ?? "Organization");
     const companyLogo = activeOrganization?.logoData ? `<img class="company-logo" src="${escapeHtml(activeOrganization.logoData)}" alt="${companyName} logo">` : `<div class="company-logo-fallback">${escapeHtml((activeOrganization?.name ?? "C").slice(0, 1).toUpperCase())}</div>`;
     const employeePhoto = item.employee.user?.profileImageData ? `<img class="employee-photo" src="${escapeHtml(item.employee.user.profileImageData)}" alt="${escapeHtml(item.employee.name)} profile photo">` : `<div class="employee-photo-fallback">${escapeHtml(item.employee.name.split(/\\s+/).map(part => part[0] ?? "").slice(0, 2).join("").toUpperCase())}</div>`;
@@ -1524,9 +1537,10 @@ export default function App() {
           <div><span class="detail-label">Currency</span><div class="detail-value">${escapeHtml(run.currency)}</div></div>
           <div><span class="detail-label">Document status</span><div class="detail-value">Approved · Locked</div></div>
         </div>
-        <table class="amounts"><thead><tr><th>Pay description</th><th>Amount</th></tr></thead><tbody><tr><td>Gross pay</td><td>${money(item.grossPay)}</td></tr><tr><td>Total deductions (entered)</td><td>− ${money(item.deductions)}</td></tr><tr class="net"><td>Net pay</td><td>${money(item.netPay)}</td></tr></tbody></table>
+        <table class="amounts"><thead><tr><th>Pay description</th><th>Amount</th></tr></thead><tbody><tr><td>Gross pay</td><td>${money(item.grossPay)}</td></tr><tr><td>Total employee deductions</td><td>− ${money(item.deductions)}</td></tr><tr class="net"><td>Net pay</td><td>${money(item.netPay)}</td></tr></tbody></table>
+        ${statutoryTable}
         <div class="notes"><span class="detail-label">Payroll notes</span><p>${notes}</p></div>
-        <div class="disclaimer">This statement reflects manually entered and approved payroll values. Deductions are not itemized or independently calculated by Nexora. This document is not a statutory tax certificate or proof of payment.</div>
+        <div class="disclaimer">${escapeHtml(statementDisclaimer)}</div>
       </section>
       <footer class="receipt-footer"><img src="${nexoraLogo}" alt="Nexora"><span>Generated with</span><strong>NEXORA</strong><span>· People, moving forward</span></footer>
       </main><div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div></body></html>`);
