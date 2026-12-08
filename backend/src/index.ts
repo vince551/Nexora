@@ -2084,8 +2084,8 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, requireFe
 
 
 app.get("/api/assets", requireAuth, requireOrganization, requireFeature("assets"), asyncRoute(async (req, res) => {
-  if (![ "OWNER", "ADMIN", "HR_MANAGER", "MANAGER" ].includes(req.role ?? "")) {
-    return res.status(403).json({ success: false, message: "You do not have permission to view company assets." });
+  if (!canManageEmployeeDocuments(req.role)) {
+    return res.status(403).json({ success: false, message: "Only HR, administrators and owners can view company assets." });
   }
   const assets = await prisma.asset.findMany({
     where: { organizationId: req.organizationId! },
@@ -2196,8 +2196,9 @@ app.get("/api/offboarding-cases", requireAuth, requireOrganization, requireFeatu
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "Only HR and managers can view offboarding cases." });
   }
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const cases = await prisma.offboardingCase.findMany({
-    where: { organizationId: req.organizationId! },
+    where: { organizationId: req.organizationId!, ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true , user: { select: { profileImageData: true } } } }, tasks: { orderBy: { createdAt: "asc" } } },
     orderBy: [{ status: "asc" }, { lastWorkingDay: "asc" }],
   });
@@ -2263,8 +2264,9 @@ app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, re
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
   const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select a valid task status." });
-  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true } });
+  const task = await prisma.offboardingTask.findFirst({ where: { id: req.params.taskId, offboardingCase: { organizationId: req.organizationId! } }, select: { id: true, caseId: true, status: true, offboardingCase: { select: { employeeId: true } } } });
   if (!task) return res.status(404).json({ success: false, message: "Clearance task not found." });
+  if (!(await managerCanAccessEmployee(req, task.offboardingCase.employeeId))) return res.status(403).json({ success: false, message: "You can only update clearance tasks for employees in your department." });
   const outcome = await prisma.$transaction(async tx => {
     await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "OffboardingCase" WHERE "id" = ${task.caseId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
     const currentCase = await tx.offboardingCase.findFirst({ where: { id: task.caseId, organizationId: req.organizationId! }, select: { status: true } });
@@ -2288,8 +2290,9 @@ app.get("/api/onboarding-tasks", requireAuth, requireOrganization, requireFeatur
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "You do not have permission to view onboarding tasks." });
   }
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const tasks = await prisma.onboardingTask.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
   });
@@ -2309,6 +2312,7 @@ app.post("/api/onboarding-tasks", requireAuth, requireOrganization, requireFeatu
     select: { id: true, name: true, userId: true },
   });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only assign onboarding tasks to employees in your department." });
   const task = await prisma.$transaction(async tx => {
     const created = await tx.onboardingTask.create({
       data: { organizationId: req.organizationId!, employeeId: employee.id, title: parsed.data.title, description: parsed.data.description, dueDate, createdById: req.userId! },
@@ -2331,6 +2335,7 @@ app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, req
     select: { id: true, status: true, employeeId: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Onboarding task not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only update onboarding tasks for employees in your department." });
   if (isEmployee && Object.keys(parsed.data).some(key => key !== "status")) {
     return res.status(403).json({ success: false, message: "Employees can only update the status of their own onboarding tasks." });
   }
@@ -2355,8 +2360,9 @@ app.delete("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, re
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) {
     return res.status(403).json({ success: false, message: "Only HR and managers can remove onboarding tasks." });
   }
-  const task = await prisma.onboardingTask.findFirst({ where: { id: req.params.taskId, organizationId: req.organizationId! }, select: { id: true, title: true } });
+  const task = await prisma.onboardingTask.findFirst({ where: { id: req.params.taskId, organizationId: req.organizationId! }, select: { id: true, title: true, employeeId: true } });
   if (!task) return res.status(404).json({ success: false, message: "Onboarding task not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, task.employeeId))) return res.status(403).json({ success: false, message: "You can only remove onboarding tasks for employees in your department." });
   await prisma.$transaction(async tx => {
     await tx.onboardingTask.delete({ where: { id: task.id } });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ONBOARDING_TASK_DELETED", entityType: "OnboardingTask", entityId: task.id, metadata: { title: task.title } } });
