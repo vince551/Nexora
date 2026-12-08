@@ -2039,8 +2039,9 @@ app.get("/api/my-employee", requireAuth, requireOrganization, requireFeature("em
 }));
 
 app.get("/api/performance-reviews", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const reviews = await prisma.performanceReview.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ publishedAt: "desc" }],
   });
@@ -2058,6 +2059,7 @@ app.post("/api/performance-reviews", requireAuth, requireOrganization, requireFe
     select: { id: true, userId: true, name: true },
   });
   if (!employee) return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only publish reviews for employees in your department." });
   try {
     const review = await prisma.$transaction(async tx => {
       const created = await tx.performanceReview.create({
@@ -2363,8 +2365,9 @@ app.delete("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, re
 }));
 
 app.get("/api/performance-goals", requireAuth, requireOrganization, requireFeature("performance", "basic"), asyncRoute(async (req, res) => {
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
   const goals = await prisma.performanceGoal.findMany({
-    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}) },
+    where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { employee: { userId: req.userId! } } : {}), ...(req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) },
     include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
   });
@@ -2385,6 +2388,7 @@ app.post("/api/performance-goals", requireAuth, requireOrganization, requireFeat
   }
   const employee = await prisma.employee.findFirst({ where: { id: employeeId!, organizationId: req.organizationId! }, select: { id: true, status: true } });
   if (!employee || employee.status === "TERMINATED") return res.status(404).json({ success: false, message: "Active employee not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only assign goals to employees in your department." });
   const dueDate = parsed.data.dueDate ? parseAttendanceDate(parsed.data.dueDate) : null;
   if (parsed.data.dueDate && !dueDate) return res.status(400).json({ success: false, message: "Enter a valid goal due date." });
   const goal = await prisma.$transaction(async tx => {
@@ -2406,6 +2410,7 @@ app.patch("/api/performance-goals/:goalId", requireAuth, requireOrganization, re
     select: { id: true, employeeId: true, title: true, progress: true, status: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Goal not found in this workspace." });
+  if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only manage goals for employees in your department." });
   const dueDate = parsed.data.dueDate ? parseAttendanceDate(parsed.data.dueDate) : null;
   if (parsed.data.dueDate && !dueDate) return res.status(400).json({ success: false, message: "Enter a valid goal due date." });
   if (req.role === "EMPLOYEE" && (parsed.data.status !== undefined || parsed.data.title !== undefined || parsed.data.description !== undefined || parsed.data.dueDate !== undefined)) {
@@ -4063,6 +4068,8 @@ app.patch("/api/shift-swaps/:requestId/review", requireAuth, requireOrganization
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and provide valid review details." });
   const request = await prisma.shiftSwapRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING" } });
   if (!request) return res.status(404).json({ success: false, message: "Pending shift swap request not found." });
+  if (!(await managerCanAccessEmployee(req, request.requesterEmployeeId))) return res.status(403).json({ success: false, message: "You can only review shift swaps involving employees in your department." });
+  if (parsed.data.targetEmployeeId && !(await managerCanAccessEmployee(req, parsed.data.targetEmployeeId))) return res.status(403).json({ success: false, message: "The selected replacement must belong to a department you manage." });
   const requesterEmployee = await prisma.employee.findFirst({ where: { id: request.requesterEmployeeId, organizationId: req.organizationId! }, select: { userId: true } });
   if (parsed.data.status === "APPROVED") {
     if (!parsed.data.targetEmployeeId) return res.status(400).json({ success: false, message: "Select the employee who will take this shift." });
