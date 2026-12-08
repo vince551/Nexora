@@ -3458,7 +3458,9 @@ app.post("/api/payroll/kenya/estimate", requireAuth, requireOrganization, requir
   }
   const parsed = kenyaPayrollEstimateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid monthly payroll period from February to December 2026 and non-negative pay amounts." });
-  return res.json({ success: true, estimate: calculateKenyaMonthlyPayroll(parsed.data) });
+  const estimate = calculateKenyaMonthlyPayroll(parsed.data);
+  if (estimate.deductions.total > estimate.grossCashPay) return res.status(422).json({ success: false, message: "Calculated employee deductions exceed gross cash pay. Review the salary and declared deductions." });
+  return res.json({ success: true, estimate });
 }));
 
 app.get("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
