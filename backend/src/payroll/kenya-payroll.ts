@@ -60,7 +60,7 @@ export function calculateKenyaMonthlyPayroll(input: KenyaPayrollInput) {
 
   const grossCashPay = money(basicSalary + regularCashAllowances + bonusAndIrregularCashPay);
   const ahlableGrossSalary = money(basicSalary + regularCashAllowances);
-  const shif = grossCashPay > 0 ? money(Math.max(300, grossCashPay * 0.0275)) : 0;
+  const shif = grossCashPay > 0 ? money(grossCashPay < 6000 ? 300 : grossCashPay * 0.0275) : 0;
   const employeeAhl = money(ahlableGrossSalary * 0.015);
   const employerAhl = employeeAhl;
 
@@ -119,7 +119,7 @@ export function calculateKenyaMonthlyPayroll(input: KenyaPayrollInput) {
     employerCost: money(grossCashPay + employerStatutoryCost),
     assumptions: [
       "NSSF Year 4 rates apply from February 2026: 6% employee and employer, KES 9,000 lower limit and KES 108,000 upper limit.",
-      "SHIF is estimated at 2.75% of gross cash employment income, subject to the KES 300 monthly minimum shown by the KRA calculator.",
+      "SHIF follows the KRA calculator: KES 300 for gross monthly employment income below KES 6,000, otherwise 2.75%.",
       "AHL is 1.5% each for employee and employer on basic salary plus regular cash allowances; irregular bonuses are excluded from this AHL base.",
       "PAYE applies KRA monthly-equivalent tax bands, employee AHL and SHIF deductions, declared allowable pension, post-retirement medical and mortgage-interest deductions, personal relief and declared insurance relief.",
       "NSSF is shown as a payroll deduction and employer cost; it is not subtracted from PAYE taxable income in this implementation.",
