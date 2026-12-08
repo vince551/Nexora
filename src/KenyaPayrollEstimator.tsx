@@ -75,7 +75,7 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
     try {
       await apiRequest("/api/payroll-runs/" + runId + "/items", {
         method: "POST",
-        body: JSON.stringify({ employeeId, grossPay: estimate.grossCashPay, deductions: estimate.deductions.total, notes }),
+        body: JSON.stringify({ employeeId, grossPay: estimate.grossCashPay, deductions: estimate.deductions.total, notes, statutoryBreakdown: estimate }),
       }, organizationId);
       setEstimate(null); setBasicSalary(""); setRegularAllowances("0"); setBonus("0"); setTaxableBenefits("0"); setPensionablePay(""); setRegisteredPension("0"); setPostRetirementMedical("0"); setMortgageInterest("0"); setInsurancePremiums("0"); setEmployeeId("");
       await onSaved();
