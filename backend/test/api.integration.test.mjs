@@ -1846,6 +1846,14 @@ test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", 
   assert.equal(estimate.data.estimate.taxableEmploymentIncome, 95750);
   assert.equal(estimate.data.estimate.netPay, 68641.67);
 
+  const excessiveDeductions = await api("/api/payroll/kenya/estimate", {
+    token: payrollOwner.token,
+    organizationId: payrollOwner.organizationId,
+    method: "POST",
+    body: { payPeriodStart: "2026-02-01", basicSalary: 10000, registeredPensionContribution: 30000 },
+  });
+  assert.equal(excessiveDeductions.response.status, 422, "An estimate with employee deductions above gross pay must not be added to payroll.");
+
   const otherWorkspace = await api("/api/payroll/kenya/estimate", {
     token: payrollOwner.token,
     organizationId: unrelatedOwner.organizationId,
