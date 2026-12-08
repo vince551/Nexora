@@ -9,7 +9,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import webpush from "web-push";
 import { z } from "zod";
-import { PrismaClient, MembershipRole } from "@prisma/client";
+import { Prisma, PrismaClient, MembershipRole } from "@prisma/client";
 import { calculateKenyaMonthlyPayroll } from "./payroll/kenya-payroll.js";
 
 const app = express();
@@ -435,6 +435,7 @@ const payrollItemSchema = z.object({
   grossPay: z.number().nonnegative().max(999999999.99),
   deductions: z.number().nonnegative().max(999999999.99),
   notes: z.string().trim().max(500).default(""),
+  statutoryBreakdown: z.record(z.string(), z.unknown()).optional(),
 }).refine(data => data.deductions <= data.grossPay, { message: "Deductions cannot exceed gross pay." });
 const compensationSchema = z.object({
   employeeId: z.string().trim().min(1),
@@ -3639,8 +3640,8 @@ app.post("/api/payroll-runs/:runId/items", requireAuth, requireOrganization, req
     const netPay = Math.round((parsed.data.grossPay - parsed.data.deductions) * 100) / 100;
     const saved = await tx.payrollItem.upsert({
       where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: employee.id } },
-      create: { payrollRunId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
-      update: { grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes },
+      create: { payrollRunId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes, statutoryBreakdown: parsed.data.statutoryBreakdown as Prisma.InputJsonValue | undefined },
+      update: { grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay, notes: parsed.data.notes, statutoryBreakdown: parsed.data.statutoryBreakdown as Prisma.InputJsonValue | undefined },
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_ITEM_SAVED", entityType: "PayrollItem", entityId: saved.id, metadata: { runId: run.id, employeeId: employee.id, grossPay: parsed.data.grossPay, deductions: parsed.data.deductions, netPay } } });
