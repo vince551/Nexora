@@ -11,6 +11,7 @@ import webpush from "web-push";
 import { z } from "zod";
 import { Prisma, PrismaClient, MembershipRole } from "@prisma/client";
 import { calculateKenyaMonthlyPayroll } from "./payroll/kenya-payroll.js";
+import { sendNotificationEmail } from "./notifications/email.js";
 
 const app = express();
 const prisma = new PrismaClient();
@@ -1729,17 +1730,33 @@ if (pushConfigured) webpush.setVapidDetails(vapidSubject, vapidPublicKey!, vapid
 type PushEvent = { organizationId: string; userId: string; type: string; title: string; message: string; href?: string | null };
 
 async function sendPushToUser(event: PushEvent): Promise<void> {
-  if (!pushConfigured) return;
   try {
-    const preferences = await prisma.organization.findUnique({ where: { id: event.organizationId }, select: { inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true } });
-    if (!preferences?.inAppNotifications) return;
-    const enabled =
+    const [preferences, recipient, organization] = await Promise.all([
+      prisma.organization.findUnique({ where: { id: event.organizationId }, select: { name: true, emailNotifications: true, inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true } }),
+      prisma.user.findUnique({ where: { id: event.userId }, select: { name: true, email: true } }),
+      prisma.organization.findUnique({ where: { id: event.organizationId }, select: { name: true } }),
+    ]);
+    if (!preferences || !recipient) return;
+    const categoryEnabled =
       (["LEAVE_REQUEST", "LEAVE_REVIEW"].includes(event.type) && preferences.notifyLeaveUpdates) ||
-      (["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED"].includes(event.type) && preferences.notifyShiftUpdates) ||
+      (["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED", "TIMESHEET_REVIEW", "TIMESHEET_REOPENED"].includes(event.type) && preferences.notifyShiftUpdates) ||
       (event.type === "EMPLOYEE_DOCUMENT" && preferences.notifyDocumentUpdates) ||
-      (["PERFORMANCE_REVIEW", "ONBOARDING_TASK"].includes(event.type) && preferences.notifyPeopleUpdates) ||
+      (["PERFORMANCE_REVIEW", "ONBOARDING_TASK", "OFFBOARDING_TASK"].includes(event.type) && preferences.notifyPeopleUpdates) ||
       (event.type === "PAYROLL_STATEMENT" && preferences.notifyPayrollUpdates);
-    if (!enabled) return;
+
+    if (preferences.emailNotifications && categoryEnabled) {
+      const emailResult = await sendNotificationEmail({
+        to: recipient.email,
+        recipientName: recipient.name,
+        organizationName: organization?.name ?? "Your workspace",
+        title: event.title,
+        message: event.message,
+        href: event.href,
+      });
+      if (emailResult.status === "failed") console.error("Workspace email delivery failed:", emailResult.reason);
+    }
+
+    if (!pushConfigured || !preferences.inAppNotifications || !categoryEnabled) return;
     const subscriptions = await prisma.pushSubscription.findMany({ where: { organizationId: event.organizationId, userId: event.userId } });
     const payload = JSON.stringify({ title: event.title, body: event.message, url: "/", tag: "nexora-" + event.type.toLowerCase() });
     await Promise.all(subscriptions.map(async (subscription) => {
@@ -1751,7 +1768,7 @@ async function sendPushToUser(event: PushEvent): Promise<void> {
         else console.error("Workspace push delivery failed:", statusCode || error);
       }
     }));
-  } catch (error) { console.error("Could not dispatch workspace push notification:", error); }
+  } catch (error) { console.error("Could not dispatch workspace notification:", error); }
 }
 
 app.get("/api/push/public-key", requireAuth, requireOrganization, asyncRoute(async (_req, res) => {
