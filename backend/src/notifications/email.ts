@@ -4,7 +4,7 @@ type NotificationEmail = {
   organizationName: string;
   title: string;
   message: string;
-  href?: string | null;
+  actionUrl?: string;
 };
 
 type EmailResult = { status: "sent" | "not_configured" | "failed"; reason?: string };
@@ -37,7 +37,7 @@ export async function sendNotificationEmail(
   const safeMessage = escapeHtml(input.message);
   const safeName = escapeHtml(input.recipientName || "there");
   const safeOrganization = escapeHtml(input.organizationName);
-  const actionUrl = appUrl ? appUrl + "/" : undefined;
+  const actionUrl = input.actionUrl && /^https:\/\//i.test(input.actionUrl) ? input.actionUrl : (appUrl ? appUrl + "/" : undefined);
   const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#17251f">
     <div style="padding:22px 24px;background:#102b22;color:#fff;border-radius:12px 12px 0 0"><strong style="font-size:20px">Nexora</strong><div style="font-size:12px;opacity:.8;margin-top:5px">${safeOrganization}</div></div>
     <div style="padding:26px 24px;border:1px solid #dce8e1;border-top:0;border-radius:0 0 12px 12px">
