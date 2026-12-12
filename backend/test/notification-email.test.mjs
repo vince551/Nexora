@@ -20,7 +20,7 @@ test("email delivery sends a text and HTML message through Resend", async () => 
     },
   });
   assert.deepEqual(result, { status: "sent" });
-  assert.equal((request?.headers as Record<string, string>).Authorization, "Bearer test-key");
+  assert.equal(request?.headers.Authorization, "Bearer test-key");
   const body = JSON.parse(String(request?.body));
   assert.equal(body.to[0], "person@example.com");
   assert.match(body.html, /&lt;script&gt;A&lt;\/script&gt;/);
