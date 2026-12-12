@@ -1750,7 +1750,6 @@ async function sendPushToUser(event: PushEvent): Promise<void> {
         organizationName: preferences.name,
         title: event.title,
         message: event.message,
-        actionUrl: event.href,
       });
       if (emailResult.status === "failed") console.error("Workspace email delivery failed:", emailResult.reason);
     }
