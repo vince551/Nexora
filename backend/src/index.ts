@@ -12,6 +12,7 @@ import { z } from "zod";
 import { Prisma, PrismaClient, MembershipRole } from "@prisma/client";
 import { calculateKenyaMonthlyPayroll } from "./payroll/kenya-payroll.js";
 import { sendNotificationEmail } from "./notifications/email.js";
+import { scanDocumentWithClamAV } from "./security/clamav.js";
 
 const app = express();
 const prisma = new PrismaClient();
@@ -2496,6 +2497,17 @@ app.post("/api/documents", requireAuth, requireOrganization, requireFeature("doc
     (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
     (mimeType === "text/plain" && !content.includes(0));
   if (!signatureValid) return res.status(400).json({ success: false, message: "The file contents do not match the selected file type." });
+  const malwareScan = await scanDocumentWithClamAV(content);
+  if (malwareScan.status === "infected") {
+    await prisma.auditLog.create({
+      data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_DOCUMENT_UPLOAD_BLOCKED_MALWARE", entityType: "EmployeeDocument", metadata: { employeeId, fileName, signature: malwareScan.signature } },
+    });
+    return res.status(400).json({ success: false, code: "DOCUMENT_MALWARE_DETECTED", message: "This document was blocked because the malware scanner detected a threat." });
+  }
+  if (malwareScan.status === "unavailable" || (malwareScan.status === "not_configured" && process.env.REQUIRE_DOCUMENT_MALWARE_SCAN === "true")) {
+    console.error("Document malware scanning unavailable:", malwareScan.status === "unavailable" ? malwareScan.reason : "Scanner is required but not configured.");
+    return res.status(503).json({ success: false, code: "DOCUMENT_SCAN_UNAVAILABLE", message: "Document scanning is temporarily unavailable. Please try again later." });
+  }
   const subscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: req.organizationId! },
     include: { plan: { select: { maxStorageMb: true } } },
