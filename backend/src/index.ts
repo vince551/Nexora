@@ -1731,10 +1731,9 @@ type PushEvent = { organizationId: string; userId: string; type: string; title: 
 
 async function sendPushToUser(event: PushEvent): Promise<void> {
   try {
-    const [preferences, recipient, organization] = await Promise.all([
+    const [preferences, recipient] = await Promise.all([
       prisma.organization.findUnique({ where: { id: event.organizationId }, select: { name: true, emailNotifications: true, inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true } }),
       prisma.user.findUnique({ where: { id: event.userId }, select: { name: true, email: true } }),
-      prisma.organization.findUnique({ where: { id: event.organizationId }, select: { name: true } }),
     ]);
     if (!preferences || !recipient) return;
     const categoryEnabled =
@@ -1748,7 +1747,7 @@ async function sendPushToUser(event: PushEvent): Promise<void> {
       const emailResult = await sendNotificationEmail({
         to: recipient.email,
         recipientName: recipient.name,
-        organizationName: organization?.name ?? "Your workspace",
+        organizationName: preferences.name,
         title: event.title,
         message: event.message,
         href: event.href,
