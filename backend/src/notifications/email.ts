@@ -43,7 +43,7 @@ export async function sendNotificationEmail(
     <div style="padding:26px 24px;border:1px solid #dce8e1;border-top:0;border-radius:0 0 12px 12px">
       <p>Hello ${safeName},</p><h2 style="font-size:19px">${safeTitle}</h2><p style="line-height:1.6">${safeMessage}</p>
       ${actionUrl ? `<p style="margin:24px 0"><a href="${escapeHtml(actionUrl)}" style="display:inline-block;padding:11px 18px;background:#137653;color:#fff;text-decoration:none;border-radius:8px">Open Nexora</a></p>` : ""}
-      <p style="font-size:12px;color:#64756c">You received this email because email notifications are enabled for your workspace.</p>
+      <p style="font-size:12px;color:#64756c">This message was sent by Nexora on behalf of your workspace.</p>
     </div></div>`;
   const text = `Hello ${input.recipientName || "there"},\n\n${input.title}\n${input.message}\n\n${actionUrl ? "Open Nexora: " + actionUrl + "\n\n" : ""}${input.organizationName}\nYou received this email because email notifications are enabled for your workspace.`;
 
