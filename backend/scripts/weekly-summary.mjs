@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { PrismaClient, MembershipRole } from "@prisma/client";
-import { sendNotificationEmail } from "../src/notifications/email.js";
+import { sendNotificationEmail } from "../dist/notifications/email.js";
 
 const prisma = new PrismaClient();
 
