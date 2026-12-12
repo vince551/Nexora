@@ -13,6 +13,8 @@ Multi-tenant employee management API built with Express, TypeScript, PostgreSQL 
    - `DIRECT_URL`: direct PostgreSQL connection string for Prisma migrations
    - `ACCESS_TOKEN_SECRET`: random secret of at least 32 characters
    - `CORS_ORIGINS`: comma-separated frontend origin allowlist
+- `RESEND_API_KEY`: optional Resend API key for transactional workspace email notifications
+- `EMAIL_FROM`: sender identity on a domain verified with Resend; email delivery stays disabled until both values are configured
 3. Generate Prisma Client and apply the committed migrations:
    ```sh
    npm run db:generate
@@ -89,6 +91,6 @@ Never apply the production migration until a restorable Neon backup or restore p
 - Refresh-token replay detection is intentionally fail-closed. The frontend coalesces refreshes within a tab and uses the Web Locks API to serialize refresh-token rotation across tabs on browsers that support it. Browsers without Web Locks fall back to per-tab coordination.
 - Organization membership and role checks are enforced by the API.
 - Document uploads are size-limited and checked against supported file signatures. They are not malware-scanned yet; production file scanning requires a configured scanner service.
-- Email notification preferences are stored, but an email delivery provider, verification/invitation delivery, and scheduled weekly digest worker are not configured. The app must not claim an email has been sent until a provider is connected and delivery succeeds.
+- Workspace event notifications can be delivered through Resend when `RESEND_API_KEY` and a verified `EMAIL_FROM` are configured. The workspace email toggle and event-category preferences are enforced. If the provider is not configured, email is skipped; delivery failures are logged and do not block the underlying HR action. Invitation/verification email delivery and the scheduled weekly digest worker are still not configured.
 - Payroll entries are manually entered. Statutory tax calculations, bank payments and payroll disbursements are not implemented.
 - CI provisions a clean PostgreSQL 16 database, applies every committed migration, builds the API, and runs API integration tests for cross-tenant access, asset assignment boundaries, and role permissions.
