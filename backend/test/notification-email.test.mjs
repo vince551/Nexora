@@ -8,7 +8,7 @@ test("email delivery reports not configured without provider credentials", async
 });
 
 test("email delivery sends a text and HTML message through Resend", async () => {
-  let request: RequestInit | undefined;
+  let request;
   const result = await sendNotificationEmail({
     to: "person@example.com", recipientName: "<script>A</script>", organizationName: "Org & Co",
     title: "A new update", message: "Your request <was> reviewed.",
@@ -29,7 +29,7 @@ test("email delivery sends a text and HTML message through Resend", async () => 
 });
 
 test("email action links use the supplied HTTPS invitation URL", async () => {
-  let request: RequestInit | undefined;
+  let request;
   await sendNotificationEmail({ to: "person@example.com", recipientName: "A", organizationName: "Org", title: "Invitation", message: "Join the team.", actionUrl: "https://nexora.example/accept-invitation?token=secure" }, {
     apiKey: "test-key", from: "Nexora <notifications@example.com>",
     fetcher: async (_url, init) => { request = init; return new Response("{}", { status: 200 }); },
