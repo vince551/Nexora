@@ -10,7 +10,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:dev": "prisma migrate dev",
-    "test": "tsx --test test/*.test.mjs"
+    "test": "tsx --test test/*.test.mjs",
+    "weekly:summary": "node scripts/weekly-summary.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
