@@ -27,7 +27,7 @@ export async function scanDocumentWithClamAV(
     const socket = createConnection({ host, port });
     socket.setTimeout(timeoutMs);
     socket.on("connect", () => {
-      socket.write(Buffer.from("zINSTREAM\\0"));
+      socket.write(Buffer.from("zINSTREAM\0"));
       const chunkSize = 64 * 1024;
       for (let offset = 0; offset < content.length; offset += chunkSize) {
         const chunk = content.subarray(offset, Math.min(offset + chunkSize, content.length));
@@ -42,10 +42,10 @@ export async function scanDocumentWithClamAV(
     });
     socket.on("data", (chunk) => {
       response += chunk.toString("utf8");
-      if (!response.includes("\\0")) return;
-      if (/FOUND\\0$/.test(response)) {
-        finish({ status: "infected", signature: response.replace(/\\0.*$/, "").split(":").slice(1).join(":").trim() || "Malware detected" });
-      } else if (/OK\\0$/.test(response)) {
+      if (!response.includes("\0")) return;
+      if (/FOUND\0$/.test(response)) {
+        finish({ status: "infected", signature: response.replace(/\0.*$/, "").split(":").slice(1).join(":").trim() || "Malware detected" });
+      } else if (/OK\0$/.test(response)) {
         finish({ status: "clean" });
       } else {
         finish({ status: "unavailable", reason: "ClamAV returned an unexpected scan response." });
