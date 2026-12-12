@@ -3208,9 +3208,20 @@ app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, 
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_INVITED", entityType: "Employee", entityId: employee.id } });
   const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  const invitationUrl = frontend ? `${frontend}/accept-invitation?token=${token}` : null;
+  const emailDelivery = invitationUrl ? await sendNotificationEmail({
+    to: employee.email,
+    recipientName: employee.name,
+    organizationName: (await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { name: true } }))?.name ?? "Your organization",
+    title: "You're invited to join Nexora",
+    message: "Your organization has invited you to activate your employee account. This secure invitation link expires in seven days.",
+    actionUrl: invitationUrl,
+  }) : { status: "not_configured" as const };
+  if (emailDelivery.status === "failed") console.error("Employee invitation email delivery failed:", emailDelivery.reason);
   return res.status(201).json({
     success: true,
-    invitation: { id: invitation.id, email: invitation.email, expiresAt: invitation.expiresAt, url: frontend ? `${frontend}/accept-invitation?token=${token}` : null },
+    invitation: { id: invitation.id, email: invitation.email, expiresAt: invitation.expiresAt, url: invitationUrl },
+    emailDelivery: emailDelivery.status,
   });
 }));
 
