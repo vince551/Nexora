@@ -28,6 +28,17 @@ test("email delivery sends a text and HTML message through Resend", async () => 
   assert.match(body.text, /Your request <was> reviewed\./);
 });
 
+test("email action links use the supplied HTTPS invitation URL", async () => {
+  let request: RequestInit | undefined;
+  await sendNotificationEmail({ to: "person@example.com", recipientName: "A", organizationName: "Org", title: "Invitation", message: "Join the team.", actionUrl: "https://nexora.example/accept-invitation?token=secure" }, {
+    apiKey: "test-key", from: "Nexora <notifications@example.com>",
+    fetcher: async (_url, init) => { request = init; return new Response("{}", { status: 200 }); },
+  });
+  const body = JSON.parse(String(request?.body));
+  assert.match(body.html, /https:\/\/nexora\.example\/accept-invitation\?token=secure/);
+  assert.match(body.text, /Open Nexora: https:\/\/nexora\.example\/accept-invitation\?token=secure/);
+});
+
 test("email delivery surfaces provider failures without throwing", async () => {
   const result = await sendNotificationEmail({
     to: "person@example.com", recipientName: "A", organizationName: "Org", title: "Update", message: "Hello",
