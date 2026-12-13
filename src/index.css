@@ -3175,3 +3175,49 @@ table thead th,
 .distribution .dept strong{font-variant-numeric:tabular-nums}
 @media(max-width:620px){.distribution .donut{width:154px;height:154px}.distribution .dept-list{max-width:100%;grid-template-columns:1fr 1fr}}
 @media(max-width:370px){.distribution .dept-list{grid-template-columns:1fr}}
+
+
+/* Super Admin uses the same visual system as Company workspace pages. */
+.nx-admin-page{display:block;min-width:0}
+.nx-admin-page>.view-intro{margin-bottom:25px}
+.nx-admin-page .view-intro h2{font:800 clamp(24px,2.2vw,31px) Manrope,sans-serif;letter-spacing:-1.15px;color:var(--ink);margin:0}
+.nx-admin-page .view-intro p{margin:9px 0 0;color:#8d95a8;font-size:12px;line-height:1.6}
+.nx-admin-page .nx-admin-section-label{margin:0 0 13px}
+.nx-admin-page .nx-admin-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin:0 0 19px}
+.nx-admin-page .nx-admin-metric{padding:17px 16px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 2px 5px #1a2a4b03;transition:border-color .18s ease,box-shadow .18s ease}
+.nx-admin-page .nx-admin-metric:hover{transform:none;border-color:#e3e4fb;box-shadow:0 5px 18px #1a2a4b08}
+.nx-admin-page .nx-admin-metric:after{display:none}
+.nx-admin-page .nx-admin-metric-top{color:#747e94;font-size:11px;font-weight:600}
+.nx-admin-page .nx-admin-metric-icon{width:32px;height:32px;border-radius:9px}
+.nx-admin-page .nx-admin-metric>strong{margin-top:12px;color:#202a44;font:800 26px Manrope,sans-serif;letter-spacing:-1px}
+.nx-admin-page .nx-admin-metric>small{margin-top:8px;color:#9aa1b1;font-size:10px}
+.nx-admin-page .nx-admin-panel{margin:0 0 19px;padding:20px 21px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 2px 5px #1a2a4b03}
+.nx-admin-page .nx-admin-panel-heading{margin-bottom:18px}
+.nx-admin-page .nx-admin-panel-heading h3{font:700 13px Manrope,sans-serif;letter-spacing:0;color:#26304a;margin:0}
+.nx-admin-page .nx-admin-panel-heading p{font-size:10px;color:#9ba2b2;margin:6px 0 0}
+.nx-admin-page .nx-admin-overline{color:#8e96aa;font-size:9px;letter-spacing:1.2px}
+.nx-admin-page .nx-admin-panel-icon{width:32px;height:32px;border:0;border-radius:9px;background:#e8f7ef;color:#16a36a}
+.nx-admin-page .nx-admin-plan-grid{gap:12px}
+.nx-admin-page .nx-admin-plan-card{padding:15px;border:1px solid #edf0f6;border-radius:10px;background:#fbfcff}
+.nx-admin-page .nx-admin-plan-card h4{margin:12px 0 7px;color:#303a55;font:700 12px Manrope,sans-serif}
+.nx-admin-page .nx-admin-plan-card>strong{color:#202a44;font:800 24px Manrope,sans-serif;letter-spacing:-.7px}
+.nx-admin-page .nx-admin-plan-card>small{color:#929bad;font-size:9px}
+.nx-admin-page .nx-admin-org-panel{padding:0;overflow:hidden}
+.nx-admin-page .nx-admin-org-heading{padding:20px 21px 17px;margin:0}
+.nx-admin-page .nx-admin-table th{background:#fafbfe;border-top:1px solid #f1f2f7;border-bottom:1px solid #edf0f6;color:#a1a8b7;font-size:8px;letter-spacing:.8px}
+.nx-admin-page .nx-admin-table td{border-bottom:1px solid #f1f2f7;color:#737e94;font-size:10px}
+.nx-admin-page .nx-admin-table tbody tr:hover{background:#fcfcff}
+.nx-admin-page .nx-admin-table-footer{border-top:1px solid #f0f2f7;color:#9ba2b1}
+.nx-admin-page .nx-admin-footnote{margin-top:2px;color:#8d95a8}
+@media(max-width:1150px){.nx-admin-page .nx-admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}}
+@media(max-width:620px){
+  .nx-admin-page>.view-intro{align-items:flex-start;flex-direction:column;margin-bottom:20px}
+  .nx-admin-page .nx-admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .nx-admin-page .nx-admin-metric{padding:13px 11px}
+  .nx-admin-page .nx-admin-metric-top{font-size:10px;align-items:flex-start}
+  .nx-admin-page .nx-admin-metric>strong{font-size:24px;margin-top:10px}
+  .nx-admin-page .nx-admin-panel{padding:17px 14px;margin-bottom:12px}
+  .nx-admin-page .nx-admin-org-panel{padding:0}
+  .nx-admin-page .nx-admin-org-heading{padding:0 14px 15px}
+}
+@media(max-width:370px){.nx-admin-page .nx-admin-metrics{grid-template-columns:minmax(0,1fr)}}
