@@ -2238,30 +2238,10 @@ export default function App() {
       </article>
     </section>;
     if (active === "Super Admin") return <section className="workspace-view nx-admin-page">
-      <header className="nx-admin-hero">
-        <div className="nx-admin-hero-topline">
-          <div className="nx-admin-brand-lockup">
-            <span className="nx-admin-brand-mark"><img src={nexoraIcon} alt="Nexora"/></span>
-            <span><strong>NEXORA</strong><small>PLATFORM CONTROL</small></span>
-          </div>
-          <div className="nx-admin-hero-meta">
-            <span className="nx-admin-breadcrumb">PLATFORM <span>/</span> ADMINISTRATION</span>
-            <span className="nx-admin-secure"><span/> Protected admin session</span>
-          </div>
-        </div>
-        <div className="nx-admin-hero-main">
-          <div className="nx-admin-hero-copy">
-            <span className="nx-admin-kicker"><ShieldCheck size={14}/> SECURE CONTROL CENTRE</span>
-            <h2>Platform administration</h2>
-            <p>Monitor customer workspaces, platform adoption and subscription health from one secure control centre.</p>
-          </div>
-          <div className="nx-admin-hero-context">
-            <small>MANAGEMENT CONSOLE</small>
-            <strong>{user?.name ?? "Platform administrator"}</strong>
-            <span>Platform administrator</span>
-          </div>
-        </div>
-      </header>
+      <div className="view-intro">
+        <div><h2>Platform administration</h2><p>Monitor customer workspaces, platform adoption and subscription health from one secure control centre.</p></div>
+        <span className="demo-tag">SUPER ADMIN</span>
+      </div>
       {platformError&&<div className="platform-error" role="alert">{platformError}</div>}
       {platformLoading&&!platformOverview?<div className="auth-loading nx-admin-auth-loading"><Activity size={19} className="spin"/><div><strong>Loading platform intelligence</strong><small>Collecting workspace and subscription metrics…</small></div></div>:platformOverview?<>
         <div className="nx-admin-section-label"><div><span>PLATFORM SNAPSHOT</span><small>Current registered platform activity</small></div><span className="nx-admin-live"><i/> LIVE DATA</span></div>
