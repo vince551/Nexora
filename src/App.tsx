@@ -1617,6 +1617,7 @@ export default function App() {
     try {
       const result = await apiRequest<{ departments: Department[] }>("/api/departments", {}, activeOrganization.id);
       setManagedDepartments(result.departments);
+      setSelectedDepartment(current => current ? result.departments.find(item => item.id === current.id) ?? null : null);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load departments.");
     } finally { setDepartmentLoading(false); }
@@ -1766,7 +1767,7 @@ export default function App() {
       }
       setEditingDepartment(null);
       setShowDepartmentForm(false);
-      setDepartmentName(""); setDepartmentDescription(""); setDepartmentHeadId("");
+      setDepartmentName(""); setDepartmentDescription(""); setDepartmentHeadId(""); setDepartmentProfileImageData(null);
       await loadDepartments();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Department could not be saved.");
