@@ -3221,3 +3221,6 @@ table thead th,
   .nx-admin-page .nx-admin-org-heading{padding:0 14px 15px}
 }
 @media(max-width:370px){.nx-admin-page .nx-admin-metrics{grid-template-columns:minmax(0,1fr)}}
+
+
+.department-symbol img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.department-dismiss{color:#c65b5b!important}.department-transfer{display:flex;align-items:center;gap:6px;min-width:180px}.department-transfer select{min-width:105px;max-width:150px;height:32px;border:1px solid var(--line);border-radius:7px;padding:0 7px;background:#fff;color:var(--ink);font-size:10px}.department-photo-preview{display:flex;align-items:center;gap:12px}.department-photo-preview img{width:58px;height:58px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
