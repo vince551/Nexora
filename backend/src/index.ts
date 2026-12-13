@@ -3186,7 +3186,7 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
 app.post("/api/departments/:departmentId/announcements", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   const parsed = z.object({ title: z.string().trim().min(3).max(120), message: z.string().trim().min(3).max(5000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Enter an announcement title and message." });
-  const department = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } });
+  const department = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId!, archivedAt: null } });
   if (!department) return res.status(404).json({ success: false, message: "Department not found." });
   const isHr = !!req.role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role);
   const isHead = department.headEmployeeId ? !!(await prisma.employee.findFirst({ where: { id: department.headEmployeeId, organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })) : false;
@@ -3219,8 +3219,8 @@ app.post("/api/departments/:departmentId/transfer", requireAuth, requireOrganiza
   const parsed = z.object({ employeeId: z.string().min(1), targetDepartmentId: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Select an employee and destination department." });
   const [source, target, employee] = await Promise.all([
-    prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } }),
-    prisma.department.findFirst({ where: { id: parsed.data.targetDepartmentId, organizationId: req.organizationId! } }),
+    prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId!, archivedAt: null } }),
+    prisma.department.findFirst({ where: { id: parsed.data.targetDepartmentId, organizationId: req.organizationId!, archivedAt: null } }),
     prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId! } }),
   ]);
   if (!source || !target || !employee || employee.department.toLowerCase() !== source.name.toLowerCase()) return res.status(404).json({ success: false, message: "The employee or department could not be found." });
