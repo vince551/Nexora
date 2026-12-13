@@ -79,6 +79,7 @@ model Organization {
   employees   Employee[]
   employeeInvitations EmployeeInvitation[]
   departments Department[]
+  departmentAnnouncements DepartmentAnnouncement[]
   auditLogs   AuditLog[]
   notifications Notification[]
   pushSubscriptions PushSubscription[]
