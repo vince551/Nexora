@@ -175,7 +175,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
-  const [active, setActive] = useState("Overview");
+  const [active, setActive] = useState(() => window.location.pathname.replace(/\/+$/, "") === "/platform" ? "Super Admin" : "Overview");
   const [workspaceSuspended, setWorkspaceSuspended] = useState(false);
   const [workspaceSuspensionMessage, setWorkspaceSuspensionMessage] = useState("This workspace has been suspended by Nexora.");
   const [platformAccess, setPlatformAccess] = useState<PlatformAccess | null>(null);
