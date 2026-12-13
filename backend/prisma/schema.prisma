@@ -198,14 +198,31 @@ model Department {
   organizationId String
   name           String
   description    String       @default("")
+  profileImageData String?    @db.Text
   headEmployeeId String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   headEmployee   Employee?    @relation(fields: [headEmployeeId], references: [id], onDelete: SetNull)
+  announcements  DepartmentAnnouncement[]
 
   @@unique([organizationId, name])
   @@index([organizationId, createdAt])
+}
+
+model DepartmentAnnouncement {
+  id             String       @id @default(cuid())
+  organizationId String
+  departmentId   String
+  authorUserId   String
+  title          String
+  message        String       @db.Text
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department     Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  author         User         @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, departmentId, createdAt])
 }
 
 model Attendance {
