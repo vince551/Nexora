@@ -3164,7 +3164,7 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
   if (parsed.data.headEmployeeId) {
     const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true, department: true } });
     const nextName = parsed.data.name ?? existing.name;
-    if (!head || head.department.toLowerCase() !== nextName.toLowerCase()) return res.status(400).json({ success: false, message: "The selected head must be assigned to this department." });
+    if (!head || (head.department.toLowerCase() !== nextName.toLowerCase() && head.department.toLowerCase() !== existing.name.toLowerCase())) return res.status(400).json({ success: false, message: "The selected head must be assigned to this department." });
   }
   try {
     const department = await prisma.$transaction(async tx => {
