@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, Menu, Bell, ClipboardList, Target, Headset, Check, Mail, LogOut, Camera } from "lucide-react";
+import { Activity, CalendarDays, Clock3, FileText, WalletCards, UserRound, ArrowRight, Download, CheckCircle2, CircleAlert, RefreshCw, Menu, Bell, ClipboardList, Target, Headset, Check, Mail, LogOut, Camera, Building2, Megaphone, Users, Pencil, ImagePlus } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import { apiRequest } from "./lib/api";
 import { CompanyIdentity } from "./Identity";
@@ -19,7 +19,8 @@ type NoticeItem = { id:string; title:string; message:string; readAt:string|null;
 type TaskItem = { id:string; title:string; description:string; dueDate:string|null; status:string; completedAt:string|null };
 type GoalItem = { id:string; title:string; description:string; dueDate:string|null; progress:number; status:string };
 type ReviewItem = { id:string; reviewPeriod:string; rating:number; summary:string; strengths:string; improvements:string; nextPeriodGoals:string; publishedAt:string };
-type Tab = "home" | "attendance" | "calendar" | "leave" | "schedule" | "timesheets" | "tasks" | "performance" | "updates" | "documents" | "pay" | "help" | "profile";
+type DepartmentInfo = { id:string; name:string; description:string; profileImageData:string|null; headEmployeeId:string|null; employeeCount:number; employees:Array<{id:string;name:string;email:string;jobTitle:string;department:string;status:string;user?:{profileImageData?:string|null}|null}>; announcements:Array<{id:string;title:string;message:string;createdAt:string;author:{name:string;profileImageData?:string|null}}> };
+type Tab = "home" | "department" | "attendance" | "calendar" | "leave" | "schedule" | "timesheets" | "tasks" | "performance" | "updates" | "documents" | "pay" | "help" | "profile";
 
 export default function EmployeePortal({ organizationId, organizationName, organizationLogo, user, updateProfile, onSignOut }: {
   organizationId: string; organizationName: string; organizationLogo?: string | null; user: UserInfo | null;
@@ -29,6 +30,12 @@ export default function EmployeePortal({ organizationId, organizationName, organ
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [employee, setEmployee] = useState<Employee | null>(null);
+  const [department, setDepartment] = useState<DepartmentInfo | null>(null);
+  const [departmentTitle, setDepartmentTitle] = useState("");
+  const [departmentMessage, setDepartmentMessage] = useState("");
+  const [departmentEditName, setDepartmentEditName] = useState("");
+  const [departmentEditDescription, setDepartmentEditDescription] = useState("");
+  const [departmentEditPhoto, setDepartmentEditPhoto] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [calendarAttendance, setCalendarAttendance] = useState<Attendance[]>([]);
   const [calendarShifts, setCalendarShifts] = useState<Shift[]>([]);
@@ -83,6 +90,7 @@ export default function EmployeePortal({ organizationId, organizationName, organ
       apiRequest<{reviews:ReviewItem[]}>("/api/performance-reviews",{},organizationId),
       apiRequest<{requests:ShiftSwapRequest[]}>("/api/shift-swaps",{},organizationId),
       apiRequest<{timesheets:Timesheet[]}>("/api/timesheets",{},organizationId),
+      apiRequest<{departments:DepartmentInfo[]}>("/api/departments",{},organizationId),
     ]);
     if (requestId !== portalLoadSequence.current) return;
     if (tasks[0].status === "fulfilled") setEmployee(tasks[0].value.employee);
@@ -99,11 +107,12 @@ export default function EmployeePortal({ organizationId, organizationName, organ
     if (tasks[10].status === "fulfilled") setReviews(tasks[10].value.reviews);
     if (tasks[11].status === "fulfilled") setShiftSwapRequests(tasks[11].value.requests);
     if (tasks[12].status === "fulfilled") setTimesheets(tasks[12].value.timesheets);
+    if (tasks[13].status === "fulfilled") { const current = tasks[13].value.departments[0] ?? null; setDepartment(current); setDepartmentEditName(current?.name ?? ""); setDepartmentEditDescription(current?.description ?? ""); setDepartmentEditPhoto(current?.profileImageData ?? null); }
     setLoading(false);
   }, [organizationId, from, to, today]);
 
   useEffect(() => {
-    setEmployee(null); setAttendance([]); setCalendarAttendance([]); setCalendarShifts([]); setLeave([]); setShifts([]); setTimesheets([]); setShiftSwapRequests([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
+    setEmployee(null); setDepartment(null); setAttendance([]); setCalendarAttendance([]); setCalendarShifts([]); setLeave([]); setShifts([]); setTimesheets([]); setShiftSwapRequests([]); setDocuments([]); setStatements([]); setBalances([]); setError(""); setNotice("");
   }, [organizationId]);
   useEffect(() => { void loadPortal(); return () => { portalLoadSequence.current += 1; }; }, [loadPortal]);
   useEffect(() => { setProfileName(user?.name ?? ""); setProfileEmail(user?.email ?? ""); }, [user?.name,user?.email]);
@@ -238,7 +247,7 @@ export default function EmployeePortal({ organizationId, organizationName, organ
   async function submitSupport(event:FormEvent<HTMLFormElement>){event.preventDefault();setBusy("support");setError("");try{const result=await apiRequest<{ticket:{reference:string}}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name:employee?.name||user?.name||"Employee",email:user?.email||employee?.email||"",category:supportCategory,subject:supportSubject.trim(),message:supportMessage.trim()})},organizationId);setNotice("Support request recorded. Reference: "+result.ticket.reference);setSupportSubject("");setSupportMessage("");}catch(e){setError(e instanceof Error?e.message:"Support request could not be submitted.");}finally{setBusy("");}}
 
   const nav: Array<{id:Tab;label:string;icon:typeof Activity}> = [
-    {id:"home",label:"Home",icon:Activity},{id:"attendance",label:"Attendance",icon:Clock3},{id:"calendar",label:"Attendance calendar",icon:CalendarDays},{id:"leave",label:"Leave",icon:CalendarDays},
+    {id:"home",label:"Home",icon:Activity},...(department?[{id:"department" as Tab,label:"My department",icon:Building2}]:[]),{id:"attendance",label:"Attendance",icon:Clock3},{id:"calendar",label:"Attendance calendar",icon:CalendarDays},{id:"leave",label:"Leave",icon:CalendarDays},
     {id:"schedule",label:"My shifts",icon:CalendarDays},{id:"timesheets",label:"Timesheets",icon:Clock3},{id:"tasks",label:"My tasks",icon:ClipboardList},{id:"performance",label:"Performance",icon:Target},{id:"updates",label:"Updates",icon:Bell},{id:"documents",label:"Documents",icon:FileText},{id:"pay",label:"Payslips",icon:WalletCards},{id:"help",label:"Help & Support",icon:Headset},{id:"profile",label:"Profile",icon:UserRound},
   ];
 
@@ -264,6 +273,38 @@ export default function EmployeePortal({ organizationId, organizationName, organ
         <article className="ep-card"><div className="ep-card-heading"><div><span className="ep-kicker">TIME OFF</span><h3>Leave balance</h3></div><CalendarDays size={21}/></div>{balances.length?balances.slice(0,3).map(item=><div className="ep-balance" key={item.type}><span>{item.type.replaceAll("_"," ")}</span><strong>{item.remainingDays} days left</strong></div>):<p className="ep-muted">No leave policies have been configured.</p>}<button className="ep-link" onClick={()=>setTab("leave")}>Manage leave <ArrowRight size={14}/></button></article>
         <article className="ep-card"><div className="ep-card-heading"><div><span className="ep-kicker">UP NEXT</span><h3>Upcoming shifts</h3></div><CalendarDays size={21}/></div>{upcomingShifts.length?upcomingShifts.map(shift=><div className="ep-list-row" key={shift.id}><div><strong>{dateLabel(shift.shiftDate)}</strong><small>{shift.template?.name ?? "Scheduled shift"}</small></div><span>{timeLabel(shift.startAt)} – {timeLabel(shift.endAt)}</span></div>):<p className="ep-muted">No upcoming shifts assigned.</p>}<button className="ep-link" onClick={()=>setTab("schedule")}>View schedule <ArrowRight size={14}/></button></article></div>
       </>}
+      {tab==="department" && department && <section className="ep-department-view">
+        <article className="ep-card ep-department-hero">
+          <div className="ep-department-brand">{department.profileImageData?<img src={department.profileImageData} alt={department.name}/>:<Building2 size={30}/>}</div>
+          <div className="ep-department-title"><span className="ep-kicker">YOUR TEAM</span><h3>{department.name}</h3><p>{department.description||"Your department workspace and team updates."}</p><small>{department.employeeCount} team members · {department.headEmployeeId===employee?.id?"You lead this department":"Department team"}</small></div>
+        </article>
+        {department.headEmployeeId===employee?.id && <article className="ep-card">
+          <div className="ep-card-heading"><div><h3>Department settings</h3><p>Update your department profile and information.</p></div><Pencil size={19}/></div>
+          <form className="ep-department-form" onSubmit={async event=>{event.preventDefault();setBusy("department-save");setError("");try{await apiRequest("/api/departments/"+department.id,{method:"PATCH",body:JSON.stringify({name:departmentEditName.trim(),description:departmentEditDescription.trim(),profileImageData:departmentEditPhoto})},organizationId);setNotice("Department information updated.");await loadPortal();}catch(e){setError(e instanceof Error?e.message:"Department details could not be saved.");}finally{setBusy("");}}}>
+            <label>Department name<input required minLength={2} maxLength={100} value={departmentEditName} onChange={e=>setDepartmentEditName(e.target.value)}/></label>
+            <label>Description<textarea maxLength={500} value={departmentEditDescription} onChange={e=>setDepartmentEditDescription(e.target.value)}/></label>
+            <label className="ep-department-upload"><ImagePlus size={15}/> Department profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{const file=event.target.files?.[0];if(!file)return;if(file.size>1024*1024){setError("Department image must be under 1 MB.");return;}const reader=new FileReader();reader.onload=()=>setDepartmentEditPhoto(typeof reader.result==="string"?reader.result:null);reader.readAsDataURL(file);}}/></label>
+            {departmentEditPhoto&&<div className="ep-department-photo-preview"><img src={departmentEditPhoto} alt="Department preview"/><button type="button" className="btn secondary" onClick={()=>setDepartmentEditPhoto(null)}>Remove photo</button></div>}
+            <button className="btn primary" type="submit" disabled={busy==="department-save"}>{busy==="department-save"?"Saving…":"Save department"}</button>
+          </form>
+        </article>}
+        {department.headEmployeeId===employee?.id && <article className="ep-card">
+          <div className="ep-card-heading"><div><h3>Team announcement</h3><p>Publish an update to everyone in {department.name}.</p></div><Megaphone size={20}/></div>
+          <form className="ep-department-form" onSubmit={async event=>{event.preventDefault();setBusy("announcement");setError("");try{await apiRequest("/api/departments/"+department.id+"/announcements",{method:"POST",body:JSON.stringify({title:departmentTitle.trim(),message:departmentMessage.trim()})},organizationId);setDepartmentTitle("");setDepartmentMessage("");setNotice("Announcement published to department members.");await loadPortal();}catch(e){setError(e instanceof Error?e.message:"Announcement could not be published.");}finally{setBusy("");}}}>
+            <label>Announcement title<input required minLength={3} maxLength={120} value={departmentTitle} onChange={e=>setDepartmentTitle(e.target.value)} placeholder="e.g. Weekly team meeting"/></label>
+            <label>Message<textarea required minLength={3} maxLength={5000} value={departmentMessage} onChange={e=>setDepartmentMessage(e.target.value)} placeholder="Write an update for your team…"/></label>
+            <button className="btn primary" type="submit" disabled={busy==="announcement"}>{busy==="announcement"?"Publishing…":"Publish announcement"}</button>
+          </form>
+        </article>}
+        <article className="ep-card">
+          <div className="ep-card-heading"><div><h3>Department announcements</h3><p>Updates shared with your team.</p></div><Bell size={19}/></div>
+          {department.announcements.length?department.announcements.map(item=><div className="ep-department-announcement" key={item.id}><div><strong>{item.title}</strong><small>{item.author.name} · {new Date(item.createdAt).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}</small></div><p>{item.message}</p></div>):<p className="ep-muted">No announcements have been published yet.</p>}
+        </article>
+        <article className="ep-card">
+          <div className="ep-card-heading"><div><h3>Department members</h3><p>People currently assigned to your department.</p></div><Users size={19}/></div>
+          <div className="ep-department-members">{department.employees.map(person=><div className="ep-department-member" key={person.id}><span className="ep-department-member-avatar">{person.user?.profileImageData?<img src={person.user.profileImageData} alt=""/>:person.name.split(" ").map(part=>part[0]||"").join("").slice(0,2).toUpperCase()}</span><span><strong>{person.name}</strong><small>{person.jobTitle} · {person.status.replaceAll("_"," ")}</small></span>{department.headEmployeeId===employee?.id&&<button type="button" className="ep-member-edit" onClick={async()=>{const name=window.prompt("Employee name",person.name);if(name===null)return;const jobTitle=window.prompt("Job title",person.jobTitle);if(jobTitle===null)return;setBusy("member:"+person.id);try{await apiRequest("/api/departments/"+department.id+"/employees/"+person.id,{method:"PATCH",body:JSON.stringify({name:name.trim(),jobTitle:jobTitle.trim()})},organizationId);setNotice("Department member updated.");await loadPortal();}catch(e){setError(e instanceof Error?e.message:"Employee details could not be updated.");}finally{setBusy("");}}} disabled={busy==="member:"+person.id} aria-label={"Edit "+person.name}><Pencil size={15}/></button>}</div>)}</div>
+        </article>
+      </section>}
       {tab==="calendar" && <article className="ep-card ep-attendance-calendar-card"><div className="ep-card-heading"><div><h3>Attendance calendar</h3><p>Attendance, scheduled absences and approved time off.</p></div><CalendarDays size={21}/></div><div className="ep-calendar-tools"><button className="btn secondary" onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()-1);setCalendarMonth(localMonth(d));}}>Previous</button><strong>{new Date(calendarMonth+"-01T00:00:00").toLocaleDateString([],{month:"long",year:"numeric"})}</strong><button className="btn secondary" disabled={calendarMonth>=localMonth(new Date())} onClick={()=>{const d=new Date(calendarMonth+"-01T00:00:00");d.setMonth(d.getMonth()+1);setCalendarMonth(localMonth(d));}}>Next</button></div><div className="ep-calendar-legend"><span><i className="present"/>Present</span><span><i className="late"/>Late</span><span><i className="absent"/>Absent</span><span><i className="leave"/>Approved leave</span></div>{calendarLoading?<div className="ep-attendance-empty"><RefreshCw size={20}/><span>Loading this month…</span></div>:<div className="ep-calendar"><div className="ep-calendar-week">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div><div className="ep-calendar-grid">{Array.from({length:calendarDays[0]?.weekday??0},(_,i)=><span key={"blank"+i}/>)}{calendarDays.map(day=><div key={day.key} className={"ep-calendar-day "+(day.status||"")+(day.key===today?" today":"")} title={day.status==="absent"?"Scheduled shift with no check-in":day.status==="leave"?"Approved leave":day.status==="late"?"Checked in after scheduled start":day.status==="present"?"Attendance recorded":"No scheduled shift or attendance record"}><strong>{day.day}</strong>{day.status&&<small>{day.status==="leave"?"Leave":day.status==="absent"?"Absent":day.status==="late"?"Late":"Present"}</small>}</div>)}</div></div>}<p className="ep-footnote">An absence is shown only when a shift was scheduled and no check-in was recorded. Late status compares check-in time with the assigned shift start; no grace period is assumed.</p></article>}
       {tab==="attendance" && <>
         <div className="ep-summary ep-attendance-summary">
