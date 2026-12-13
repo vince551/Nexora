@@ -2275,7 +2275,7 @@ export default function App() {
     if (active === "Super Admin") return <section className="workspace-view nx-admin-page">
       {platformError&&<div className="platform-error" role="alert">{platformError}</div>}
       {platformLoading&&!platformOverview?<div className="auth-loading nx-admin-auth-loading"><Activity size={19} className="spin"/><div><strong>Loading platform intelligence</strong><small>Collecting workspace and subscription metrics…</small></div></div>:platformOverview?<>
-        <div className="nx-admin-section-label"><div><span>PLATFORM SNAPSHOT</span><small>Current registered platform activity</small></div><span className="nx-admin-live"><i/> LIVE DATA</span></div>
+        <div className="view-intro nx-admin-section-label"><div><h2>Platform snapshot</h2><p>Current registered platform activity.</p></div><span className="nx-admin-live"><i/> LIVE DATA</span></div>
         <div className="nx-admin-metrics">
           <article className="nx-admin-metric nx-admin-metric-blue"><div className="nx-admin-metric-top"><span>Customer workspaces</span><span className="nx-admin-metric-icon"><Building2 size={18}/></span></div><strong>{platformOverview.metrics.organizations.toLocaleString()}</strong><small>Registered organizations</small></article>
           <article className="nx-admin-metric nx-admin-metric-violet"><div className="nx-admin-metric-top"><span>User accounts</span><span className="nx-admin-metric-icon"><Users size={18}/></span></div><strong>{platformOverview.metrics.users.toLocaleString()}</strong><small>Across all workspaces</small></article>
