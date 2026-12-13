@@ -3279,3 +3279,11 @@ table thead th,
   .nx-admin-org-heading{padding:16px 15px 14px}
 }
 @media(max-width:370px){.nx-admin-metrics{grid-template-columns:1fr}}
+
+/* Super Admin section heading follows the standard workspace view-intro pattern. */
+.nx-admin-page .nx-admin-section-label{align-items:center;margin:0 0 17px;padding:0}
+.nx-admin-page .nx-admin-section-label>div{display:block}
+.nx-admin-page .nx-admin-section-label>div>h2{margin:0;color:#26304a;font:700 16px Manrope,sans-serif;letter-spacing:0}
+.nx-admin-page .nx-admin-section-label>div>p{margin:7px 0 0;color:#8d95a8;font-size:11px;line-height:1.6}
+.nx-admin-page .nx-admin-live{flex:none}
+@media(max-width:620px){.nx-admin-page .nx-admin-section-label{align-items:flex-start;flex-wrap:wrap;gap:10px}.nx-admin-page .nx-admin-live{margin-left:0}}
