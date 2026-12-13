@@ -3141,8 +3141,11 @@ app.post("/api/departments", requireAuth, requireOrganization, asyncRoute(async 
   }
   try {
     const department = await prisma.$transaction(async tx => {
-      const created = await tx.department.create({ data: { ...parsed.data, organizationId: req.organizationId!, headEmployeeId: parsed.data.headEmployeeId ?? null } });
-      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_CREATED", entityType: "Department", entityId: created.id } });
+      const archived = await tx.department.findFirst({ where: { organizationId: req.organizationId!, name: parsed.data.name, archivedAt: { not: null } } });
+      const created = archived
+        ? await tx.department.update({ where: { id: archived.id }, data: { ...parsed.data, archivedAt: null, headEmployeeId: parsed.data.headEmployeeId ?? null } })
+        : await tx.department.create({ data: { ...parsed.data, organizationId: req.organizationId!, headEmployeeId: parsed.data.headEmployeeId ?? null } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: archived ? "DEPARTMENT_RESTORED" : "DEPARTMENT_CREATED", entityType: "Department", entityId: created.id } });
       return created;
     });
     return res.status(201).json({ success: true, department });
