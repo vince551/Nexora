@@ -3257,8 +3257,8 @@ table thead th,
 .nx-admin-plan-card>small{color:#9aa1b1;font-size:10px}
 .nx-admin-plan-track{background:#edf0f6}
 .nx-admin-plan-track>span{background:linear-gradient(90deg,#2563eb,#2fa88f)}
-.nx-admin-org-panel{padding:0}
-.nx-admin-org-heading{padding:20px 21px 16px}
+.nx-admin-org-panel{padding:20px 0 0;overflow:hidden}
+.nx-admin-org-heading{padding:0 21px 17px}
 .nx-admin-search{min-height:38px;border-color:#edf0f6;border-radius:8px;background:#fff}
 .nx-admin-search input{font:500 11px 'DM Sans',sans-serif;color:#26304a}
 .nx-admin-table th{border-color:#edf0f6;background:#fbfcff;color:#8e96aa;font-size:9px;letter-spacing:1px}
@@ -3276,7 +3276,7 @@ table thead th,
   .nx-admin-metric-top{font-size:9px}
   .nx-admin-metric>strong{margin-top:10px;font-size:24px}
   .nx-admin-panel{padding:16px;border-radius:11px}
-  .nx-admin-org-heading{padding:16px 15px 14px}
+  .nx-admin-org-heading{padding:0 14px 15px}
 }
 @media(max-width:370px){.nx-admin-metrics{grid-template-columns:1fr}}
 
