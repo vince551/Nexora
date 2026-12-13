@@ -29,3 +29,5 @@ ALTER TABLE "DepartmentAnnouncement"
 ADD CONSTRAINT "DepartmentAnnouncement_authorUserId_fkey"
 FOREIGN KEY ("authorUserId") REFERENCES "User"("id")
 ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "Department" ADD COLUMN "archivedAt" TIMESTAMP(3);
