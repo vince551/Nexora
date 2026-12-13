@@ -201,6 +201,7 @@ model Department {
   name           String
   description    String       @default("")
   profileImageData String?    @db.Text
+  archivedAt     DateTime?
   headEmployeeId String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
