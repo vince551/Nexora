@@ -405,11 +405,13 @@ const employeeSchema = z.object({
 const departmentSchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(500).default(""),
+  profileImageData: z.string().max(1400000).nullable().optional(),
   headEmployeeId: z.string().trim().min(1).nullable().optional(),
 });
 const departmentUpdateSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   description: z.string().trim().max(500).optional(),
+  profileImageData: z.string().max(1400000).nullable().optional(),
   headEmployeeId: z.string().trim().min(1).nullable().optional(),
 }).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
@@ -3105,95 +3107,146 @@ app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, req
 }));
 
 app.get("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (req.role === "EMPLOYEE") return res.status(403).json({ success: false, message: "Department directory access is not available to employee accounts." });
+  const isHr = !!req.role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role);
+  const employee = req.role === "EMPLOYEE" || req.role === "MANAGER"
+    ? await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true, department: true } })
+    : null;
+  if (!isHr && !employee) return res.status(403).json({ success: false, message: "Department access is not available to this account." });
   const departments = await prisma.department.findMany({
-    where: { organizationId: req.organizationId! },
-    include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true, user: { select: { profileImageData: true } } } } },
+    where: { organizationId: req.organizationId!, ...(isHr ? {} : { name: employee!.department }) },
+    include: {
+      headEmployee: { select: { id: true, name: true, jobTitle: true, email: true, user: { select: { profileImageData: true } } } },
+      announcements: { orderBy: { createdAt: "desc" }, take: 30, include: { author: { select: { name: true, profileImageData: true } } } },
+    },
     orderBy: { name: "asc" },
   });
   const employees = await prisma.employee.findMany({
-    where: { organizationId: req.organizationId! },
+    where: { organizationId: req.organizationId!, ...(isHr ? {} : { department: employee!.department }) },
     select: { id: true, name: true, email: true, jobTitle: true, department: true, status: true, user: { select: { profileImageData: true } } },
     orderBy: { name: "asc" },
   });
-  return res.json({ success: true, departments: departments.map((department) => ({
-    ...department,
-    employees: employees.filter((employee) => employee.department.toLowerCase() === department.name.toLowerCase()),
-    employeeCount: employees.filter((employee) => employee.department.toLowerCase() === department.name.toLowerCase()).length,
-  })) });
+  return res.json({ success: true, departments: departments.map((department) => {
+    const members = employees.filter(person => person.department.toLowerCase() === department.name.toLowerCase());
+    return { ...department, employees: members, employeeCount: members.length };
+  }) });
 }));
 
 app.post("/api/departments", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
-    return res.status(403).json({ success: false, message: "You do not have permission to create departments." });
-  }
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only HR can create departments." });
   const parsed = departmentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the department details." });
   if (parsed.data.headEmployeeId) {
     const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true, department: true } });
-    if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
-    if (head.department.toLowerCase() !== parsed.data.name.toLowerCase()) {
-      return res.status(400).json({ success: false, message: "The department head must be assigned to this department first." });
-    }
+    if (!head || head.department.toLowerCase() !== parsed.data.name.toLowerCase()) return res.status(400).json({ success: false, message: "Assign the selected head to this department first." });
   }
   try {
-    const department = await prisma.$transaction(async (tx) => {
-      const created = await tx.department.create({ data: {
-        organizationId: req.organizationId!, name: parsed.data.name, description: parsed.data.description,
-        headEmployeeId: parsed.data.headEmployeeId ?? null,
-      }, include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } } });
+    const department = await prisma.$transaction(async tx => {
+      const created = await tx.department.create({ data: { ...parsed.data, organizationId: req.organizationId!, headEmployeeId: parsed.data.headEmployeeId ?? null } });
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_CREATED", entityType: "Department", entityId: created.id } });
       return created;
     });
     return res.status(201).json({ success: true, department });
   } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
-      return res.status(409).json({ success: false, message: "A department with this name already exists in this workspace." });
-    }
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "A department with this name already exists." });
     throw error;
   }
 }));
 
 app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
-    return res.status(403).json({ success: false, message: "You do not have permission to update departments." });
-  }
+  const isHr = !!req.role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role);
+  const existing = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } });
+  if (!existing) return res.status(404).json({ success: false, message: "Department not found." });
+  const isHead = existing.headEmployeeId ? !!(await prisma.employee.findFirst({ where: { id: existing.headEmployeeId, organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })) : false;
+  if (!isHr && !isHead) return res.status(403).json({ success: false, message: "Only this department's head or HR can edit department information." });
   const parsed = departmentUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the department details." });
-  const existing = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! }, select: { id: true, name: true } });
-  if (!existing) return res.status(404).json({ success: false, message: "Department not found in this workspace." });
+  if (!isHr && parsed.data.headEmployeeId !== undefined) return res.status(403).json({ success: false, message: "Only HR can appoint or remove a department head." });
   if (parsed.data.headEmployeeId) {
     const head = await prisma.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { id: true, department: true } });
-    if (!head) return res.status(400).json({ success: false, message: "The selected department head is not in this workspace." });
-    if (head.department.toLowerCase() !== existing.name.toLowerCase()) {
-      return res.status(400).json({ success: false, message: "The department head must be assigned to this department first." });
-    }
+    const nextName = parsed.data.name ?? existing.name;
+    if (!head || head.department.toLowerCase() !== nextName.toLowerCase()) return res.status(400).json({ success: false, message: "The selected head must be assigned to this department." });
   }
   try {
-    const department = await prisma.$transaction(async (tx) => {
+    const department = await prisma.$transaction(async tx => {
       const nextName = parsed.data.name;
       if (nextName && nextName.toLowerCase() !== existing.name.toLowerCase()) {
-        await tx.employee.updateMany({
-          where: { organizationId: req.organizationId!, department: existing.name },
-          data: { department: nextName },
-        });
+        await tx.employee.updateMany({ where: { organizationId: req.organizationId!, department: existing.name }, data: { department: nextName } });
       }
-      const updated = await tx.department.update({
-        where: { id: existing.id }, data: parsed.data,
-        include: { headEmployee: { select: { id: true, name: true, jobTitle: true, email: true } } },
-      });
+      const updated = await tx.department.update({ where: { id: existing.id }, data: parsed.data });
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: updated.id, metadata: parsed.data } });
       return updated;
     });
     return res.json({ success: true, department });
   } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
-      return res.status(409).json({ success: false, message: "A department with this name already exists in this workspace." });
-    }
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "A department with this name already exists." });
     throw error;
   }
 }));
 
+app.post("/api/departments/:departmentId/announcements", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const parsed = z.object({ title: z.string().trim().min(3).max(120), message: z.string().trim().min(3).max(5000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter an announcement title and message." });
+  const department = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } });
+  if (!department) return res.status(404).json({ success: false, message: "Department not found." });
+  const isHr = !!req.role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role);
+  const isHead = department.headEmployeeId ? !!(await prisma.employee.findFirst({ where: { id: department.headEmployeeId, organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })) : false;
+  if (!isHr && !isHead) return res.status(403).json({ success: false, message: "Only the department head or HR can publish announcements." });
+  const announcement = await prisma.$transaction(async tx => {
+    const created = await tx.departmentAnnouncement.create({ data: { organizationId: req.organizationId!, departmentId: department.id, authorUserId: req.userId!, ...parsed.data }, include: { author: { select: { name: true, profileImageData: true } } } });
+    const recipients = await tx.employee.findMany({ where: { organizationId: req.organizationId!, department: department.name, userId: { not: null } }, select: { userId: true } });
+    const recipientIds = [...new Set(recipients.map(person => person.userId).filter((id): id is string => !!id && id !== req.userId))];
+    if (recipientIds.length) await tx.notification.createMany({ data: recipientIds.map(userId => ({ organizationId: req.organizationId!, userId, type: "DEPARTMENT_ANNOUNCEMENT", title: parsed.data.title, message: parsed.data.message.slice(0, 500), href: "Departments" })) });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_ANNOUNCEMENT_PUBLISHED", entityType: "Department", entityId: department.id, metadata: { announcementId: created.id, title: created.title, recipients: recipientIds.length } } });
+    return created;
+  });
+  return res.status(201).json({ success: true, announcement });
+}));
+
+app.delete("/api/departments/:departmentId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only HR can dismiss a department." });
+  const department = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } });
+  if (!department) return res.status(404).json({ success: false, message: "Department not found." });
+  await prisma.$transaction(async tx => {
+    await tx.employee.updateMany({ where: { organizationId: req.organizationId!, department: department.name }, data: { department: "Unassigned" } });
+    await tx.department.delete({ where: { id: department.id } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_DISMISSED", entityType: "Department", entityId: department.id, metadata: { name: department.name, headEmployeeId: department.headEmployeeId } } });
+  });
+  return res.json({ success: true });
+}));
+
+app.post("/api/departments/:departmentId/transfer", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only HR can transfer employees between departments." });
+  const parsed = z.object({ employeeId: z.string().min(1), targetDepartmentId: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Select an employee and destination department." });
+  const [source, target, employee] = await Promise.all([
+    prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } }),
+    prisma.department.findFirst({ where: { id: parsed.data.targetDepartmentId, organizationId: req.organizationId! } }),
+    prisma.employee.findFirst({ where: { id: parsed.data.employeeId, organizationId: req.organizationId! } }),
+  ]);
+  if (!source || !target || !employee || employee.department.toLowerCase() !== source.name.toLowerCase()) return res.status(404).json({ success: false, message: "The employee or department could not be found." });
+  await prisma.$transaction(async tx => {
+    await tx.employee.update({ where: { id: employee.id }, data: { department: target.name } });
+    if (source.headEmployeeId === employee.id) await tx.department.update({ where: { id: source.id }, data: { headEmployeeId: null } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_TRANSFERRED", entityType: "Employee", entityId: employee.id, metadata: { fromDepartment: source.name, toDepartment: target.name } } });
+  });
+  return res.json({ success: true });
+}));
+
+app.patch("/api/departments/:departmentId/employees/:employeeId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  const department = await prisma.department.findFirst({ where: { id: req.params.departmentId, organizationId: req.organizationId! } });
+  if (!department) return res.status(404).json({ success: false, message: "Department not found." });
+  const isHr = !!req.role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role);
+  const isHead = department.headEmployeeId ? !!(await prisma.employee.findFirst({ where: { id: department.headEmployeeId, organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } })) : false;
+  if (!isHr && !isHead) return res.status(403).json({ success: false, message: "Only the department head or HR can edit department members." });
+  const parsed = z.object({ name: z.string().trim().min(2).max(120).optional(), email: z.string().trim().email().max(254).optional(), jobTitle: z.string().trim().min(2).max(120).optional() }).refine(data => Object.keys(data).length > 0).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the employee details." });
+  const member = await prisma.employee.findFirst({ where: { id: req.params.employeeId, organizationId: req.organizationId!, department: department.name } });
+  if (!member) return res.status(404).json({ success: false, message: "This employee is not a member of the department." });
+  if (!isHr && parsed.data.email !== undefined) return res.status(403).json({ success: false, message: "Only HR can change employee work email addresses." });
+  const updated = await prisma.employee.update({ where: { id: member.id }, data: parsed.data });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_MEMBER_UPDATED", entityType: "Employee", entityId: member.id, metadata: parsed.data } });
+  return res.json({ success: true, employee: updated });
+}));
 
 app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
