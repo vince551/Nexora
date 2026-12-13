@@ -124,6 +124,7 @@ model User {
   refreshSessions RefreshSession[]
   auditLogs      AuditLog[]
   notifications  Notification[]
+  departmentAnnouncements DepartmentAnnouncement[]
   pushSubscriptions PushSubscription[]
   uploadedEmployeeDocuments EmployeeDocument[] @relation("UploadedEmployeeDocuments")
   platformAdmin PlatformAdmin?
