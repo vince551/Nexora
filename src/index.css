@@ -3226,3 +3226,56 @@ table thead th,
 .department-symbol img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.department-dismiss{color:#c65b5b!important}.department-transfer{display:flex;align-items:center;gap:6px;min-width:180px}.department-transfer select{min-width:105px;max-width:150px;height:32px;border:1px solid var(--line);border-radius:7px;padding:0 7px;background:#fff;color:var(--ink);font-size:10px}.department-photo-preview{display:flex;align-items:center;gap:12px}.department-photo-preview img{width:58px;height:58px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
 
 .department-announcements{display:grid;gap:12px;margin:14px 0}.department-announcements article{padding:13px 14px;border:1px solid var(--line);border-radius:9px;background:#fbfcff}.department-announcements strong,.department-announcements small{display:block}.department-announcements strong{font-size:12px;color:var(--ink)}.department-announcements small{font-size:10px;color:var(--muted);margin-top:4px}.department-announcements p{white-space:pre-wrap;font-size:11px;line-height:1.65;color:#66738a;margin:9px 0 0}.department-announcement-form{display:grid;gap:9px;padding:15px;border:1px solid #dce9fb;border-radius:10px;background:#f8fbff}.department-announcement-form h3{font:700 12px Manrope,sans-serif;margin:0;color:var(--ink)}.department-announcement-form input,.department-announcement-form textarea{width:100%;border:1px solid #e5eaf2;border-radius:8px;padding:10px 12px;background:#fff;color:var(--ink);font:inherit;font-size:11px}.department-announcement-form textarea{min-height:85px;resize:vertical}
+
+
+/* Super Admin uses the same workspace dashboard surfaces and rhythm. */
+.nx-admin-page{gap:0;min-width:0}
+.nx-admin-section-label{margin:0 0 12px;padding:0 1px}
+.nx-admin-section-label>div>span,.nx-admin-overline{color:#8e96aa;font-size:9px;font-weight:700;letter-spacing:1.2px}
+.nx-admin-section-label>div>small{color:#8d95a8;font-size:10px}
+.nx-admin-live{padding:5px 8px;border:1px solid #d8f1e8;border-radius:7px;background:#f0fbf7;color:#27866e;font-size:9px}
+.nx-admin-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:19px}
+.nx-admin-metric{padding:17px 16px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 2px 5px #1a2a4b03;transition:none}
+.nx-admin-metric:hover{transform:none;box-shadow:0 2px 5px #1a2a4b03}
+.nx-admin-metric:after{display:none}
+.nx-admin-metric-top{color:#747e94;font-size:11px;font-weight:600}
+.nx-admin-metric-icon{width:32px;height:32px;border-radius:9px;background:#e8f7ef;color:#2563eb}
+.nx-admin-metric-violet .nx-admin-metric-icon{background:#e8f7ef;color:#2563eb}
+.nx-admin-metric-cyan .nx-admin-metric-icon{background:#e8f8f3;color:#2fa88f}
+.nx-admin-metric-green .nx-admin-metric-icon{background:#fff5e5;color:#d69a36}
+.nx-admin-metric>strong{margin-top:12px;color:#202a44;font:800 26px Manrope,sans-serif;letter-spacing:-1px}
+.nx-admin-metric>small{margin-top:8px;color:#9aa1b1;font-size:10px}
+.nx-admin-panel{padding:20px 21px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 2px 5px #1a2a4b03}
+.nx-admin-panel-heading{align-items:flex-start;margin-bottom:17px}
+.nx-admin-panel-heading h3{margin:0;color:#26304a;font:700 13px Manrope,sans-serif;letter-spacing:0}
+.nx-admin-panel-heading p{margin:6px 0 0;color:#9ba2b2;font-size:10px}
+.nx-admin-panel-icon{width:32px;height:32px;border:0;border-radius:9px;background:#e8f8f3;color:#2fa88f}
+.nx-admin-plan-grid{gap:12px}
+.nx-admin-plan-card{padding:15px;border:1px solid var(--line);border-radius:10px;background:#fbfcff}
+.nx-admin-plan-card h4{color:#26304a;font:700 12px Manrope,sans-serif}
+.nx-admin-plan-card>strong{color:#202a44;font:800 26px Manrope,sans-serif;letter-spacing:-1px}
+.nx-admin-plan-card>small{color:#9aa1b1;font-size:10px}
+.nx-admin-plan-track{background:#edf0f6}
+.nx-admin-plan-track>span{background:linear-gradient(90deg,#2563eb,#2fa88f)}
+.nx-admin-org-panel{padding:0}
+.nx-admin-org-heading{padding:20px 21px 16px}
+.nx-admin-search{min-height:38px;border-color:#edf0f6;border-radius:8px;background:#fff}
+.nx-admin-search input{font:500 11px 'DM Sans',sans-serif;color:#26304a}
+.nx-admin-table th{border-color:#edf0f6;background:#fbfcff;color:#8e96aa;font-size:9px;letter-spacing:1px}
+.nx-admin-table td{border-color:#edf0f6;color:#687188;font-size:11px}
+.nx-admin-org-avatar{border-color:#e7eaf1;border-radius:9px;background:#eaf4ff;color:#168653}
+.nx-admin-org-cell strong{color:#26304a}
+.nx-admin-plan-name,.nx-admin-number{color:#526078}
+.nx-admin-table-footer{border-color:#edf0f6;color:#9aa1b1}
+.nx-admin-footnote{margin-top:17px}
+@media(max-width:980px){.nx-admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){
+  .nx-admin-page{gap:0}
+  .nx-admin-metrics{gap:9px;margin-bottom:15px}
+  .nx-admin-metric{padding:13px;border-radius:10px}
+  .nx-admin-metric-top{font-size:9px}
+  .nx-admin-metric>strong{margin-top:10px;font-size:24px}
+  .nx-admin-panel{padding:16px;border-radius:11px}
+  .nx-admin-org-heading{padding:16px 15px 14px}
+}
+@media(max-width:370px){.nx-admin-metrics{grid-template-columns:1fr}}
