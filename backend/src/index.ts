@@ -3176,7 +3176,7 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
         await tx.employee.updateMany({ where: { organizationId: req.organizationId!, department: existing.name }, data: { department: nextName } });
       }
       const updated = await tx.department.update({ where: { id: existing.id }, data: parsed.data });
-      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: updated.id, metadata: parsed.data } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: updated.id, metadata: { name: parsed.data.name, description: parsed.data.description, profileImageUpdated: parsed.data.profileImageData !== undefined, headEmployeeId: parsed.data.headEmployeeId } } });
       return updated;
     });
     return res.json({ success: true, department });
