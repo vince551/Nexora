@@ -2,25 +2,23 @@
   "id": "/",
   "name": "Nexora Workforce",
   "short_name": "Nexora",
-  "description": "A workspace for people, HR operations and workforce management.",
+  "description": "Manage your people, HR operations and workforce from one secure workspace.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#101d36",
   "theme_color": "#2563eb",
+  "categories": ["business", "productivity"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/pwa-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/logo.jpg",
-      "sizes": "any",
-      "type": "image/webp",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }
