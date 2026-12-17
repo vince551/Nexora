@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "android-app/**"
+      - "logo.jpg"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
@@ -34,6 +35,11 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install original Nexora logo as launcher icon
+        run: |
+          mkdir -p android-app/app/src/main/res/drawable-nodpi
+          cp logo.jpg android-app/app/src/main/res/drawable-nodpi/logo.jpg
 
       - name: Build debug APK
         run: gradle -p android-app assembleDebug
