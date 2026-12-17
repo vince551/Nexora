@@ -26,6 +26,19 @@
 
 The API health check is available at `/health`.
 
+## Android app
+
+The `android-app` directory contains a lightweight Android wrapper for the existing Nexora web application. It keeps the current Vercel frontend and Render API; it does not create a second backend or database.
+
+- Android application ID: `com.nexora.workforce`
+- Minimum Android version: Android 7.0 (API 24)
+- The app opens the production Nexora website in a secure WebView, supports file selection and downloads, and sends external web links to the device browser.
+- The app requires an internet connection to use the live workspace.
+- GitHub Actions builds a debug APK when Android app files change on `main`, or when the workflow is run manually.
+- Download the `Nexora-Android-debug` artifact from the **Nexora Android APK** workflow in GitHub Actions, extract the ZIP, and install `app-debug.apk`.
+
+The debug APK is for testing and direct installation. A production release for Play Store distribution or reliable in-place upgrades needs a persistent release-signing key; do not publish the CI debug APK as a store release.
+
 ## Multi-tenant security
 
 - A user can belong to multiple organizations through separate memberships.
