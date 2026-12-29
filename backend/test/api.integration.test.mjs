@@ -830,7 +830,6 @@ test("health check, request protections, tenant isolation, asset custody and rol
     ["/api/compensation", "compensation records"],
     ["/api/audit-logs", "workspace audit logs"],
     ["/api/settings", "workspace settings"],
-    ["/api/departments", "department directory"],
   ]) {
     const denied = await api(path, {
       token: acceptedInvitation.data.accessToken,
@@ -838,6 +837,18 @@ test("health check, request protections, tenant isolation, asset custody and rol
     });
     assert.equal(denied.response.status, 403, `An employee must not access ${label}.`);
   }
+
+  const employeeDepartments = await api("/api/departments", {
+    token: acceptedInvitation.data.accessToken,
+    organizationId: tenantA.organizationId,
+  });
+  assert.equal(employeeDepartments.response.status, 200, JSON.stringify(employeeDepartments.data));
+  assert.ok(
+    employeeDepartments.data.departments.every(department =>
+      department.name.toLowerCase() === employeeA.data.employee.department.toLowerCase()
+    ),
+    "An employee may view only their own department directory.",
+  );
 
   const hrManager = await register("hr-manager");
   await prisma.membership.create({
