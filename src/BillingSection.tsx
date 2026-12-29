@@ -49,7 +49,8 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [issuing, setIssuing] = useState(false);
-  const [phoneNumbers, setPhoneNumbers] = useState<Record<string, string>>({});
+  const [manualPaymentNumber, setManualPaymentNumber] = useState<string | null>(null);
+  const [manualReferences, setManualReferences] = useState<Record<string, string>>({});
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [reconcilingInvoiceId, setReconcilingInvoiceId] = useState<string | null>(null);
   const [closingInvoiceId, setClosingInvoiceId] = useState<string | null>(null);
@@ -62,14 +63,16 @@ export default function BillingSection({ canManage, organizationId, companyName,
     const requestId = ++loadRequestId.current;
     setLoading(true); setError("");
     try {
-      const [profileResult, invoiceResult, subscriptionResult] = await Promise.all([
+      const [profileResult, invoiceResult, subscriptionResult, paymentInstructions] = await Promise.all([
         apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile", {}, organizationId),
         apiRequest<{ invoices: Invoice[] }>("/api/billing/invoices", {}, organizationId),
         apiRequest<{ subscription: Omit<SubscriptionInfo, "usage">; usage: SubscriptionInfo["usage"] }>("/api/subscription", {}, organizationId),
+        apiRequest<{ configured: boolean; phoneNumber: string | null }>("/api/billing/manual-payment-instructions", {}, organizationId).catch(() => ({ configured: false, phoneNumber: null })),
       ]);
       if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
       setInvoices(invoiceResult.invoices);
+      setManualPaymentNumber(paymentInstructions.configured ? paymentInstructions.phoneNumber : null);
       setSubscription({ ...subscriptionResult.subscription, usage: subscriptionResult.usage });
       setDowngradePlanId(current => current || plans.find(plan => plan.sortOrder < (plans.find(item => item.id === currentPlanId)?.sortOrder ?? 0))?.id || "");
     } catch (cause) {
@@ -132,18 +135,19 @@ export default function BillingSection({ canManage, organizationId, companyName,
     finally { setIssuing(false); }
   }
 
-  async function startMpesaPayment(invoice: Invoice) {
-    const phoneNumber = (phoneNumbers[invoice.id] ?? "").trim();
-    if (!phoneNumber) { setError("Enter the Kenyan M-Pesa phone number to receive the payment prompt."); return; }
+  async function submitManualPayment(invoice: Invoice) {
+    const providerReference = (manualReferences[invoice.id] ?? "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{8,16}$/.test(providerReference)) { setError("Enter the M-Pesa confirmation code (8–16 letters or numbers)."); return; }
     setPayingInvoiceId(invoice.id); setError(""); setSuccess("");
     try {
-      const result = await apiRequest<{ message: string }>(`/api/billing/invoices/${invoice.id}/pay/daraja`, {
-        method: "POST", body: JSON.stringify({ phoneNumber }),
+      const result = await apiRequest<{ message: string }>(`/api/billing/invoices/${invoice.id}/submit-manual-payment`, {
+        method: "POST", body: JSON.stringify({ providerReference }),
       }, organizationId);
       setSuccess(result.message);
+      setManualReferences(current => ({ ...current, [invoice.id]: "" }));
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start the M-Pesa payment.");
+      setError(cause instanceof Error ? cause.message : "Could not submit the M-Pesa confirmation code.");
     } finally { setPayingInvoiceId(null); }
   }
 
@@ -251,8 +255,8 @@ export default function BillingSection({ canManage, organizationId, companyName,
           <label>Billing interval<select value={billingInterval} onChange={e=>setBillingInterval(e.target.value as "MONTHLY"|"YEARLY")}><option value="MONTHLY">Monthly</option><option value="YEARLY" disabled={!selectedPlan?.yearlyPrice}>Yearly</option></select></label>
           <p>{selectedPlan?.id===currentPlanId?"Renew your current subscription.":"Upgrade to "+(selectedPlan?.name ?? "the selected plan")+"; access changes after payment is verified."} {selectedAmount ? <strong>{money(selectedPlan?.currency ?? "KES", selectedAmount)} / {billingInterval.toLowerCase()}</strong> : <strong>Custom pricing</strong>}</p>
         </div>
-        {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {typeof payment.metadata?.mpesa_receipt === "string" ? `M-Pesa receipt: ${payment.metadata.mpesa_receipt}` : payment.providerReference || (typeof payment.metadata?.api_ref === "string" ? payment.metadata.api_ref : "No reference")} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td>{invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.currency === "KES" ? (() => { const darajaPending = invoice.payments.some(payment => payment.provider === "MPESA" && payment.status === "PENDING" && payment.metadata?.provider === "DARAJA"); const darajaFailed = invoice.payments.some(payment => payment.provider === "MPESA" && payment.status === "FAILED" && payment.metadata?.provider === "DARAJA"); const legacyPending = invoice.payments.some(payment => payment.status === "PENDING" && payment.metadata?.provider !== "DARAJA"); const canCloseLegacy = !invoice.payments.some(payment => payment.status === "SUCCEEDED") && invoice.payments.some(payment => payment.provider !== "MANUAL") && invoice.payments.every(payment => payment.metadata?.provider !== "DARAJA" || payment.status === "FAILED"); return <div className="billing-pay-action">{darajaPending ? <button type="button" className="billing-reconcile-button" onClick={()=>void reconcileInvoice(invoice)} disabled={reconcilingInvoiceId===invoice.id}>{reconcilingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:<RefreshCw size={14}/>}Check payment</button> : legacyPending ? <span className="billing-pay-settled">Close the old payment invoice before using Daraja.</span> : darajaFailed ? <span className="billing-pay-settled">Safaricom confirmed the previous attempt failed. Close this invoice to create a fresh one.</span> : <><input type="tel" inputMode="tel" autoComplete="tel" aria-label={`M-Pesa phone number for ${invoice.invoiceNumber}`} value={phoneNumbers[invoice.id] ?? ""} onChange={event=>setPhoneNumbers(current=>({...current,[invoice.id]:event.target.value}))} placeholder="07XXXXXXXX"/><button type="button" className="billing-pay-button" onClick={()=>void startMpesaPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Pay with M-Pesa</button></>}{canCloseLegacy && <button type="button" className="billing-reconcile-button" onClick={()=>void closeLegacyInvoice(invoice)} disabled={closingInvoiceId===invoice.id}>{closingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Close old invoice</button>}</div>; })() : <span className="billing-pay-settled">{invoice.status === "PAID" ? "Settled" : "Unavailable"}</span>}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
-        <p className="billing-note">Pay securely through Safaricom Daraja M-Pesa STK Push. Complete the prompt on your phone; your plan changes only after Safaricom confirms the transaction and Nexora verifies the payment. Invoice tax is currently set to zero and is not a tax calculation.</p>
+        {invoices.length ? <div className="billing-table-wrap"><table className="billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.description}</small>{invoice.payments.map(payment=><small key={payment.id}>{payment.provider} · {payment.status} · {typeof payment.metadata?.mpesa_receipt === "string" ? `M-Pesa receipt: ${payment.metadata.mpesa_receipt}` : payment.providerReference || (typeof payment.metadata?.api_ref === "string" ? payment.metadata.api_ref : "No reference")} · {new Date(payment.createdAt).toLocaleDateString()}</small>)}</td><td>{new Date(invoice.issueDate).toLocaleDateString()}</td><td>{new Date(invoice.dueDate).toLocaleDateString()}</td><td><strong>{money(invoice.currency,invoice.total)}</strong></td><td><span className={`billing-status ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td><td>{invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.currency === "KES" ? (() => { const manualPending = invoice.payments.some(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA"); const darajaPending = invoice.payments.some(payment => payment.provider === "MPESA" && payment.status === "PENDING" && payment.metadata?.provider === "DARAJA"); return <div className="billing-pay-action">{manualPending ? <span className="billing-pay-settled">M-Pesa reference submitted · Awaiting Nexora verification</span> : manualPaymentNumber ? <><span>Send <strong>{money(invoice.currency, invoice.total)}</strong> via M-Pesa Send Money to <strong>{manualPaymentNumber}</strong>.</span><input type="text" inputMode="text" autoCapitalize="characters" autoComplete="off" aria-label={`M-Pesa confirmation code for ${invoice.invoiceNumber}`} value={manualReferences[invoice.id] ?? ""} onChange={event=>setManualReferences(current=>({...current,[invoice.id]:event.target.value.toUpperCase()}))} placeholder="M-Pesa confirmation code" maxLength={16}/><button type="button" className="billing-pay-button" onClick={()=>void submitManualPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Submit payment code</button></> : <span className="billing-pay-settled">M-Pesa transfer instructions are not configured yet. Contact Nexora support.</span>}{darajaPending && <button type="button" className="billing-reconcile-button" onClick={()=>void reconcileInvoice(invoice)} disabled={reconcilingInvoiceId===invoice.id}>{reconcilingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:<RefreshCw size={14}/>}Check existing STK payment</button>}</div>; })() : <span className="billing-pay-settled">{invoice.status === "PAID" ? "Settled" : "Unavailable"}</span>}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
+        <p className="billing-note">Pay by sending the exact invoice amount to the Nexora M-Pesa number shown above. Submit the confirmation code; your subscription activates only after a Nexora platform administrator independently verifies the transfer. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
     </>}
   </section>;
