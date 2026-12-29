@@ -845,7 +845,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(employeeDepartments.response.status, 200, JSON.stringify(employeeDepartments.data));
   assert.ok(
     employeeDepartments.data.departments.every(department =>
-      department.name.toLowerCase() === employeeA.data.employee.department.toLowerCase()
+      department.name.toLowerCase() === updatedEmployee.data.employee.department.toLowerCase()
     ),
     `An employee may view only their own department directory. Employee department: ${employeeA.data.employee.department}; returned departments: ${employeeDepartments.data.departments.map(department => department.name).join(", ") || "(none)"}.`,
   );
