@@ -1529,14 +1529,18 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
   let payment;
   try {
     payment = await prisma.$transaction(async tx => {
+      const pendingSubmission = await tx.paymentRecord.findFirst({
+        where: { invoiceId: invoice.id, provider: "MANUAL", status: "PENDING" },
+      });
+      if (pendingSubmission && pendingSubmission.providerReference !== parsed.data.providerReference) {
+        return { referenceMismatch: true as const };
+      }
       const invoiceClaim = await tx.invoice.updateMany({
         where: { id: invoice.id, status: "OPEN" },
         data: { status: "PAID", paidAt: new Date() },
       });
       if (invoiceClaim.count !== 1) return null;
-      const submitted = await tx.paymentRecord.findFirst({
-        where: { invoiceId: invoice.id, provider: "MANUAL", status: "PENDING", providerReference: parsed.data.providerReference },
-      });
+      const submitted = pendingSubmission;
       const settled = submitted
         ? await tx.paymentRecord.update({ where: { id: submitted.id }, data: {
             status: "SUCCEEDED", recordedByAdminId: req.userId!,
@@ -1565,6 +1569,7 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
     }
     throw error;
   }
+  if (payment && "referenceMismatch" in payment) return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_MISMATCH", message: "The submitted M-Pesa code does not match the pending submission. Verify the code before settling this invoice." });
   if (!payment) return res.status(409).json({ success: false, message: "This invoice has already been settled or is being settled. Refresh billing before trying again." });
   return res.status(201).json({ success: true, payment: { ...payment, amount: payment.amount.toString() } });
 }));
