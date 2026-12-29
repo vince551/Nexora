@@ -1458,8 +1458,8 @@ const manualMpesaSubmissionSchema = z.object({
 app.get("/api/billing/manual-payment-instructions", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view payment instructions." });
   const configured = (process.env.NEXORA_MPESA_RECEIVE_NUMBER ?? "").trim();
-  const valid = /^\\+?(?:254[17]\\d{8}|0[17]\\d{8})$/.test(configured);
-  const digits = configured.replace(/\\D/g, "");
+  const valid = /^\+?(?:254[17]\d{8}|0[17]\d{8})$/.test(configured);
+  const digits = configured.replace(/\D/g, "");
   const phoneNumber = valid ? (digits.startsWith("0") ? "254" + digits.slice(1) : digits).replace(/^254/, "+254") : null;
   return res.json({ success: true, configured: Boolean(phoneNumber), phoneNumber });
 }));
@@ -1469,7 +1469,7 @@ app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, require
   const parsed = manualMpesaSubmissionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid M-Pesa confirmation code." });
   const receiveNumber = (process.env.NEXORA_MPESA_RECEIVE_NUMBER ?? "").trim();
-  if (!/^\\+?(?:254[17]\\d{8}|0[17]\\d{8})$/.test(receiveNumber)) {
+  if (!/^\+?(?:254[17]\d{8}|0[17]\d{8})$/.test(receiveNumber)) {
     return res.status(503).json({ success: false, code: "MANUAL_MPESA_NOT_CONFIGURED", message: "M-Pesa transfer instructions are not configured yet. Contact Nexora support." });
   }
   const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
