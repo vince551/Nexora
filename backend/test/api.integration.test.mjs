@@ -847,7 +847,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     employeeDepartments.data.departments.every(department =>
       department.name.toLowerCase() === employeeA.data.employee.department.toLowerCase()
     ),
-    "An employee may view only their own department directory.",
+    `An employee may view only their own department directory. Employee department: ${employeeA.data.employee.department}; returned departments: ${employeeDepartments.data.departments.map(department => department.name).join(", ") || "(none)"}.`,
   );
 
   const hrManager = await register("hr-manager");
