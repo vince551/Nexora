@@ -167,7 +167,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
     (req.method === "POST" && req.path === "/api/subscription/resume") ||
     (req.method === "PUT" && req.path === "/api/billing/profile") ||
-    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && (req.path.endsWith("/pay/daraja") || req.path.endsWith("/reconcile")));
+    (req.method === "POST" && req.path.startsWith("/api/billing/invoices/") && (req.path.endsWith("/pay/daraja") || req.path.endsWith("/reconcile") || req.path.endsWith("/submit-manual-payment")));
   if (isWriteRequest && !isBillingRecoveryRequest) {
     if (!subscription) {
       return res.status(503).json({
@@ -1451,6 +1451,68 @@ app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asy
   })) });
 }));
 
+const manualMpesaSubmissionSchema = z.object({
+  providerReference: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8,16}$/, "Enter the M-Pesa confirmation code exactly as shown in your message."),
+});
+
+app.get("/api/billing/manual-payment-instructions", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can view payment instructions." });
+  const configured = (process.env.NEXORA_MPESA_RECEIVE_NUMBER ?? "").trim();
+  const valid = /^\\+?(?:254[17]\\d{8}|0[17]\\d{8})$/.test(configured);
+  const digits = configured.replace(/\\D/g, "");
+  const phoneNumber = valid ? (digits.startsWith("0") ? "254" + digits.slice(1) : digits).replace(/^254/, "+254") : null;
+  return res.json({ success: true, configured: Boolean(phoneNumber), phoneNumber });
+}));
+
+app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can submit subscription payments." });
+  const parsed = manualMpesaSubmissionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid M-Pesa confirmation code." });
+  const receiveNumber = (process.env.NEXORA_MPESA_RECEIVE_NUMBER ?? "").trim();
+  if (!/^\\+?(?:254[17]\\d{8}|0[17]\\d{8})$/.test(receiveNumber)) {
+    return res.status(503).json({ success: false, code: "MANUAL_MPESA_NOT_CONFIGURED", message: "M-Pesa transfer instructions are not configured yet. Contact Nexora support." });
+  }
+  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status !== "OPEN") return res.status(409).json({ success: false, message: "Only open invoices can receive a payment submission." });
+  if (invoice.currency !== "KES" || !Number.isSafeInteger(Number(invoice.total)) || Number(invoice.total) < 1) {
+    return res.status(400).json({ success: false, message: "Manual M-Pesa transfers require a whole-number KES invoice." });
+  }
+  try {
+    const payment = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
+      const current = await tx.invoice.findFirst({ where: { id: invoice.id, organizationId: req.organizationId!, status: "OPEN" }, select: { id: true } });
+      if (!current) return { conflict: true as const };
+      const pending = await tx.paymentRecord.findFirst({
+        where: { invoiceId: invoice.id, status: "PENDING" },
+        select: { id: true },
+      });
+      if (pending) return { pending: true as const };
+      const created = await tx.paymentRecord.create({ data: {
+        organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
+        status: "PENDING", amount: invoice.total, currency: invoice.currency,
+        providerReference: parsed.data.providerReference,
+        notes: "Customer submitted an M-Pesa transfer reference; awaiting independent administrator verification.",
+        metadata: { provider: "MANUAL_MPESA", verification_state: "AWAITING_ADMIN", submittedByUserId: req.userId!, submittedAt: new Date().toISOString() },
+      } });
+      await tx.auditLog.create({ data: {
+        organizationId: invoice.organizationId, userId: req.userId!,
+        action: "MANUAL_MPESA_PAYMENT_SUBMITTED", entityType: "Invoice", entityId: invoice.id,
+        metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: created.id },
+      } });
+      return { created } as const;
+    });
+    if ("conflict" in payment) return res.status(409).json({ success: false, message: "This invoice is no longer open. Refresh billing records." });
+    if ("pending" in payment) return res.status(409).json({ success: false, code: "PAYMENT_ALREADY_PENDING", message: "A payment is already awaiting verification for this invoice." });
+    return res.status(201).json({ success: true, message: "M-Pesa reference submitted. Your subscription will activate only after Nexora verifies the transfer.", payment: { ...payment.created, amount: payment.created.amount.toString() } });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && String(error.code) === "P2002") {
+      return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_ALREADY_USED", message: "That M-Pesa confirmation code has already been submitted. Check the code or contact support." });
+    }
+    throw error;
+  }
+}));
+
 const recordManualPaymentSchema = z.object({
   providerReference: z.string().trim().min(3).max(120),
   amount: z.number().positive(),
@@ -1464,30 +1526,70 @@ app.post("/api/platform/billing/invoices/:id/record-payment", requireAuth, requi
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found." });
   if (invoice.status === "PAID" || invoice.status === "VOID") return res.status(409).json({ success: false, message: "Only open invoices can receive a payment." });
   if (Math.abs(Number(invoice.total) - parsed.data.amount) > 0.009) return res.status(400).json({ success: false, code: "PAYMENT_AMOUNT_MISMATCH", message: "The recorded amount must exactly match the invoice total." });
-  const payment = await prisma.$transaction(async tx => {
-    const invoiceClaim = await tx.invoice.updateMany({
-      where: { id: invoice.id, status: "OPEN" },
-      data: { status: "PAID", paidAt: new Date() },
+  let payment;
+  try {
+    payment = await prisma.$transaction(async tx => {
+      const invoiceClaim = await tx.invoice.updateMany({
+        where: { id: invoice.id, status: "OPEN" },
+        data: { status: "PAID", paidAt: new Date() },
+      });
+      if (invoiceClaim.count !== 1) return null;
+      const submitted = await tx.paymentRecord.findFirst({
+        where: { invoiceId: invoice.id, provider: "MANUAL", status: "PENDING", providerReference: parsed.data.providerReference },
+      });
+      const settled = submitted
+        ? await tx.paymentRecord.update({ where: { id: submitted.id }, data: {
+            status: "SUCCEEDED", recordedByAdminId: req.userId!,
+            notes: parsed.data.notes || "M-Pesa transfer independently verified by Nexora platform administrator.",
+            metadata: { ...(submitted.metadata && typeof submitted.metadata === "object" ? submitted.metadata as Record<string, unknown> : {}), verification_state: "VERIFIED", verifiedAt: new Date().toISOString(), verifiedBy: req.userId! },
+          } })
+        : await tx.paymentRecord.create({ data: {
+            organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
+            status: "SUCCEEDED", amount: invoice.total, currency: invoice.currency,
+            providerReference: parsed.data.providerReference, notes: parsed.data.notes, recordedByAdminId: req.userId!,
+          } });
+      await tx.organizationSubscription.update({
+        where: { id: invoice.subscriptionId },
+        data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null },
+      });
+      await tx.platformAuditLog.create({ data: {
+        actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
+        entityId: invoice.id, reason: parsed.data.notes || "Manual payment verified by platform administrator.",
+        metadata: { organizationId: invoice.organizationId, invoiceNumber: invoice.invoiceNumber, amount: invoice.total.toString(), reference: parsed.data.providerReference },
+      } });
+      return settled;
     });
-    if (invoiceClaim.count !== 1) return null;
-    const created = await tx.paymentRecord.create({ data: {
-      organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
-      status: "SUCCEEDED", amount: invoice.total, currency: invoice.currency,
-      providerReference: parsed.data.providerReference, notes: parsed.data.notes, recordedByAdminId: req.userId!,
-    } });
-    await tx.organizationSubscription.update({
-      where: { id: invoice.subscriptionId },
-      data: { planId: invoice.planId, billingInterval: invoice.billingInterval, status: "ACTIVE", currentPeriodStart: invoice.periodStart, currentPeriodEnd: invoice.periodEnd, canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null },
-    });
-    await tx.platformAuditLog.create({ data: {
-      actorUserId: req.userId!, action: "MANUAL_PAYMENT_RECORDED", entityType: "INVOICE",
-      entityId: invoice.id, reason: parsed.data.notes || "Manual payment verified by platform administrator.",
-      metadata: { organizationId: invoice.organizationId, invoiceNumber: invoice.invoiceNumber, amount: invoice.total.toString(), reference: parsed.data.providerReference },
-    } });
-    return created;
-  });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && String(error.code) === "P2002") {
+      return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_ALREADY_USED", message: "That payment reference is already recorded against another transaction." });
+    }
+    throw error;
+  }
   if (!payment) return res.status(409).json({ success: false, message: "This invoice has already been settled or is being settled. Refresh billing before trying again." });
   return res.status(201).json({ success: true, payment: { ...payment, amount: payment.amount.toString() } });
+}));
+
+app.post("/api/platform/billing/invoices/:id/reject-payment", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    providerReference: z.string().trim().min(3).max(120),
+    reason: z.string().trim().min(5).max(500),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide the submitted reference and a reason for rejection." });
+  const payment = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: req.params.id, provider: "MANUAL", status: "PENDING", providerReference: parsed.data.providerReference },
+    include: { invoice: { select: { invoiceNumber: true, organizationId: true } } },
+  });
+  if (!payment) return res.status(404).json({ success: false, message: "Pending payment submission not found." });
+  const updated = await prisma.paymentRecord.updateMany({
+    where: { id: payment.id, status: "PENDING" },
+    data: { status: "FAILED", notes: "Payment submission rejected: " + parsed.data.reason, metadata: { ...(payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {}), verification_state: "REJECTED", rejectedAt: new Date().toISOString(), rejectionReason: parsed.data.reason, rejectedBy: req.userId! } },
+  });
+  if (updated.count !== 1) return res.status(409).json({ success: false, message: "This submission has already been reviewed." });
+  await prisma.platformAuditLog.create({ data: {
+    actorUserId: req.userId!, action: "MANUAL_MPESA_PAYMENT_REJECTED", entityType: "INVOICE", entityId: req.params.id,
+    reason: parsed.data.reason, metadata: { organizationId: payment.invoice.organizationId, invoiceNumber: payment.invoice.invoiceNumber, reference: parsed.data.providerReference },
+  } });
+  return res.json({ success: true });
 }));
 
 app.get("/api/plans", asyncRoute(async (_req, res) => {
