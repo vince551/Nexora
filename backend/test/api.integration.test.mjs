@@ -387,14 +387,33 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(platformInvoices.response.status, 200, JSON.stringify(platformInvoices.data));
   assert.ok(platformInvoices.data.invoices.some(invoice => invoice.id === billingInvoiceId));
 
+  const previousMpesaReceiveNumber = process.env.NEXORA_MPESA_RECEIVE_NUMBER;
+  process.env.NEXORA_MPESA_RECEIVE_NUMBER = "0712345678";
+  const paymentInstructions = await api("/api/billing/manual-payment-instructions", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(paymentInstructions.response.status, 200);
+  assert.equal(paymentInstructions.data.phoneNumber, "+254712345678");
+  const submittedManualPayment = await api(`/api/billing/invoices/${billingInvoiceId}/submit-manual-payment`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { providerReference: "CIREF00123" },
+  });
+  assert.equal(submittedManualPayment.response.status, 201, JSON.stringify(submittedManualPayment.data));
+  assert.equal(submittedManualPayment.data.payment.status, "PENDING");
+  assert.equal((await prisma.invoice.findUnique({ where: { id: billingInvoiceId } })).status, "OPEN",
+    "A customer-submitted M-Pesa code must never activate a subscription before administrator verification.");
+  const duplicateManualSubmission = await api(`/api/billing/invoices/${billingInvoiceId}/submit-manual-payment`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { providerReference: "CIREF00123" },
+  });
+  assert.equal(duplicateManualSubmission.response.status, 409);
+
   const manualSettlementAttempts = await Promise.all([
     api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
       token: tenantA.token, method: "POST",
-      body: { providerReference: "CI-MPESA-TEST-REF-001", amount: 2499, notes: "Verified CI test payment" },
+      body: { providerReference: "CIREF00123", amount: 2499, notes: "Verified CI test payment" },
     }),
     api(`/api/platform/billing/invoices/${billingInvoiceId}/record-payment`, {
       token: tenantA.token, method: "POST",
-      body: { providerReference: "CI-MPESA-TEST-REF-002", amount: 2499, notes: "Concurrent settlement attempt" },
+      body: { providerReference: "CIREF00234", amount: 2499, notes: "Concurrent settlement attempt" },
     }),
   ]);
   assert.deepEqual(manualSettlementAttempts.map(result => result.response.status).sort(), [201, 409],
@@ -405,6 +424,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
   assert.equal(paidInvoices.data.invoices[0].payments.length, 1,
     "Only the successful manual settlement should remain in the invoice history.");
+  if (previousMpesaReceiveNumber === undefined) delete process.env.NEXORA_MPESA_RECEIVE_NUMBER;
+  else process.env.NEXORA_MPESA_RECEIVE_NUMBER = previousMpesaReceiveNumber;
   const sourceInvoice = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
   assert.ok(sourceInvoice);
   const legacyPeriodStart = new Date(Date.now() + 60_000);
