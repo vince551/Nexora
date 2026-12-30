@@ -1741,6 +1741,16 @@ test("health check, request protections, tenant isolation, asset custody and rol
     let pesapalPayment = await prisma.paymentRecord.findFirst({ where: { invoiceId: pesapalInvoice.id, provider: "PESAPAL" } });
     assert.equal(pesapalPayment.status, "PENDING");
     const pesapalIpnPath = `/api/webhooks/pesapal?OrderTrackingId=${encodeURIComponent(pesapalTrackingId)}&OrderMerchantReference=${encodeURIComponent(pesapalMerchantReference)}&OrderNotificationType=IPNCHANGE`;
+    const linkedPesapalMetadata = pesapalPayment.metadata;
+    const { order_tracking_id: savedTrackingId, ...earlyIpnMetadata } = linkedPesapalMetadata;
+    assert.equal(savedTrackingId, pesapalTrackingId);
+    await prisma.paymentRecord.update({ where: { id: pesapalPayment.id }, data: { metadata: earlyIpnMetadata } });
+    const earlyIpn = await api(pesapalIpnPath);
+    assert.equal(earlyIpn.response.status, 503,
+      "An IPN received before the checkout tracking ID is persisted must request a provider retry.");
+    assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN",
+      "An early IPN must not settle an invoice before its tracking ID is linked.");
+    await prisma.paymentRecord.update({ where: { id: pesapalPayment.id }, data: { metadata: linkedPesapalMetadata } });
     const pendingIpn = await api(pesapalIpnPath);
     assert.equal(pendingIpn.response.status, 200);
     assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN",
