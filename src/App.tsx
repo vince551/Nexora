@@ -243,6 +243,11 @@ export default function App() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"general" | "notifications" | "billing">("general");
+  useEffect(() => {
+    const openBillingSettings = () => { setActive("Settings"); setSettingsTab("billing"); };
+    window.addEventListener("nexora:open-billing-settings", openBillingSettings);
+    return () => window.removeEventListener("nexora:open-billing-settings", openBillingSettings);
+  }, []);
   const [subscriptionInfo, setSubscriptionInfo] = useState<SubscriptionInfo | null>(null);
   const [entitlementInfo, setEntitlementInfo] = useState<EntitlementInfo | null>(null);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
