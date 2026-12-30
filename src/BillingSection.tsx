@@ -99,6 +99,10 @@ export default function BillingSection({ canManage, organizationId, companyName,
     loadRequestId.current += 1;
     setInvoices([]);
     setProfile(emptyProfile);
+    setPreviousPaidIds([]);
+    setReceiptInvoice(null);
+    setShowBillingSetupPrompt(false);
+    hasLoadedInvoices.current = false;
     setError("");
     setSuccess("");
     if (canManage && organizationId) void load();
