@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiRequest } from "./lib/api";
 
 type Org = { id: string; name: string; slug: string };
@@ -54,7 +54,7 @@ export default function PlatformAnnouncements() {
     setter(values.includes(value) ? values.filter(item => item !== value) : [...values, value]);
   }
 
-  async function sendAnnouncement(event: React.FormEvent<HTMLFormElement>) {
+  async function sendAnnouncement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!sendInApp && !sendEmail) { setError("Choose at least one delivery channel."); return; }
     if (audience === "ORGANIZATIONS" && !organizationIds.length) { setError("Select at least one organization."); return; }
