@@ -951,29 +951,56 @@ async function settlePesapalPayment(payment: any, status: any) {
   const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
   const trackingId = String(metadata.order_tracking_id ?? "");
   const expectedReference = String(payment.providerReference ?? "");
+  const code = Number(status?.status_code);
+
+  // Pesapal can return status_code 0 with only a Pending Payment error and no amount details.
+  // Treat that as an unsettled order, not as a payment-data mismatch.
+  if (code === 0 && String(status?.error?.message ?? "").toLowerCase().includes("pending")) {
+    return { confirmed: false, pending: true, state: "PENDING" };
+  }
+
   const actualAmount = Number(status?.amount);
   const expectedAmount = Number(payment.amount);
   const sameAmount = Number.isFinite(actualAmount) && Math.round(actualAmount * 100) === Math.round(expectedAmount * 100);
+  const sameCurrency = String(status?.currency ?? "").toUpperCase() === String(payment.currency).toUpperCase();
   if (!trackingId || status?.order_tracking_id !== trackingId ||
-      status?.merchant_reference !== expectedReference || !sameAmount ||
-      String(status?.currency ?? "").toUpperCase() !== String(payment.currency).toUpperCase()) {
+      status?.merchant_reference !== expectedReference || !sameAmount || !sameCurrency) {
     await prisma.auditLog.create({ data: {
       organizationId: payment.organizationId, action: "PESAPAL_PAYMENT_VALIDATION_FAILED",
       entityType: "PaymentRecord", entityId: payment.id,
-      metadata: { reason: "PROVIDER_DETAILS_MISMATCH", trackingIdPresent: Boolean(trackingId), referenceMatched: status?.merchant_reference === expectedReference, amountMatched: sameAmount, currencyMatched: String(status?.currency ?? "").toUpperCase() === String(payment.currency).toUpperCase() },
+      metadata: { reason: "PROVIDER_DETAILS_MISMATCH", trackingIdPresent: Boolean(trackingId), referenceMatched: status?.merchant_reference === expectedReference, amountMatched: sameAmount, currencyMatched: sameCurrency },
     } });
     return { confirmed: false, mismatch: true, state: "REFERENCE_OR_AMOUNT_MISMATCH" };
   }
-  const code = Number(status?.status_code);
-  if (code === 2 || code === 3) {
+
+  if (code === 3) {
+    await prisma.$transaction(async tx => {
+      const changed = await tx.paymentRecord.updateMany({
+        where: { id: payment.id, status: { in: ["PENDING", "SUCCEEDED"] } },
+        data: { status: "REFUNDED", notes: "Pesapal independently confirmed that this payment was reversed.", metadata: { ...metadata, provider: "PESAPAL", provider_state: "REVERSED", payment_method: String(status.payment_method ?? "").slice(0, 60), reversed_at: new Date().toISOString() } as any },
+      });
+      if (changed.count && payment.status === "SUCCEEDED" && payment.invoice) {
+        await tx.invoice.updateMany({ where: { id: payment.invoiceId, status: "PAID" }, data: { status: "OPEN", paidAt: null } });
+        await tx.organizationSubscription.updateMany({
+          where: { id: payment.invoice.subscriptionId, status: "ACTIVE", currentPeriodStart: payment.invoice.periodStart, currentPeriodEnd: payment.invoice.periodEnd },
+          data: { status: "PAST_DUE" },
+        });
+        await tx.auditLog.create({ data: { organizationId: payment.organizationId, action: "PESAPAL_PAYMENT_REVERSED", entityType: "Invoice", entityId: payment.invoiceId, metadata: { paymentId: payment.id, merchantReference: expectedReference, orderTrackingId: trackingId } } });
+      }
+    });
+    return { confirmed: false, failed: true, reversed: true, state: "REVERSED" };
+  }
+
+  if (code === 2) {
     await prisma.paymentRecord.updateMany({
       where: { id: payment.id, status: "PENDING" },
-      data: { status: "FAILED", notes: code === 3 ? "Pesapal confirmed that the transaction was reversed." : "Pesapal confirmed that the transaction failed.", metadata: { ...metadata, provider: "PESAPAL", provider_state: code === 3 ? "REVERSED" : "FAILED", payment_method: String(status.payment_method ?? "").slice(0, 60) } as any },
+      data: { status: "FAILED", notes: "Pesapal confirmed that the transaction failed.", metadata: { ...metadata, provider: "PESAPAL", provider_state: "FAILED", payment_method: String(status.payment_method ?? "").slice(0, 60) } as any },
     });
-    return { confirmed: false, failed: true, state: code === 3 ? "REVERSED" : "FAILED" };
+    return { confirmed: false, failed: true, state: "FAILED" };
   }
   if (code !== 1) return { confirmed: false, pending: true, state: String(status?.payment_status_description ?? "PENDING").toUpperCase() };
   if (payment.status === "SUCCEEDED") return { confirmed: true, duplicate: true, state: "SUCCESS" };
+  if (payment.status === "REFUNDED") return { confirmed: false, reversed: true, state: "REVERSED" };
 
   try {
     await prisma.$transaction(async tx => {
