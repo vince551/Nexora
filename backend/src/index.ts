@@ -745,6 +745,11 @@ app.get("/api/platform/announcements/inbox", requireAuth, asyncRoute(async (req,
   })), unreadCount: recipients.filter(item => !item.readAt).length });
 }));
 
+app.post("/api/platform/announcements/inbox/read-all", requireAuth, asyncRoute(async (req, res) => {
+  await prisma.platformAnnouncementRecipient.updateMany({ where: { userId: req.userId!, readAt: null }, data: { readAt: new Date() } });
+  return res.json({ success: true });
+}));
+
 app.patch("/api/platform/announcements/inbox/:recipientId/read", requireAuth, asyncRoute(async (req, res) => {
   const result = await prisma.platformAnnouncementRecipient.updateMany({
     where: { id: req.params.recipientId, userId: req.userId!, readAt: null }, data: { readAt: new Date() },
