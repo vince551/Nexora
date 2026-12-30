@@ -132,18 +132,18 @@ export default function BillingSection({ canManage, organizationId, companyName,
   }
 
   async function submitManualPayment(invoice: Invoice) {
-    const providerReference = (manualReferences[invoice.id] ?? "").trim().toUpperCase();
-    if (!/^[A-Z0-9]{8,16}$/.test(providerReference)) { setError("Enter the M-Pesa confirmation code (8–16 letters or numbers)."); return; }
+    const fullMessage = (manualReferences[invoice.id] ?? "").trim();
+    if (fullMessage.length < 30) { setError("Paste the entire M-Pesa confirmation SMS, not only its transaction code."); return; }
     setPayingInvoiceId(invoice.id); setError(""); setSuccess("");
     try {
       const result = await apiRequest<{ message: string }>(`/api/billing/invoices/${invoice.id}/submit-manual-payment`, {
-        method: "POST", body: JSON.stringify({ providerReference }),
+        method: "POST", body: JSON.stringify({ fullMessage }),
       }, organizationId);
       setSuccess(result.message);
       setManualReferences(current => ({ ...current, [invoice.id]: "" }));
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not submit the M-Pesa confirmation code.");
+      setError(cause instanceof Error ? cause.message : "Could not submit the M-Pesa confirmation message.");
     } finally { setPayingInvoiceId(null); }
   }
 
@@ -296,10 +296,10 @@ export default function BillingSection({ canManage, organizationId, companyName,
                   <p><strong>Choose how to pay</strong><br/><small>{invoice.invoiceNumber} · {money(invoice.currency, invoice.total)}</small></p>
                   {manualPaymentNumber ? <div className="billing-pay-method">
                     <strong>M-Pesa · Send Money</strong>
-                    <span>Send the exact amount to <strong>{manualPaymentNumber}</strong>. After sending, enter the confirmation code below.</span>
-                    <input type="text" inputMode="text" autoCapitalize="characters" autoComplete="off" aria-label={`M-Pesa confirmation code for ${invoice.invoiceNumber}`} value={manualReferences[invoice.id] ?? ""} onChange={event=>setManualReferences(current=>({...current,[invoice.id]:event.target.value.toUpperCase()}))} placeholder="M-Pesa confirmation code" maxLength={16}/>
-                    <button type="button" className="billing-pay-button" onClick={()=>void submitManualPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Submit payment</button>
-                    <small>Payment remains pending until an administrator verifies the transfer.</small>
+                    <span>Send the exact amount to <strong>{manualPaymentNumber}</strong>. Then paste the complete M-Pesa confirmation SMS below, including the transaction code, amount, recipient and date.</span>
+                    <textarea rows={5} maxLength={2000} aria-label={`Full M-Pesa confirmation SMS for ${invoice.invoiceNumber}`} value={manualReferences[invoice.id] ?? ""} onChange={event=>setManualReferences(current=>({...current,[invoice.id]:event.target.value}))} placeholder="Paste the entire M-Pesa confirmation message here…" />
+                    <button type="button" className="billing-pay-button" onClick={()=>void submitManualPayment(invoice)} disabled={payingInvoiceId===invoice.id || (manualReferences[invoice.id] ?? "").trim().length<30}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Submit full confirmation</button>
+                    <small>Do not submit only the transaction code. The full SMS is shown to Nexora's platform administrator for independent verification. A pasted message does not itself prove payment.</small>
                   </div> : <span>M-Pesa transfer instructions are not configured. Contact Nexora support.</span>}
                   <div className="billing-pay-method">
                     <strong>Pesapal · Hosted checkout</strong>
