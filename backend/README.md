@@ -68,9 +68,11 @@ Register `https://YOUR_API_HOST/api/webhooks/pesapal` with Pesapal using GET not
 
 Configure `MPESA_ENVIRONMENT`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_BUSINESS_SHORTCODE`, and `MPESA_PASSKEY`. Set `MPESA_CALLBACK_URL` to the public HTTPS URL ending in `/api/webhooks/daraja`. Keep sandbox credentials paired with `MPESA_ENVIRONMENT=sandbox`; use production only after Safaricom approval. A payment is marked successful only after the Daraja callback is checked against a Daraja STK query and the invoice amount, phone number and checkout reference are validated.
 
-### Manual M-Pesa
+### Manual M-Pesa (initial customer payment option)
 
-Customers can submit a payment reference for administrator review. A submitted reference remains pending and does not activate a subscription until an authorized administrator verifies it. Do not treat a customer-submitted code or screenshot as automatic provider confirmation.
+Set `NEXORA_MPESA_RECEIVE_NUMBER` to the Kenyan personal M-Pesa number that receives Nexora subscription transfers. Configure it privately in the backend deployment environment; never commit a real phone number or expose it in frontend source. The billing screen displays the configured number and invoice amount, then accepts the customer's M-Pesa confirmation code.
+
+A submitted code creates a pending payment only. An authorized Nexora platform administrator must independently check the incoming transaction in the receiving M-Pesa account and record the exact amount/reference before the invoice is settled and the subscription is activated. Reject mismatches or unverifiable submissions. Do not activate access based only on a customer-entered code, SMS screenshot, or verbal claim. Keep this as a temporary collection method and move to a business Till/Paybill or approved automatic provider integration as soon as available.
 
 ${anchor}
 
