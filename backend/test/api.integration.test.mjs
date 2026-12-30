@@ -1618,6 +1618,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   let darajaAuthFails = false;
   let pesapalTrackingId = "";
   let pesapalMerchantReference = "";
+  let pesapalRedirectUrl = "https://cybqa.pesapal.com/pesapaliframe/PesapalIframe3/Index";
   let pesapalStatusCode = 0;
   let pesapalStatusAmount = 2499;
   globalThis.fetch = async (input, init) => {
@@ -1630,7 +1631,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
       pesapalTrackingId = "ci-pesapal-track-" + Date.now();
       pesapalMerchantReference = order.id;
       pesapalStatusAmount = Number(order.amount);
-      return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: order.id, redirect_url: "https://cybqa.pesapal.com/pesapaliframe/PesapalIframe3/Index?OrderTrackingId=" + pesapalTrackingId, error: null, status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: order.id, redirect_url: pesapalRedirectUrl + "?OrderTrackingId=" + pesapalTrackingId, error: null, status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.includes("/api/Transactions/GetTransactionStatus")) {
       if (pesapalStatusCode === 0) {
@@ -1714,6 +1715,24 @@ test("health check, request protections, tenant isolation, asset custody and rol
       periodStart: new Date(Date.now() + 60_000), periodEnd: new Date(Date.now() + 31 * 24 * 60 * 60 * 1000),
       issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     } });
+    const unsafeRedirectInvoice = await prisma.invoice.create({ data: {
+      organizationId: tenantA.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+      billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-PESAPAL-UNSAFE-" + Date.now(), status: "OPEN",
+      currency: "KES", subtotal: 2499, taxAmount: 0, total: 2499, description: "CI Pesapal unsafe redirect",
+      lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+      periodStart: new Date(Date.now() + 30_000), periodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    } });
+    pesapalRedirectUrl = "https://attacker.example/checkout";
+    const unsafeRedirect = await api(`/api/billing/invoices/${unsafeRedirectInvoice.id}/pay/pesapal`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+    });
+    assert.equal(unsafeRedirect.response.status, 503, "An untrusted Pesapal redirect host must be rejected.");
+    const unsafeRedirectPayment = await prisma.paymentRecord.findFirst({ where: { invoiceId: unsafeRedirectInvoice.id, provider: "PESAPAL" } });
+    assert.equal(unsafeRedirectPayment.status, "FAILED", "Rejected checkout URLs must not remain payable.");
+    await prisma.invoice.update({ where: { id: unsafeRedirectInvoice.id }, data: { status: "VOID" } });
+    pesapalRedirectUrl = "https://cybqa.pesapal.com/pesapaliframe/PesapalIframe3/Index";
+
     const pesapalCheckout = await api(`/api/billing/invoices/${pesapalInvoice.id}/pay/pesapal`, {
       token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
     });
