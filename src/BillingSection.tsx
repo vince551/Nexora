@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, RefreshCw, Save } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, RefreshCw } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./billing.css";
 import nexoraLogo from "../logo.jpg";
@@ -47,7 +47,6 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const canGenerateInvoice = !!selectedPlan && Number(selectedAmount) > 0;
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [manualPaymentNumber, setManualPaymentNumber] = useState<string | null>(null);
   const [manualReferences, setManualReferences] = useState<Record<string, string>>({});
@@ -98,17 +97,6 @@ export default function BillingSection({ canManage, organizationId, companyName,
   useEffect(() => {
     if (billingInterval === "YEARLY" && selectedPlan?.yearlyPrice === null) setBillingInterval("MONTHLY");
   }, [billingInterval, selectedPlan?.id, selectedPlan?.yearlyPrice]);
-
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setSaving(true); setError(""); setSuccess("");
-    try {
-      const result = await apiRequest<{ profile: BillingProfile }>("/api/billing/profile", {
-        method: "PUT", body: JSON.stringify(profile),
-      }, organizationId);
-      setProfile(result.profile); setSuccess("Billing details saved.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save billing details."); }
-    finally { setSaving(false); }
-  }
 
   async function changeSubscriptionAction(action: "cancel" | "resume" | "downgrade") {
     setSubscriptionActionBusy(true); setError(""); setSuccess("");
