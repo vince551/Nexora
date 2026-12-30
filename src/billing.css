@@ -38,3 +38,12 @@
 .billing-table th:last-child,.billing-table td:last-child{width:110px;min-width:110px}
 .billing-table td:first-child small{overflow-wrap:anywhere;white-space:normal}
 .billing-table td:nth-child(2),.billing-table td:nth-child(3),.billing-table td:nth-child(4),.billing-table td:nth-child(5),.billing-table td:last-child{white-space:nowrap}
+
+/* Unified invoice payment chooser */
+.billing-pay-options{display:grid;gap:12px;min-width:210px;padding:12px;border:1px solid #dbe5f0;border-radius:12px;background:#f8fbff;white-space:normal}
+.billing-pay-options>p{margin:0;color:#172033;font-size:12px;line-height:1.5}
+.billing-pay-options>p small{color:#64748b;font-weight:500}
+.billing-pay-method{display:grid;gap:7px;padding:10px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#475569;font-size:11px;line-height:1.5}
+.billing-pay-method>strong{color:#172033;font-size:12px}
+.billing-pay-method>span{white-space:normal}
+.billing-pay-method>small{color:#64748b;font-size:10px}
