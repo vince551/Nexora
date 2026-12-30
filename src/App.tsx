@@ -525,7 +525,7 @@ export default function App() {
 
   useEffect(() => {
     void loadNotifications();
-    const timer = window.setInterval(() => { void loadNotifications(); }, 30000);
+    const timer = window.setInterval(() => { void loadNotifications(true); }, 30000);
     return () => window.clearInterval(timer);
   }, [activeOrganization?.id]);
   useEffect(() => {
@@ -1203,8 +1203,8 @@ export default function App() {
   useEffect(() => { if (active === "Leave management" && activeOrganization?.id) void loadLeaveAdminData(); }, [leaveYear]);
   useEffect(() => { if (activeOrganization?.role === "EMPLOYEE" && (active === "Attendance" || active === "Overview")) void loadMyAttendanceHistory(); }, [attendanceHistoryMonth]);
 
-  async function loadNotifications() {
-    setNotificationLoading(true);
+  async function loadNotifications(silent = false) {
+    if (!silent) setNotificationLoading(true);
     try {
       const [workspaceResult, platformResult] = await Promise.all([
         activeOrganization?.id
@@ -1217,7 +1217,7 @@ export default function App() {
       setNotificationUnreadCount(platformResult.unreadCount + workspaceResult.unreadCount);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load notifications.");
-    } finally { setNotificationLoading(false); }
+    } finally { if (!silent) setNotificationLoading(false); }
   }
 
   useEffect(() => {
