@@ -1598,7 +1598,16 @@ app.get("/api/webhooks/pesapal", asyncRoute(async (req, res) => {
   const payment = await prisma.paymentRecord.findFirst({ where: { provider: "PESAPAL", providerReference: merchantReference }, include: { invoice: true } });
   if (!payment) return res.status(500).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 500 });
   const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
-  if (metadata.provider !== "PESAPAL" || metadata.order_tracking_id !== trackingId) {
+  if (metadata.provider !== "PESAPAL") {
+    return res.status(409).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 409 });
+  }
+  // Pesapal may deliver the IPN immediately after order creation, before the
+  // checkout response has been persisted. Return a retryable error in that
+  // narrow window; reject a tracking ID that conflicts with a saved one.
+  if (typeof metadata.order_tracking_id !== "string" || !metadata.order_tracking_id) {
+    return res.status(503).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 503 });
+  }
+  if (metadata.order_tracking_id !== trackingId) {
     return res.status(409).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 409 });
   }
   let status: any;
