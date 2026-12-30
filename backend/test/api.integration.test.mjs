@@ -1623,7 +1623,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (url.endsWith("/api/Auth/RequestToken")) {
-      return new Response(JSON.stringify({ token: "ci-pesapal-token", status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ token: "ci-pesapal-token-for-tests", status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.endsWith("/api/Transactions/SubmitOrderRequest")) {
       const order = JSON.parse(String(init?.body ?? "{}"));
