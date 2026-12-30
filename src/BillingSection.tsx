@@ -249,17 +249,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
     {success && <div className="billing-alert success"><CheckCircle2 size={16}/>{success}</div>}
     {openInvoice && <div className="billing-alert info"><AlertCircle size={16}/><span><strong>Unresolved invoice: {openInvoice.invoiceNumber}.</strong> {openInvoice.status === "OVERDUE" ? "This invoice is overdue." : "This invoice is still open."} Complete the pending payment, or close an eligible unpaid legacy invoice below.</span></div>}
     {loading ? <div className="billing-panel"><LoaderCircle className="spin" size={20}/> Loading billing records…</div> : <>
-      <form className="billing-panel billing-form" onSubmit={saveProfile}>
-        <div className="billing-panel-title"><div><h3>Company billing profile</h3><p>These details are saved as a snapshot on each new invoice.</p></div><button className="btn primary" type="submit" disabled={saving}>{saving?<LoaderCircle className="spin" size={16}/>:<Save size={16}/>} Save details</button></div>
-        <div className="billing-fields">
-          <label>Legal company name<input required maxLength={180} value={profile.legalName} onChange={e=>setProfile(p=>({...p,legalName:e.target.value}))} placeholder="Registered business name"/></label>
-          <label>Billing email<input required type="email" maxLength={254} value={profile.billingEmail} onChange={e=>setProfile(p=>({...p,billingEmail:e.target.value}))} placeholder="accounts@company.com"/></label>
-          <label>Billing phone<input maxLength={40} value={profile.billingPhone} onChange={e=>setProfile(p=>({...p,billingPhone:e.target.value}))} placeholder="+254…"/></label>
-          <label>Billing contact<input maxLength={180} value={profile.billingContactName} onChange={e=>setProfile(p=>({...p,billingContactName:e.target.value}))} placeholder="Finance contact"/></label>
-          <label>Address<input maxLength={500} value={profile.address} onChange={e=>setProfile(p=>({...p,address:e.target.value}))} placeholder="Company billing address"/></label>
-          <label>KRA PIN / Tax ID<input maxLength={40} value={profile.taxPin} onChange={e=>setProfile(p=>({...p,taxPin:e.target.value}))} placeholder="Optional"/></label>
-        </div>
-      </form>
+
       <div className="billing-panel">
         <div className="billing-panel-title"><div><h3>Subscription lifecycle</h3><p>Changes are scheduled for the end of your paid period. Existing access is retained until then.</p></div></div>
         {subscription && <div className="billing-upgrade-controls">
