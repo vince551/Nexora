@@ -700,3 +700,49 @@
   .platform-session .nx-identity-copy small{display:none}
   .platform-session button{min-height:34px;padding-inline:8px;font-size:10px}
 }
+
+
+/* Platform administrator: editable subscription offers */
+.platform-plan-editor {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 12px;
+  padding: 14px;
+  border: 1px solid var(--platform-border, rgba(148, 163, 184, .24));
+  border-radius: 14px;
+  background: rgba(15, 23, 42, .035);
+}
+.platform-plan-editor label {
+  display: grid;
+  gap: 6px;
+  color: var(--platform-muted, #64748b);
+  font-size: 12px;
+  font-weight: 650;
+}
+.platform-plan-editor input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--platform-border, #dbe2ea);
+  border-radius: 9px;
+  background: var(--platform-surface, #fff);
+  color: var(--platform-text, #172033);
+  font: inherit;
+  font-size: 14px;
+}
+.platform-plan-editor input:focus {
+  outline: 2px solid rgba(37, 99, 235, .22);
+  border-color: #2563eb;
+}
+.platform-plan-editor button {
+  justify-self: start;
+  min-height: 38px;
+}
+@media (min-width: 640px) {
+  .platform-plan-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .platform-plan-editor button {
+    grid-column: 1 / -1;
+  }
+}
