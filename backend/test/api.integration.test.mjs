@@ -1570,6 +1570,15 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(paymentAttemptDenied.response.status, 403,
     "Employee accounts cannot initiate subscription payments.");
+  const pesapalEmployeeDenied = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/pesapal`, {
+    token: acceptedInvitation.data.accessToken, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(pesapalEmployeeDenied.response.status, 403, "Employees cannot initiate Pesapal subscription payments.");
+  const pesapalNotConfigured = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/pesapal`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+  });
+  assert.equal(pesapalNotConfigured.response.status, 503, "Pesapal must remain disabled until credentials and IPN ID are configured.");
+
   const invalidPhonePayment = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { phoneNumber: "not-a-phone" },

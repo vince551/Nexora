@@ -1400,7 +1400,7 @@ app.post("/api/billing/invoices/:id/pay/pesapal", requireAuth, requireOrganizati
 
 app.post("/api/billing/invoices/:id/reconcile-pesapal", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can check subscription payments." });
-  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId!, include: { payments: { where: { provider: "PESAPAL", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } } });
+  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! }, include: { payments: { where: { provider: "PESAPAL", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } } });
   if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
   if (invoice.status === "PAID") return res.json({ success: true, state: "SUCCESS", confirmed: true, alreadyPaid: true });
   const payment = invoice.payments[0];
