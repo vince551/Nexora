@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Activity, Building2, LogOut, Search, ShieldCheck, Users, UserRound, X, XCircle, CreditCard, LayoutDashboard, ReceiptText, Server, Menu } from "lucide-react";
 import nexoraLogo from "../logo.jpg";
 import "./platform-original.css";
-import PlatformModules from "./PlatformModules";
+const PlatformModules = lazy(() => import("./PlatformModules"));
 import { CompanyIdentity, EmployeeIdentity } from "./Identity";
 import { apiRequest, authRequest, refreshAccessToken, setAccessToken } from "./lib/api";
 
@@ -31,9 +31,34 @@ export default function PlatformPortal() {
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const [planDrafts, setPlanDrafts] = useState<Record<string, { monthlyPrice: string; yearlyPrice: string }>>({});
   const [activePage, setActivePage] = useState("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   function navigatePage(page: string) { setActivePage(page); setMobileNavOpen(false); window.scrollTo({ top: 0, behavior: "instant" }); }
+
+  async function publishPlanPricing(plan: Overview["plans"][number]) {
+    const draft = planDrafts[plan.id] ?? { monthlyPrice: plan.monthlyPrice ?? "", yearlyPrice: plan.yearlyPrice ?? "" };
+    const monthlyPrice = draft.monthlyPrice.trim() === "" ? null : Number(draft.monthlyPrice);
+    const yearlyPrice = draft.yearlyPrice.trim() === "" ? null : Number(draft.yearlyPrice);
+    if ((monthlyPrice !== null && (!Number.isFinite(monthlyPrice) || monthlyPrice < 0)) ||
+        (yearlyPrice !== null && (!Number.isFinite(yearlyPrice) || yearlyPrice < 0))) {
+      setActionError("Enter valid non-negative monthly and yearly prices.");
+      return;
+    }
+    setActionBusy("plan:" + plan.id);
+    setActionError("");
+    try {
+      await apiRequest("/api/platform/plans/" + plan.id, {
+        method: "PATCH",
+        body: JSON.stringify({ monthlyPrice, yearlyPrice, reason: "Published subscription plan pricing from platform administration." }),
+      });
+      await loadPortal();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Plan pricing could not be published.");
+    } finally {
+      setActionBusy(null);
+    }
+  }
 
   async function loadPortal() {
     const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
@@ -48,11 +73,12 @@ export default function PlatformPortal() {
       apiRequest<{ invoices: PlatformInvoice[] }>("/api/platform/billing/invoices").catch(() => ({ invoices: [] })),
     ]);
     setOverview(summary);
+    setPlanDrafts(Object.fromEntries(summary.plans.map(plan => [plan.id, { monthlyPrice: plan.monthlyPrice ?? "", yearlyPrice: plan.yearlyPrice ?? "" }])));
     setBillingInvoices(billing.invoices);
   }
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !["organizations", "users"].includes(activePage)) return;
     let alive = true;
     setDirectoryLoading(true);
     const organizationQuery = new URLSearchParams({ page: String(organizationPage), limit: "25", search });
@@ -73,7 +99,7 @@ export default function PlatformPortal() {
       if (alive) setDirectoryLoading(false);
     });
     return () => { alive = false; };
-  }, [user, organizationPage, userPage, search, userSearch, directoryRefresh]);
+  }, [user, activePage, organizationPage, userPage, search, userSearch, directoryRefresh]);
 
   useEffect(() => {
     let alive = true;
@@ -225,7 +251,27 @@ export default function PlatformPortal() {
       </section>
       </>}
       {activePage === "plans" && <>
-      <section className="platform-section" id="platform-plans"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan capacity, feature entitlements, pricing and current subscriber counts.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><p>{plan.maxEmployees===null?"Unlimited employees":`Up to ${plan.maxEmployees} employees`} · {plan.maxStorageMb===null?"Unlimited storage":plan.maxStorageMb>=1024?`${(plan.maxStorageMb/1024).toFixed(plan.maxStorageMb%1024?1:0)} GB storage`:`${plan.maxStorageMb} MB storage`}</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div>{plan.yearlyPrice!==null&&<p>KES {Number(plan.yearlyPrice).toLocaleString()} / year</p>}<small>{Object.entries(plan.features).filter(([key,value])=>["employeeSelfService","recruitment","shiftScheduling","timesheets","advancedAttendance","payroll","payslips","performance","documents","onboarding","offboarding","assets","auditLogs"].includes(key)&&(value===true||(typeof value==="string"&&value!=="none"))).length} available modules</small></article>)}</div></section>
+      <section className="platform-section" id="platform-plans">
+        <div className="platform-section-head"><div><h2>Subscription offers & pricing</h2><p>Edit the monthly and annual amounts, then publish them to the customer-facing plan catalogue.</p></div></div>
+        {actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}
+        <div className="platform-plan-grid">{overview.plans.map(plan=>{
+          const draft=planDrafts[plan.id]??{monthlyPrice:plan.monthlyPrice??"",yearlyPrice:plan.yearlyPrice??""};
+          const busy=actionBusy==="plan:"+plan.id;
+          const changed=draft.monthlyPrice!==(plan.monthlyPrice??"")||draft.yearlyPrice!==(plan.yearlyPrice??"");
+          return <article className="platform-plan" key={plan.id}>
+            <div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Published":"Inactive"}</span></div>
+            <h3>{plan.name}</h3>
+            <p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} currently assigned</p>
+            <p>{plan.maxEmployees===null?"Unlimited employees":`Up to ${plan.maxEmployees} employees`} · {plan.maxStorageMb===null?"Unlimited storage":plan.maxStorageMb>=1024?`${(plan.maxStorageMb/1024).toFixed(plan.maxStorageMb%1024?1:0)} GB storage`:`${plan.maxStorageMb} MB storage`}</p>
+            <div className="platform-plan-editor">
+              <label>Monthly price ({plan.currency ?? "KES"})<input type="number" min="0" max="100000000" step="0.01" inputMode="decimal" value={draft.monthlyPrice} onChange={event=>setPlanDrafts(current=>({...current,[plan.id]:{...draft,monthlyPrice:event.target.value}}))} placeholder="Leave blank for custom pricing"/></label>
+              <label>Yearly price ({plan.currency ?? "KES"})<input type="number" min="0" max="100000000" step="0.01" inputMode="decimal" value={draft.yearlyPrice} onChange={event=>setPlanDrafts(current=>({...current,[plan.id]:{...draft,yearlyPrice:event.target.value}}))} placeholder="Leave blank if unavailable"/></label>
+              <button type="button" className="platform-org-action reactivate" disabled={busy||!changed} onClick={()=>void publishPlanPricing(plan)}>{busy?"Publishing…":"Publish offer"}</button>
+            </div>
+            <small>{Object.entries(plan.features).filter(([key,value])=>["employeeSelfService","recruitment","shiftScheduling","timesheets","advancedAttendance","payroll","payslips","performance","documents","onboarding","offboarding","assets","auditLogs"].includes(key)&&(value===true||(typeof value==="string"&&value!=="none"))).length} available modules · Existing invoices keep their issued amounts.</small>
+          </article>;
+        })}</div>
+      </section>
       </>}
       {activePage === "billing" && <>
       <section className="platform-section" id="platform-billing">
@@ -246,7 +292,7 @@ export default function PlatformPortal() {
         </section>
         <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Issued / Due</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>{billingInvoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.payments.length} payment record{invoice.payments.length===1?"":"s"}</small>{invoice.payments.slice(0,3).map(payment=><small key={payment.id}>{payment.provider} · {payment.status}: {payment.providerReference || (typeof payment.metadata?.api_ref==="string"?payment.metadata.api_ref:"Awaiting reference")}</small>)}</td><td><CompanyIdentity name={invoice.organization.name} logoData={invoice.organization.logoData} subtitle={invoice.organization.slug} /></td><td>{new Date(invoice.issueDate).toLocaleDateString()}<small>Due {new Date(invoice.dueDate).toLocaleDateString()}</small></td><td>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}</td><td><span className={"platform-status " + (invoice.status==="PAID"?"active":invoice.status==="VOID"?"inactive":"pending")}>{invoice.status}</span></td><td><div className="platform-user-actions"><button className="platform-org-action reactivate" disabled={actionBusy===invoice.id||invoice.status==="PAID"||invoice.status==="VOID"} onClick={()=>void recordInvoicePayment(invoice)}>{actionBusy===invoice.id?"Saving…":invoice.payments.some(payment=>payment.provider==="MANUAL"&&payment.status==="PENDING"&&payment.metadata?.provider==="MANUAL_MPESA")?"Verify submitted payment":"Record verified payment"}</button>{invoice.payments.some(payment=>payment.provider==="MANUAL"&&payment.status==="PENDING"&&payment.metadata?.provider==="MANUAL_MPESA")&&<button className="platform-org-action" disabled={actionBusy===invoice.id} onClick={()=>void rejectInvoicePayment(invoice)}>Reject submission</button>}</div></td></tr>)}{!billingInvoices.length&&<tr><td colSpan={6} className="platform-empty">No invoices have been generated yet.</td></tr>}</tbody></table></div></section>
       </>}
-      <PlatformModules activePage={activePage} />
+      <Suspense fallback={<section className="platform-section"><p className="platform-muted">Loading administration module…</p></section>}><PlatformModules activePage={activePage} /></Suspense>
       <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
     </div>
   </main>;
