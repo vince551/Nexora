@@ -56,6 +56,8 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const [closingInvoiceId, setClosingInvoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
+  const [previousPaidIds, setPreviousPaidIds] = useState<string[]>([]);
   const loadRequestId = useRef(0);
   const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
 
@@ -72,6 +74,9 @@ export default function BillingSection({ canManage, organizationId, companyName,
       if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
       setInvoices(invoiceResult.invoices);
+      const newlyPaid = invoiceResult.invoices.find(invoice => invoice.status === "PAID" && !previousPaidIds.includes(invoice.id));
+      if (newlyPaid && previousPaidIds.length) setReceiptInvoice(newlyPaid);
+      setPreviousPaidIds(invoiceResult.invoices.filter(invoice => invoice.status === "PAID").map(invoice => invoice.id));
       setManualPaymentNumber(paymentInstructions.configured ? paymentInstructions.phoneNumber : null);
       setSubscription({ ...subscriptionResult.subscription, usage: subscriptionResult.usage });
       setDowngradePlanId(current => current || plans.find(plan => plan.sortOrder < (plans.find(item => item.id === currentPlanId)?.sortOrder ?? 0))?.id || "");
@@ -229,6 +234,24 @@ export default function BillingSection({ canManage, organizationId, companyName,
     w.focus();
   }
 
+  function printAllReceipts() {
+    const paid = invoices.filter(invoice => invoice.status === "PAID");
+    if (!paid.length) return;
+    const w = window.open("", "_blank", "width=800,height=900");
+    if (!w) { setError("Allow pop-ups to download your receipts."); return; }
+    w.opener = null;
+    const safe = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    const moneyText = (invoice: Invoice) => money(invoice.currency, invoice.total);
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nexora payment receipts</title><style>body{font:14px/1.5 Arial,sans-serif;color:#172033;margin:28px}h1{color:#142747}.receipt{border:1px solid #dbe2ea;border-radius:12px;padding:20px;margin:0 0 18px;break-inside:avoid}.muted{color:#64748b;font-size:12px}.amount{font-size:22px;font-weight:800;color:#142747}.ref{font-size:12px;margin-top:8px}@media print{.actions{display:none}.receipt{break-inside:avoid}}</style></head><body><h1>NEXORA — Payment receipts</h1><p class="muted">Consolidated receipt record · ${paid.length} verified payments</p>${paid.map(invoice => {
+      const refs = invoice.payments.filter(payment => payment.status === "SUCCEEDED").map(payment => {
+        const mpesa = typeof payment.metadata?.mpesa_receipt === "string" ? payment.metadata.mpesa_receipt : payment.providerReference;
+        return `<div class="ref">${safe(payment.provider)} · ${safe(payment.status)} · ${safe(mpesa || "Provider verified")}</div>`;
+      }).join("");
+      return `<section class="receipt"><h2>Payment receipt</h2><strong>${safe(invoice.invoiceNumber)}</strong><p>${safe(invoice.description)}</p><div class="amount">${safe(moneyText(invoice))}</div><p>Paid: ${invoice.paidAt ? safe(new Date(invoice.paidAt).toLocaleString("en-KE")) : "Verified"}</p><p>Billed to: ${safe(invoice.billingSnapshot.legalName)} · ${safe(invoice.billingSnapshot.billingEmail)}</p>${refs}</section>`;
+    }).join("")}<div class="actions"><button onclick="window.print()">Print / Save all as PDF</button></div></body></html>`);
+    w.document.close(); w.focus();
+  }
+
   if (!canManage) return <section className="billing-panel"><h3>Billing access restricted</h3><p>Only workspace owners and administrators can manage company billing.</p></section>;
 
   return <section className="billing-section">
@@ -252,7 +275,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
         </div>}
       </div>
       <div className="billing-panel" id="billing-payment-panel">
-        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice||!!openInvoice||!!(subscription?.pendingPlan&&subscription.currentPeriodEnd&&new Date(subscription.currentPeriodEnd)>new Date())}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {openInvoice?"Resolve existing invoice first":selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
+        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div>{invoices.some(invoice=>invoice.status==="PAID") && <button type="button" className="billing-print" onClick={printAllReceipts}>Download all receipts (PDF)</button>}<button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice||!!openInvoice||!!(subscription?.pendingPlan&&subscription.currentPeriodEnd&&new Date(subscription.currentPeriodEnd)>new Date())}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {openInvoice?"Resolve existing invoice first":selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
         <div className="billing-upgrade-controls">
           <label>Plan<select value={selectedPlan?.id ?? ""} onChange={e=>onSelectPlan(e.target.value)}>{availablePlans.map(plan=><option key={plan.id} value={plan.id}>{plan.name} · {plan.monthlyPrice===null?"Custom":money(plan.currency,plan.monthlyPrice)+"/month"}</option>)}</select></label>
           <label>Billing interval<select value={billingInterval} onChange={e=>setBillingInterval(e.target.value as "MONTHLY"|"YEARLY")}><option value="MONTHLY">Monthly</option><option value="YEARLY" disabled={!selectedPlan?.yearlyPrice}>Yearly</option></select></label>
@@ -287,7 +310,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
                 {pesapalPending && !methodOpen && <button type="button" className="billing-reconcile-button" onClick={()=>void reconcilePesapalInvoice(invoice)} disabled={reconcilingInvoiceId===invoice.id}>{reconcilingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:<RefreshCw size={14}/>}Check Pesapal payment</button>}
                 {canCloseLegacy && <button type="button" className="billing-reconcile-button" onClick={()=>void closeLegacyInvoice(invoice)} disabled={closingInvoiceId===invoice.id}>{closingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Close old invoice</button>}
               </div>;
-            })()}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
+            })()}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> {invoice.status === "PAID" ? "Receipt" : "Invoice"}</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
         <p className="billing-note">Select Pay Now on an unpaid KES invoice to choose an available payment method. Manual M-Pesa transfers require independent administrator verification; Pesapal and Daraja payments are activated only after provider status verification. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
     </>}
