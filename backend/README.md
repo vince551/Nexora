@@ -50,16 +50,27 @@ All organization-scoped endpoints require a Bearer access token and `X-Organizat
 - Company asset inventory, assignments and returns
 - Notifications, workspace settings and audit logs
 
-## Safaricom Daraja M-Pesa billing
+## Subscription payment providers
 
-Nexora uses Safaricom Daraja STK Push for Kenyan subscription invoices. Configure these Render environment variables without committing their values:
+Nexora supports Pesapal hosted checkout, Safaricom Daraja M-Pesa STK Push, and manual M-Pesa payment submissions. Keep all provider credentials on the API; never commit them or expose them to the frontend.
 
-- `MPESA_ENVIRONMENT`: `sandbox` for testing (default) or `production` after Safaricom production approval.
-- `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`: Daraja app credentials.
-- `MPESA_BUSINESS_SHORTCODE` and `MPESA_PASSKEY`: STK Push business credentials.
-- `MPESA_CALLBACK_URL`: public HTTPS URL ending in `/api/webhooks/daraja`. If omitted, Nexora uses `PUBLIC_API_URL` (or the current Render API URL) plus that route.
+### Pesapal API 3.0
 
-Keep sandbox credentials paired with `MPESA_ENVIRONMENT=sandbox`. Do not switch to production until Safaricom has approved the shortcode and production credentials have been installed. Legacy payment-provider initiation and webhook routes have been removed; close any unpaid invoice from the retired provider before creating a new Daraja invoice. A payment is marked successful only after the Daraja callback is checked against a Daraja STK query and the invoice amount, phone number and checkout reference are validated. Owners can reconcile an unresolved attempt from the invoice list; they must not initiate another STK prompt while one is pending.
+Configure these backend environment variables:
+
+- `PESAPAL_ENVIRONMENT`: `sandbox` (default) or `production` after merchant approval.
+- `PESAPAL_CONSUMER_KEY` and `PESAPAL_CONSUMER_SECRET`: credentials issued for the matching environment.
+- `PESAPAL_IPN_ID`: ID returned when registering Nexora's IPN URL with Pesapal.
+
+Register `https://YOUR_API_HOST/api/webhooks/pesapal` with Pesapal using GET notifications. The IPN is a notification, not proof of payment: Nexora independently queries transaction status and only settles an invoice when Pesapal reports completed status and the tracking ID, merchant reference, amount and currency match. Owners and administrators can reconcile an unresolved checkout from the invoice list. Sandbox testing is strongly recommended before live collection; use separate live credentials and a separately registered live IPN after approval.
+
+### Safaricom Daraja M-Pesa
+
+Configure `MPESA_ENVIRONMENT`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_BUSINESS_SHORTCODE`, and `MPESA_PASSKEY`. Set `MPESA_CALLBACK_URL` to the public HTTPS URL ending in `/api/webhooks/daraja`. Keep sandbox credentials paired with `MPESA_ENVIRONMENT=sandbox`; use production only after Safaricom approval. A payment is marked successful only after the Daraja callback is checked against a Daraja STK query and the invoice amount, phone number and checkout reference are validated.
+
+### Manual M-Pesa
+
+Customers can submit a payment reference for administrator review. A submitted reference remains pending and does not activate a subscription until an authorized administrator verifies it. Do not treat a customer-submitted code or screenshot as automatic provider confirmation.
 
 ${anchor}
 
