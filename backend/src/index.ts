@@ -162,6 +162,26 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
       select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } },
     });
   }
+  if (subscription?.status === "ACTIVE" && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= lifecycleNow) {
+    await prisma.organizationSubscription.updateMany({ where: { id: subscription.id, status: "ACTIVE", currentPeriodEnd: { lte: lifecycleNow } }, data: { status: "PAST_DUE" } });
+    subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId }, select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } } });
+  }
+  if (subscription && (subscription.status === "PAST_DUE" || subscription.status === "CANCELED") && subscription.currentPeriodEnd) {
+    const graceEndsAt = new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000);
+    if (lifecycleNow > graceEndsAt) {
+      const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
+      if (freePlan) {
+        await prisma.$transaction(async tx => {
+          const downgraded = await tx.organizationSubscription.updateMany({
+            where: { id: subscription!.id, status: subscription!.status, currentPeriodEnd: { lte: lifecycleNow } },
+            data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: lifecycleNow, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null },
+          });
+          if (downgraded.count === 1) await tx.auditLog.create({ data: { organizationId, action: "SUBSCRIPTION_AUTOMATIC_FREE_DOWNGRADE", entityType: "OrganizationSubscription", entityId: subscription!.id, metadata: { previousStatus: subscription!.status, freePlanId: freePlan.id, effectiveAt: lifecycleNow.toISOString(), gracePeriodDays: 7 } } });
+        });
+        subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId }, select: { id: true, status: true, currentPeriodEnd: true, trialEndsAt: true, updatedAt: true, cancelAtPeriodEnd: true, pendingPlanId: true, pendingPlan: { select: { monthlyPrice: true, yearlyPrice: true } } } });
+      }
+    }
+  }
   const isWriteRequest = !["GET", "HEAD", "OPTIONS"].includes(req.method);
   const isBillingRecoveryRequest =
     (req.method === "POST" && req.path === "/api/billing/invoices") ||
@@ -185,7 +205,10 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     let readOnlyReason: string | null = null;
     let graceEndsAt: Date | null = null;
 
-    if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") {
+    if (subscription.status === "CANCELED" && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now) {
+      graceEndsAt = new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000);
+      if (now > graceEndsAt) readOnlyReason = "Your cancellation grace period has ended. Your workspace is being moved to the Free plan.";
+    } else if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") {
       readOnlyReason = "This subscription is no longer active. Your workspace data remains available in read-only mode.";
     } else if (subscription.status === "TRIALING" && (!subscription.trialEndsAt || now > subscription.trialEndsAt)) {
       readOnlyReason = "Your trial has ended. Upgrade your plan to resume workspace changes.";
@@ -242,7 +265,7 @@ const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(as
   if (subscription.isGrandfathered) return next();
   const now = new Date();
   const trialExpired = subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now;
-  const canceledAndEnded = subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now);
+  const canceledAndEnded = subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || now > new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000));
   const paidPeriodExpired = subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now;
   if (subscription.status === "EXPIRED" || trialExpired || paidPeriodExpired || canceledAndEnded) {
     return res.status(402).json({
@@ -887,6 +910,26 @@ const platformSubscriptionUpdateSchema = z.object({
   reason: z.string().trim().min(5).max(1000),
 }).refine(data => Object.keys(data).some(key => key !== "reason"), { message: "Provide at least one subscription field to update." });
 
+app.post("/api/platform/subscriptions/:id/remind", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const subscription = await prisma.organizationSubscription.findUnique({
+    where: { id: req.params.id },
+    include: { plan: { select: { name: true } }, organization: { include: { billingProfile: true, memberships: { where: { role: { in: ["OWNER", "ADMIN"] } }, include: { user: true } } } } },
+  });
+  if (!subscription) return res.status(404).json({ success: false, message: "Subscription not found." });
+  const phoneNumber = subscription.organization.billingProfile?.billingPhone || "";
+  const primary = subscription.organization.memberships[0]?.user;
+  const billingEmail = subscription.organization.billingProfile?.billingEmail || primary?.email || "";
+  const recipientName = subscription.organization.billingProfile?.billingContactName || primary?.name || "there";
+  const endDate = subscription.currentPeriodEnd;
+  const title = "Nexora subscription renewal reminder";
+  const message = endDate
+    ? `Your ${subscription.plan.name} subscription for ${subscription.organization.name} is due to end on ${endDate.toLocaleDateString("en-KE")}. Please renew to keep your paid features. If it expires without renewal, a 7-day grace period applies before your workspace moves to the Free plan. Your data remains preserved.`
+    : "Your organization is currently on a plan without a scheduled paid-period expiry.";
+  const emailResult = billingEmail ? await sendNotificationEmail({ to: billingEmail, recipientName, organizationName: subscription.organization.name, title, message }) : { status: "failed" as const, reason: "No billing or administrator email is available." };
+  await prisma.platformAuditLog.create({ data: { actorUserId: req.userId!, action: "SUBSCRIPTION_RENEWAL_REMINDER_SENT", entityType: "SUBSCRIPTION", entityId: subscription.id, reason: "Manual renewal reminder from platform administration.", metadata: { organizationId: subscription.organizationId, emailStatus: emailResult.status, phoneAvailable: Boolean(phoneNumber) } } });
+  return res.json({ success: true, emailStatus: emailResult.status, emailError: emailResult.reason ?? null, phoneNumber, message, organizationName: subscription.organization.name });
+}));
+
 app.get("/api/platform/subscriptions", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
   const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
   const pageValue = Number(req.query.page ?? 1);
@@ -904,7 +947,7 @@ app.get("/api/platform/subscriptions", requireAuth, requirePlatformAdmin, asyncR
       select: {
         id: true, status: true, billingInterval: true, isGrandfathered: true, startedAt: true,
         currentPeriodStart: true, currentPeriodEnd: true, trialEndsAt: true, canceledAt: true, updatedAt: true,
-        organization: { select: { id: true, name: true, slug: true, isSuspended: true } },
+        organization: { select: { id: true, name: true, slug: true, isSuspended: true, billingProfile: { select: { billingEmail: true, billingPhone: true, billingContactName: true } }, memberships: { where: { role: { in: ["OWNER", "ADMIN"] } }, select: { user: { select: { name: true, email: true } } } } } },
         plan: { select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, currency: true } },
       },
     }),
@@ -1865,7 +1908,7 @@ app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asy
 }));
 
 const manualMpesaSubmissionSchema = z.object({
-  providerReference: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8,16}$/, "Enter the M-Pesa confirmation code exactly as shown in your message."),
+  fullMessage: z.string().trim().min(30, "Paste the complete M-Pesa confirmation SMS.").max(2000, "The confirmation message is too long."),
 });
 
 app.get("/api/billing/manual-payment-instructions", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -1880,7 +1923,11 @@ app.get("/api/billing/manual-payment-instructions", requireAuth, requireOrganiza
 app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can submit subscription payments." });
   const parsed = manualMpesaSubmissionSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid M-Pesa confirmation code." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Paste the complete M-Pesa confirmation SMS." });
+  const fullMessage = parsed.data.fullMessage.replace(/\r/g, "").trim();
+  const receiptMatch = fullMessage.match(/^([A-Z0-9]{8,16})\b/i);
+  if (!receiptMatch) return res.status(400).json({ success: false, message: "The full SMS must include its M-Pesa transaction code at the beginning." });
+  const providerReference = receiptMatch[1].toUpperCase();
   const receiveNumber = (process.env.NEXORA_MPESA_RECEIVE_NUMBER ?? "").trim();
   if (!/^\+?(?:254[17]\d{8}|0[17]\d{8})$/.test(receiveNumber)) {
     return res.status(503).json({ success: false, code: "MANUAL_MPESA_NOT_CONFIGURED", message: "M-Pesa transfer instructions are not configured yet. Contact Nexora support." });
@@ -1904,9 +1951,9 @@ app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, require
       const created = await tx.paymentRecord.create({ data: {
         organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
         status: "PENDING", amount: invoice.total, currency: invoice.currency,
-        providerReference: parsed.data.providerReference,
-        notes: "Customer submitted an M-Pesa transfer reference; awaiting independent administrator verification.",
-        metadata: { provider: "MANUAL_MPESA", verification_state: "AWAITING_ADMIN", submittedByUserId: req.userId!, submittedAt: new Date().toISOString() },
+        providerReference,
+        notes: "Customer submitted the complete M-Pesa confirmation SMS; awaiting independent administrator verification.",
+        metadata: { provider: "MANUAL_MPESA", verification_state: "AWAITING_ADMIN", fullMessage, submittedByUserId: req.userId!, submittedAt: new Date().toISOString() },
       } });
       await tx.auditLog.create({ data: {
         organizationId: invoice.organizationId, userId: req.userId!,
@@ -1917,7 +1964,7 @@ app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, require
     });
     if ("conflict" in payment) return res.status(409).json({ success: false, message: "This invoice is no longer open. Refresh billing records." });
     if ("pending" in payment) return res.status(409).json({ success: false, code: "PAYMENT_ALREADY_PENDING", message: "A payment is already awaiting verification for this invoice." });
-    return res.status(201).json({ success: true, message: "M-Pesa reference submitted. Your subscription will activate only after Nexora verifies the transfer.", payment: { ...payment.created, amount: payment.created.amount.toString() } });
+    return res.status(201).json({ success: true, message: "Your complete M-Pesa confirmation message was submitted. Your subscription will activate only after Nexora independently verifies the transfer.", payment: { ...payment.created, amount: payment.created.amount.toString() } });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && String(error.code) === "P2002") {
       return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_ALREADY_USED", message: "That M-Pesa confirmation code has already been submitted. Check the code or contact support." });
@@ -2041,7 +2088,7 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   const now = new Date();
   const expired = subscription.status === "EXPIRED" ||
     (subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now) ||
-    (subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now)) ||
+    (subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || now > new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000))) ||
     (subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now);
   const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, !expired && (subscription.isGrandfathered || featureValueEnabled(value))]));
   return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
@@ -2150,13 +2197,15 @@ app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async
     where: { id: req.organizationId! },
     select: { inAppNotifications: true, notifyLeaveUpdates: true, notifyShiftUpdates: true, notifyDocumentUpdates: true, notifyPeopleUpdates: true, notifyPayrollUpdates: true },
   });
-  if (!preferences?.inAppNotifications) return res.json({ success: true, notifications: [], unreadCount: 0 });
+  if (!preferences) return res.json({ success: true, notifications: [], unreadCount: 0 });
   const enabledTypes = [
-    ...(preferences.notifyLeaveUpdates ? ["LEAVE_REQUEST", "LEAVE_REVIEW"] : []),
-    ...(preferences.notifyShiftUpdates ? ["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED"] : []),
-    ...(preferences.notifyDocumentUpdates ? ["EMPLOYEE_DOCUMENT"] : []),
-    ...(preferences.notifyPeopleUpdates ? ["PERFORMANCE_REVIEW", "ONBOARDING_TASK"] : []),
-    ...(preferences.notifyPayrollUpdates ? ["PAYROLL_STATEMENT"] : []),
+    "SUBSCRIPTION_RENEWAL_7D", "SUBSCRIPTION_RENEWAL_5D", "SUBSCRIPTION_RENEWAL_3D",
+    "SUBSCRIPTION_RENEWAL_1D", "SUBSCRIPTION_RENEWAL_TODAY", "SUBSCRIPTION_RENEWAL_OVERDUE",
+    ...(preferences.inAppNotifications && preferences.notifyLeaveUpdates ? ["LEAVE_REQUEST", "LEAVE_REVIEW"] : []),
+    ...(preferences.inAppNotifications && preferences.notifyShiftUpdates ? ["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED"] : []),
+    ...(preferences.inAppNotifications && preferences.notifyDocumentUpdates ? ["EMPLOYEE_DOCUMENT"] : []),
+    ...(preferences.inAppNotifications && preferences.notifyPeopleUpdates ? ["PERFORMANCE_REVIEW", "ONBOARDING_TASK"] : []),
+    ...(preferences.inAppNotifications && preferences.notifyPayrollUpdates ? ["PAYROLL_STATEMENT"] : []),
   ];
   if (!enabledTypes.length) return res.json({ success: true, notifications: [], unreadCount: 0 });
   const where = { organizationId: req.organizationId!, userId: req.userId!, type: { in: enabledTypes } };
@@ -4948,7 +4997,73 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 export { app, prisma };
 
 let server: ReturnType<typeof app.listen> | undefined;
+async function runSubscriptionRenewalNotifications() {
+  const now = new Date();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
+  const lifecycle = await prisma.organizationSubscription.findMany({
+    where: { currentPeriodEnd: { not: null }, status: { in: ["ACTIVE", "PAST_DUE", "CANCELED"] } },
+    select: { id: true, organizationId: true, status: true, currentPeriodEnd: true, currentPeriodStart: true, cancelAtPeriodEnd: true },
+  });
+  for (const item of lifecycle) {
+    if (!item.currentPeriodEnd || item.currentPeriodEnd > now) continue;
+    if (item.status === "ACTIVE" && item.cancelAtPeriodEnd) {
+      await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "ACTIVE", cancelAtPeriodEnd: true, currentPeriodEnd: { lte: now } }, data: { status: "CANCELED", canceledAt: now, cancelAtPeriodEnd: false, pendingPlanId: null } });
+    } else if (item.status === "ACTIVE") {
+      await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "ACTIVE", currentPeriodEnd: { lte: now } }, data: { status: "PAST_DUE" } });
+    } else if (item.status === "PAST_DUE" && now.getTime() > item.currentPeriodEnd.getTime() + 7 * dayMs && freePlan) {
+      const changed = await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "PAST_DUE", currentPeriodEnd: { lte: new Date(now.getTime() - 7 * dayMs) } }, data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null } });
+      if (changed.count) await prisma.platformAuditLog.create({ data: { actorUserId: "system", action: "SUBSCRIPTION_AUTOMATIC_FREE_DOWNGRADE", entityType: "SUBSCRIPTION", entityId: item.id, reason: "Paid subscription was not renewed within the seven-day grace period.", metadata: { organizationId: item.organizationId, gracePeriodDays: 7 } } });
+    } else if (item.status === "CANCELED" && freePlan && now.getTime() > item.currentPeriodEnd.getTime() + 7 * dayMs) {
+      const changed = await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "CANCELED", currentPeriodEnd: { lte: new Date(now.getTime() - 7 * dayMs) } }, data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null } });
+      if (changed.count) await prisma.platformAuditLog.create({ data: { actorUserId: "system", action: "SUBSCRIPTION_AUTOMATIC_FREE_DOWNGRADE", entityType: "SUBSCRIPTION", entityId: item.id, reason: "Canceled paid subscription completed its seven-day grace period.", metadata: { organizationId: item.organizationId, gracePeriodDays: 7 } } });
+    }
+  }
+  const subscriptions = await prisma.organizationSubscription.findMany({
+    where: { status: { in: ["ACTIVE", "PAST_DUE", "CANCELED"] }, currentPeriodEnd: { not: null } },
+    include: { plan: { select: { name: true } }, organization: { include: { billingProfile: true, memberships: { where: { role: { in: ["OWNER", "ADMIN"] } }, include: { user: true } } } } },
+  });
+  for (const subscription of subscriptions) {
+    const end = subscription.currentPeriodEnd!;
+    const daysLeft = Math.ceil((end.getTime() - now.getTime()) / dayMs);
+    const overdueDays = Math.floor((now.getTime() - end.getTime()) / dayMs);
+    let type: string | null = null;
+    let title = "Subscription renewal reminder";
+    let message = "";
+    if ([7, 5, 3, 1].includes(daysLeft)) {
+      type = `SUBSCRIPTION_RENEWAL_${daysLeft}D`;
+      title = `Your subscription ends in ${daysLeft} days`;
+      message = `Your ${subscription.plan.name} subscription for ${subscription.organization.name} ends on ${end.toLocaleDateString("en-KE")}. Renew now to keep your paid features active.`;
+    } else if (daysLeft === 0) {
+      type = "SUBSCRIPTION_RENEWAL_TODAY";
+      title = "Your subscription ends today";
+      message = "Renew today to avoid interruption. If you do not renew, a seven-day grace period begins before automatic downgrade to Free.";
+    } else if (daysLeft < 0 && overdueDays <= 7) {
+      type = "SUBSCRIPTION_RENEWAL_OVERDUE";
+      title = "Subscription renewal is overdue";
+      message = `Your subscription expired ${overdueDays} day(s) ago. Renew during the seven-day grace period to retain your paid plan. Your data will not be deleted.`;
+    }
+    if (!type) continue;
+    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const emailedAddresses = new Set<string>();
+    for (const membership of subscription.organization.memberships) {
+      const user = membership.user;
+      if (user.isSuspended) continue;
+      const duplicate = await prisma.notification.findFirst({ where: { organizationId: subscription.organizationId, userId: user.id, type, createdAt: { gte: type === "SUBSCRIPTION_RENEWAL_OVERDUE" ? dayStart : subscription.currentPeriodStart } }, select: { id: true } });
+      if (duplicate) continue;
+      await prisma.notification.create({ data: { organizationId: subscription.organizationId, userId: user.id, type, title, message, href: "Subscription" } });
+      const email = (subscription.organization.billingProfile?.billingEmail || user.email).trim().toLowerCase();
+      if (subscription.organization.emailNotifications && email && !emailedAddresses.has(email)) {
+        emailedAddresses.add(email);
+        await sendNotificationEmail({ to: email, recipientName: subscription.organization.billingProfile?.billingContactName || user.name, organizationName: subscription.organization.name, title, message });
+      }
+    }
+  }
+}
+
 if (process.env.NODE_ENV !== "test") {
+  void runSubscriptionRenewalNotifications().catch(error => console.error("Initial subscription reminder job failed:", error));
+  setInterval(() => { void runSubscriptionRenewalNotifications().catch(error => console.error("Subscription reminder job failed:", error)); }, 6 * 60 * 60 * 1000);
   server = app.listen(PORT, () => console.log(`Nexora API listening on port ${PORT}`));
 }
 async function shutdown() {

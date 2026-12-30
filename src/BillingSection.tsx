@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, RefreshCw, Save } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, Download, FileText, LoaderCircle, RefreshCw } from "lucide-react";
 import { apiRequest } from "./lib/api";
 import "./billing.css";
 import nexoraLogo from "../logo.jpg";
@@ -47,7 +47,6 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const canGenerateInvoice = !!selectedPlan && Number(selectedAmount) > 0;
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [manualPaymentNumber, setManualPaymentNumber] = useState<string | null>(null);
   const [manualReferences, setManualReferences] = useState<Record<string, string>>({});
@@ -57,12 +56,17 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const [closingInvoiceId, setClosingInvoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
+  const [showBillingSetupPrompt, setShowBillingSetupPrompt] = useState(false);
+  const [previousPaidIds, setPreviousPaidIds] = useState<string[]>([]);
   const loadRequestId = useRef(0);
   const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
 
-  async function load() {
+  const hasLoadedInvoices = useRef(false);
+  async function load(silent = false) {
     const requestId = ++loadRequestId.current;
-    setLoading(true); setError("");
+    if (!silent) setLoading(true);
+    setError("");
     try {
       const [profileResult, invoiceResult, subscriptionResult, paymentInstructions] = await Promise.all([
         apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile", {}, organizationId),
@@ -72,7 +76,13 @@ export default function BillingSection({ canManage, organizationId, companyName,
       ]);
       if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
+      if (!profileResult.profile?.legalName || !profileResult.profile?.billingEmail) setShowBillingSetupPrompt(true);
       setInvoices(invoiceResult.invoices);
+      const paidInvoices = invoiceResult.invoices.filter(invoice => invoice.status === "PAID");
+      const newlyPaid = paidInvoices.find(invoice => !previousPaidIds.includes(invoice.id));
+      if (hasLoadedInvoices.current && newlyPaid) setReceiptInvoice(newlyPaid);
+      setPreviousPaidIds(paidInvoices.map(invoice => invoice.id));
+      hasLoadedInvoices.current = true;
       setManualPaymentNumber(paymentInstructions.configured ? paymentInstructions.phoneNumber : null);
       setSubscription({ ...subscriptionResult.subscription, usage: subscriptionResult.usage });
       setDowngradePlanId(current => current || plans.find(plan => plan.sortOrder < (plans.find(item => item.id === currentPlanId)?.sortOrder ?? 0))?.id || "");
@@ -81,7 +91,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
         setError(cause instanceof Error ? cause.message : "Unable to load billing information.");
       }
     } finally {
-      if (requestId === loadRequestId.current) setLoading(false);
+      if (!silent && requestId === loadRequestId.current) setLoading(false);
     }
   }
 
@@ -89,6 +99,10 @@ export default function BillingSection({ canManage, organizationId, companyName,
     loadRequestId.current += 1;
     setInvoices([]);
     setProfile(emptyProfile);
+    setPreviousPaidIds([]);
+    setReceiptInvoice(null);
+    setShowBillingSetupPrompt(false);
+    hasLoadedInvoices.current = false;
     setError("");
     setSuccess("");
     if (canManage && organizationId) void load();
@@ -99,16 +113,11 @@ export default function BillingSection({ canManage, organizationId, companyName,
     if (billingInterval === "YEARLY" && selectedPlan?.yearlyPrice === null) setBillingInterval("MONTHLY");
   }, [billingInterval, selectedPlan?.id, selectedPlan?.yearlyPrice]);
 
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setSaving(true); setError(""); setSuccess("");
-    try {
-      const result = await apiRequest<{ profile: BillingProfile }>("/api/billing/profile", {
-        method: "PUT", body: JSON.stringify(profile),
-      }, organizationId);
-      setProfile(result.profile); setSuccess("Billing details saved.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save billing details."); }
-    finally { setSaving(false); }
-  }
+  useEffect(() => {
+    if (!canManage || !organizationId) return;
+    const timer = window.setInterval(() => { void load(true); }, 20000);
+    return () => window.clearInterval(timer);
+  }, [canManage, organizationId]);
 
   async function changeSubscriptionAction(action: "cancel" | "resume" | "downgrade") {
     setSubscriptionActionBusy(true); setError(""); setSuccess("");
@@ -137,18 +146,18 @@ export default function BillingSection({ canManage, organizationId, companyName,
   }
 
   async function submitManualPayment(invoice: Invoice) {
-    const providerReference = (manualReferences[invoice.id] ?? "").trim().toUpperCase();
-    if (!/^[A-Z0-9]{8,16}$/.test(providerReference)) { setError("Enter the M-Pesa confirmation code (8–16 letters or numbers)."); return; }
+    const fullMessage = (manualReferences[invoice.id] ?? "").trim();
+    if (fullMessage.length < 30) { setError("Paste the entire M-Pesa confirmation SMS, not only its transaction code."); return; }
     setPayingInvoiceId(invoice.id); setError(""); setSuccess("");
     try {
       const result = await apiRequest<{ message: string }>(`/api/billing/invoices/${invoice.id}/submit-manual-payment`, {
-        method: "POST", body: JSON.stringify({ providerReference }),
+        method: "POST", body: JSON.stringify({ fullMessage }),
       }, organizationId);
       setSuccess(result.message);
       setManualReferences(current => ({ ...current, [invoice.id]: "" }));
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not submit the M-Pesa confirmation code.");
+      setError(cause instanceof Error ? cause.message : "Could not submit the M-Pesa confirmation message.");
     } finally { setPayingInvoiceId(null); }
   }
 
@@ -241,6 +250,24 @@ export default function BillingSection({ canManage, organizationId, companyName,
     w.focus();
   }
 
+  function printAllReceipts() {
+    const paid = invoices.filter(invoice => invoice.status === "PAID");
+    if (!paid.length) return;
+    const w = window.open("", "_blank", "width=800,height=900");
+    if (!w) { setError("Allow pop-ups to download your receipts."); return; }
+    w.opener = null;
+    const safe = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    const moneyText = (invoice: Invoice) => money(invoice.currency, invoice.total);
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nexora payment receipts</title><style>body{font:14px/1.5 Arial,sans-serif;color:#172033;margin:28px}h1{color:#142747}.receipt{border:1px solid #dbe2ea;border-radius:12px;padding:20px;margin:0 0 18px;break-inside:avoid}.muted{color:#64748b;font-size:12px}.amount{font-size:22px;font-weight:800;color:#142747}.ref{font-size:12px;margin-top:8px}@media print{.actions{display:none}.receipt{break-inside:avoid}}</style></head><body><h1>NEXORA — Payment receipts</h1><p class="muted">Consolidated receipt record · ${paid.length} verified payments</p>${paid.map(invoice => {
+      const refs = invoice.payments.filter(payment => payment.status === "SUCCEEDED").map(payment => {
+        const mpesa = typeof payment.metadata?.mpesa_receipt === "string" ? payment.metadata.mpesa_receipt : payment.providerReference;
+        return `<div class="ref">${safe(payment.provider)} · ${safe(payment.status)} · ${safe(mpesa || "Provider verified")}</div>`;
+      }).join("");
+      return `<section class="receipt"><h2>Payment receipt</h2><strong>${safe(invoice.invoiceNumber)}</strong><p>${safe(invoice.description)}</p><div class="amount">${safe(moneyText(invoice))}</div><p>Paid: ${invoice.paidAt ? safe(new Date(invoice.paidAt).toLocaleString("en-KE")) : "Verified"}</p><p>Billed to: ${safe(invoice.billingSnapshot.legalName)} · ${safe(invoice.billingSnapshot.billingEmail)}</p>${refs}</section>`;
+    }).join("")}<div class="actions"><button onclick="window.print()">Print / Save all as PDF</button></div></body></html>`);
+    w.document.close(); w.focus();
+  }
+
   if (!canManage) return <section className="billing-panel"><h3>Billing access restricted</h3><p>Only workspace owners and administrators can manage company billing.</p></section>;
 
   return <section className="billing-section">
@@ -249,21 +276,11 @@ export default function BillingSection({ canManage, organizationId, companyName,
     {success && <div className="billing-alert success"><CheckCircle2 size={16}/>{success}</div>}
     {openInvoice && <div className="billing-alert info"><AlertCircle size={16}/><span><strong>Unresolved invoice: {openInvoice.invoiceNumber}.</strong> {openInvoice.status === "OVERDUE" ? "This invoice is overdue." : "This invoice is still open."} Complete the pending payment, or close an eligible unpaid legacy invoice below.</span></div>}
     {loading ? <div className="billing-panel"><LoaderCircle className="spin" size={20}/> Loading billing records…</div> : <>
-      <form className="billing-panel billing-form" onSubmit={saveProfile}>
-        <div className="billing-panel-title"><div><h3>Company billing profile</h3><p>These details are saved as a snapshot on each new invoice.</p></div><button className="btn primary" type="submit" disabled={saving}>{saving?<LoaderCircle className="spin" size={16}/>:<Save size={16}/>} Save details</button></div>
-        <div className="billing-fields">
-          <label>Legal company name<input required maxLength={180} value={profile.legalName} onChange={e=>setProfile(p=>({...p,legalName:e.target.value}))} placeholder="Registered business name"/></label>
-          <label>Billing email<input required type="email" maxLength={254} value={profile.billingEmail} onChange={e=>setProfile(p=>({...p,billingEmail:e.target.value}))} placeholder="accounts@company.com"/></label>
-          <label>Billing phone<input maxLength={40} value={profile.billingPhone} onChange={e=>setProfile(p=>({...p,billingPhone:e.target.value}))} placeholder="+254…"/></label>
-          <label>Billing contact<input maxLength={180} value={profile.billingContactName} onChange={e=>setProfile(p=>({...p,billingContactName:e.target.value}))} placeholder="Finance contact"/></label>
-          <label>Address<input maxLength={500} value={profile.address} onChange={e=>setProfile(p=>({...p,address:e.target.value}))} placeholder="Company billing address"/></label>
-          <label>KRA PIN / Tax ID<input maxLength={40} value={profile.taxPin} onChange={e=>setProfile(p=>({...p,taxPin:e.target.value}))} placeholder="Optional"/></label>
-        </div>
-      </form>
+
       <div className="billing-panel">
         <div className="billing-panel-title"><div><h3>Subscription lifecycle</h3><p>Changes are scheduled for the end of your paid period. Existing access is retained until then.</p></div></div>
         {subscription && <div className="billing-upgrade-controls">
-          <p><strong>Current plan:</strong> {subscription.plan.name} · {subscription.status.replaceAll("_"," ")}{subscription.currentPeriodEnd ? ` · Paid through ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ""}</p>
+          <p><strong>Current plan:</strong> {subscription.plan.name} · {subscription.status.replaceAll("_"," ")}{subscription.currentPeriodEnd ? ` · Paid through ${new Date(subscription.currentPeriodEnd).toLocaleDateString()} · ${(subscription.status === "PAST_DUE" || subscription.status === "CANCELED") ? Math.max(0,7-Math.floor((Date.now()-new Date(subscription.currentPeriodEnd).getTime())/86400000)) + " grace day(s) left" : Math.max(0,Math.ceil((new Date(subscription.currentPeriodEnd).getTime()-Date.now())/86400000)) + " day(s) remaining"}` : " · No scheduled expiry"}</p>
           {subscription.cancelAtPeriodEnd ? <div className="billing-alert info"><span>Cancellation is scheduled. Your workspace remains active until {subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "the end of the paid period"}.</span><button type="button" className="btn primary" onClick={()=>void changeSubscriptionAction("resume")} disabled={subscriptionActionBusy}>{subscriptionActionBusy ? "Saving…" : "Keep subscription"}</button></div> : <button type="button" className="btn" onClick={()=>void changeSubscriptionAction("cancel")} disabled={subscriptionActionBusy || subscription.status!=="ACTIVE" || !subscription.currentPeriodEnd}>Schedule cancellation</button>}
           {subscription.pendingPlan && <div className="billing-alert info"><span>Downgrade to <strong>{subscription.pendingPlan.name}</strong> is scheduled for {subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "the next billing period"}. {Number(subscription.pendingPlan.monthlyPrice ?? 0) === 0 && Number(subscription.pendingPlan.yearlyPrice ?? 0) === 0 ? "The free plan will activate automatically at the period boundary." : "The new plan activates after its renewal invoice is paid."}</span></div>}
           {!subscription.cancelAtPeriodEnd && !subscription.pendingPlan && <div className="billing-upgrade-controls">
@@ -273,8 +290,8 @@ export default function BillingSection({ canManage, organizationId, companyName,
           </div>}
         </div>}
       </div>
-      <div className="billing-panel">
-        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div><button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice||!!openInvoice||!!(subscription?.pendingPlan&&subscription.currentPeriodEnd&&new Date(subscription.currentPeriodEnd)>new Date())}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {openInvoice?"Resolve existing invoice first":selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
+      <div className="billing-panel" id="billing-payment-panel">
+        <div className="billing-panel-title"><div><h3>Invoices & plan upgrades</h3><p>Your selected plan activates only after verified payment confirmation.</p></div>{invoices.some(invoice=>invoice.status==="PAID") && <button type="button" className="billing-print" onClick={printAllReceipts}>Download all receipts (PDF)</button>}<button className="btn primary" onClick={()=>void requestInvoice()} disabled={issuing||!profile.legalName||!profile.billingEmail||!canGenerateInvoice||!!openInvoice||!!(subscription?.pendingPlan&&subscription.currentPeriodEnd&&new Date(subscription.currentPeriodEnd)>new Date())}>{issuing?<LoaderCircle className="spin" size={16}/>:<FileText size={16}/>} {openInvoice?"Resolve existing invoice first":selectedPlan?.id===currentPlanId?"Generate renewal invoice":"Request upgrade invoice"}</button></div>
         <div className="billing-upgrade-controls">
           <label>Plan<select value={selectedPlan?.id ?? ""} onChange={e=>onSelectPlan(e.target.value)}>{availablePlans.map(plan=><option key={plan.id} value={plan.id}>{plan.name} · {plan.monthlyPrice===null?"Custom":money(plan.currency,plan.monthlyPrice)+"/month"}</option>)}</select></label>
           <label>Billing interval<select value={billingInterval} onChange={e=>setBillingInterval(e.target.value as "MONTHLY"|"YEARLY")}><option value="MONTHLY">Monthly</option><option value="YEARLY" disabled={!selectedPlan?.yearlyPrice}>Yearly</option></select></label>
@@ -293,10 +310,10 @@ export default function BillingSection({ canManage, organizationId, companyName,
                   <p><strong>Choose how to pay</strong><br/><small>{invoice.invoiceNumber} · {money(invoice.currency, invoice.total)}</small></p>
                   {manualPaymentNumber ? <div className="billing-pay-method">
                     <strong>M-Pesa · Send Money</strong>
-                    <span>Send the exact amount to <strong>{manualPaymentNumber}</strong>. After sending, enter the confirmation code below.</span>
-                    <input type="text" inputMode="text" autoCapitalize="characters" autoComplete="off" aria-label={`M-Pesa confirmation code for ${invoice.invoiceNumber}`} value={manualReferences[invoice.id] ?? ""} onChange={event=>setManualReferences(current=>({...current,[invoice.id]:event.target.value.toUpperCase()}))} placeholder="M-Pesa confirmation code" maxLength={16}/>
-                    <button type="button" className="billing-pay-button" onClick={()=>void submitManualPayment(invoice)} disabled={payingInvoiceId===invoice.id}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Submit payment</button>
-                    <small>Payment remains pending until an administrator verifies the transfer.</small>
+                    <span>Send the exact amount to <strong>{manualPaymentNumber}</strong>. Then paste the complete M-Pesa confirmation SMS below, including the transaction code, amount, recipient and date.</span>
+                    <textarea rows={5} maxLength={2000} aria-label={`Full M-Pesa confirmation SMS for ${invoice.invoiceNumber}`} value={manualReferences[invoice.id] ?? ""} onChange={event=>setManualReferences(current=>({...current,[invoice.id]:event.target.value}))} placeholder="Paste the entire M-Pesa confirmation message here…" />
+                    <button type="button" className="billing-pay-button" onClick={()=>void submitManualPayment(invoice)} disabled={payingInvoiceId===invoice.id || (manualReferences[invoice.id] ?? "").trim().length<30}>{payingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Submit full confirmation</button>
+                    <small>Do not submit only the transaction code. The full SMS is shown to Nexora's platform administrator for independent verification. A pasted message does not itself prove payment.</small>
                   </div> : <span>M-Pesa transfer instructions are not configured. Contact Nexora support.</span>}
                   <div className="billing-pay-method">
                     <strong>Pesapal · Hosted checkout</strong>
@@ -309,9 +326,11 @@ export default function BillingSection({ canManage, organizationId, companyName,
                 {pesapalPending && !methodOpen && <button type="button" className="billing-reconcile-button" onClick={()=>void reconcilePesapalInvoice(invoice)} disabled={reconcilingInvoiceId===invoice.id}>{reconcilingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:<RefreshCw size={14}/>}Check Pesapal payment</button>}
                 {canCloseLegacy && <button type="button" className="billing-reconcile-button" onClick={()=>void closeLegacyInvoice(invoice)} disabled={closingInvoiceId===invoice.id}>{closingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Close old invoice</button>}
               </div>;
-            })()}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
+            })()}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> {invoice.status === "PAID" ? "Receipt" : "Invoice"}</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
         <p className="billing-note">Select Pay Now on an unpaid KES invoice to choose an available payment method. Manual M-Pesa transfers require independent administrator verification; Pesapal and Daraja payments are activated only after provider status verification. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
     </>}
+    {showBillingSetupPrompt && <div className="billing-modal-backdrop"><section className="billing-modal" role="dialog" aria-modal="true" aria-labelledby="billing-setup-title"><h3 id="billing-setup-title">Complete your billing details</h3><p>Before generating an invoice, add your organization's billing name and contact details in Settings. You can edit them there at any time.</p><button type="button" className="btn primary" onClick={()=>{setShowBillingSetupPrompt(false);window.dispatchEvent(new Event("nexora:open-billing-settings"));}}>Open Billing & payment settings</button><button type="button" className="btn secondary" onClick={()=>setShowBillingSetupPrompt(false)}>Remind me later</button></section></div>}
+    {receiptInvoice && <div className="billing-modal-backdrop"><section className="billing-modal" role="dialog" aria-modal="true" aria-labelledby="billing-receipt-title"><span className="billing-receipt-mark"><CheckCircle2 size={26}/></span><h3 id="billing-receipt-title">Payment verified</h3><p>Your payment for invoice <strong>{receiptInvoice.invoiceNumber}</strong> has been verified and recorded.</p><p><strong>{money(receiptInvoice.currency,receiptInvoice.total)}</strong> · {receiptInvoice.paidAt ? new Date(receiptInvoice.paidAt).toLocaleString("en-KE") : "Verified"}</p><button type="button" className="btn primary" onClick={()=>{printInvoice(receiptInvoice);setReceiptInvoice(null);}}>View / download receipt</button><button type="button" className="btn secondary" onClick={()=>setReceiptInvoice(null)}>Close</button></section></div>}
   </section>;
 }

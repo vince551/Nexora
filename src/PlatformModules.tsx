@@ -3,7 +3,7 @@ import { Activity, Building2, CreditCard, ReceiptText, RefreshCw, Server, Shield
 import { apiRequest } from "./lib/api";
 import { CompanyIdentity } from "./Identity";
 
-type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; organization:{name:string;logoData?:string|null;slug:string}; plan:{id:string;name:string} };
+type Subscription = { id:string; status:string; billingInterval:string; trialEndsAt:string|null; currentPeriodEnd:string|null; organization:{name:string;logoData?:string|null;slug:string;billingProfile:{billingEmail:string;billingPhone:string;billingContactName:string}|null;memberships:Array<{user:{name:string;email:string}}>}; plan:{id:string;name:string} };
 type Plan = {id:string;code:string;name:string};
 type MoneyByCurrency = Array<{currency:string;amount:number}>;
 type Analytics = { generatedAt:string; totals:{organizations:number;users:number;employees:number;suspendedOrganizations:number;suspendedUsers:number;newOrganizations:number;newUsers:number}; revenue:{mrrByCurrency:MoneyByCurrency;arrByCurrency:MoneyByCurrency;collected30dByCurrency:MoneyByCurrency;outstandingByCurrency:MoneyByCurrency;overdueByCurrency:MoneyByCurrency}; subscriptionsByStatus:Array<{status:string;count:number}>; subscriptionsByPlan:Array<{plan:string;code:string;count:number}> };
@@ -26,6 +26,8 @@ export default function PlatformModules({activePage}:{activePage:string}) {
   const [entity,setEntity]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState("");
+  const [reminderBusy,setReminderBusy]=useState("");
+  const [reminderResult,setReminderResult]=useState<Record<string,{status:string;error?:string;phoneNumber?:string;message?:string}>>({});
 
   async function load() {
     const [a,l,p]=await Promise.all([
@@ -59,6 +61,14 @@ export default function PlatformModules({activePage}:{activePage:string}) {
     catch(e){setError(e instanceof Error?e.message:"Subscription update failed.");}
     finally{setBusy("");}
   }
+  async function sendRenewalReminder(item:Subscription) {
+    setReminderBusy(item.id);setError("");
+    try {
+      const result=await apiRequest<{emailStatus:string;emailError?:string|null;phoneNumber:string;message:string}>(`/api/platform/subscriptions/${item.id}/remind`,{method:"POST"});
+      setReminderResult(current=>({...current,[item.id]:{status:result.emailStatus,error:result.emailError??undefined,phoneNumber:result.phoneNumber,message:result.message}}));
+    } catch(cause) { setError(cause instanceof Error?cause.message:"Could not send the renewal reminder."); }
+    finally { setReminderBusy(""); }
+  }
   const visibleSubscriptions=useMemo(()=>subscriptions,[subscriptions]);
   const visibleLogs=useMemo(()=>logs.filter(l=>(!entity||l.entityType===entity)&&[l.action,l.entityType,l.entityId,l.actorUserId,l.reason||""].some(v=>v.toLowerCase().includes(auditSearch.toLowerCase()))),[logs,entity,auditSearch]);
 
@@ -67,9 +77,9 @@ export default function PlatformModules({activePage}:{activePage:string}) {
     {activePage === "subscriptions" && <>
     <section className="platform-section" id="platform-subscriptions">
       <div className="platform-section-head"><div><h2>Subscription management</h2><p>Manage subscription lifecycle, assign plans and review trial or payment status. M-Pesa collection is currently sandbox-only.</p></div><label className="platform-search"><input value={search} onChange={e=>{setSearch(e.target.value);setSubscriptionPage(1)}} placeholder="Search all workspaces…"/></label></div>
-      <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Workspace</th><th>Plan</th><th>Status</th><th>Billing</th><th>Trial ends</th><th>Plan / status</th></tr></thead><tbody>
-        {visibleSubscriptions.map(item=><tr key={item.id}><td><CompanyIdentity name={item.organization.name} logoData={item.organization.logoData} subtitle={item.organization.slug} /></td><td>{item.plan.name}</td><td>{item.status.replaceAll("_"," ")}</td><td>{item.billingInterval}</td><td>{item.trialEndsAt?new Date(item.trialEndsAt).toLocaleDateString():"—"}</td><td><div className="platform-user-actions"><select aria-label={"Change plan for "+item.organization.name} disabled={busy===item.id} value={item.plan.id} onChange={e=>void changeStatus(item,{planId:e.target.value})}>{plans.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><select aria-label={"Change status for "+item.organization.name} value={item.status} disabled={busy===item.id} onChange={e=>void changeStatus(item,{status:e.target.value})}>{["ACTIVE","TRIALING","PAST_DUE","CANCELED","EXPIRED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></div></td></tr>)}
-        {!visibleSubscriptions.length&&<tr><td colSpan={6} className="platform-empty">{subscriptionLoading?"Loading subscriptions…":"No subscriptions found."}</td></tr>}
+      <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Workspace</th><th>Plan</th><th>Status</th><th>Billing</th><th>Countdown</th><th>Renewal contact</th><th>Plan / status</th></tr></thead><tbody>
+        {visibleSubscriptions.map(item=>{const days=item.currentPeriodEnd?Math.ceil((new Date(item.currentPeriodEnd).getTime()-Date.now())/86400000):null;const reminder=reminderResult[item.id];const phone=item.organization.billingProfile?.billingPhone||"";const smsHref=reminder?.message&&phone?`sms:${phone.replace(/[^+0-9]/g,"")}?body=${encodeURIComponent(reminder.message)}`:null;return <tr key={item.id}><td><CompanyIdentity name={item.organization.name} logoData={item.organization.logoData} subtitle={item.organization.slug} /></td><td>{item.plan.name}</td><td>{item.status.replaceAll("_"," ")}</td><td>{item.billingInterval}</td><td>{days===null?"No expiry":(item.status==="PAST_DUE"||item.status==="CANCELED")?`Grace: ${Math.max(0,7-Math.floor((Date.now()-new Date(item.currentPeriodEnd!).getTime())/86400000))} days left`:days>1?`${days} days left`:days===1?"1 day left":days===0?"Ends today":`${Math.abs(days)} days overdue`}{item.currentPeriodEnd&&<small>{new Date(item.currentPeriodEnd).toLocaleDateString()}</small>}</td><td><div className="platform-user-actions"><button type="button" className="platform-org-action reactivate" disabled={reminderBusy===item.id} onClick={()=>void sendRenewalReminder(item)}>{reminderBusy===item.id?"Sending…":"Email reminder"}</button>{smsHref&&<a className="platform-org-action" href={smsHref}>Prepare SMS</a>}</div>{reminder&&<small>{reminder.status==="sent"?"Email sent":reminder.status==="not_configured"?"Email not configured":reminder.error||"Email failed"}</small>}{phone&&<small>{phone}</small>}</td><td><div className="platform-user-actions"><select aria-label={"Change plan for "+item.organization.name} disabled={busy===item.id} value={item.plan.id} onChange={e=>void changeStatus(item,{planId:e.target.value})}>{plans.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><select aria-label={"Change status for "+item.organization.name} value={item.status} disabled={busy===item.id} onChange={e=>void changeStatus(item,{status:e.target.value})}>{["ACTIVE","TRIALING","PAST_DUE","CANCELED","EXPIRED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></div></td></tr>})}
+        {!visibleSubscriptions.length&&<tr><td colSpan={7} className="platform-empty">{subscriptionLoading?"Loading subscriptions…":"No subscriptions found."}</td></tr>}
       </tbody></table></div>
       <div className="platform-pagination"><span>{subscriptionLoading?"Loading subscriptions…":"Showing "+(subscriptions.length?((subscriptionPage-1)*subscriptionPagination.limit+1):0)+"–"+Math.min(subscriptionPage*subscriptionPagination.limit,subscriptionPagination.total)+" of "+subscriptionPagination.total+" subscriptions"}</span><div><button type="button" disabled={subscriptionLoading||subscriptionPage<=1} onClick={()=>setSubscriptionPage(page=>Math.max(1,page-1))}>Previous</button><strong>Page {subscriptionPagination.page} of {subscriptionPagination.pages}</strong><button type="button" disabled={subscriptionLoading||subscriptionPage>=subscriptionPagination.pages} onClick={()=>setSubscriptionPage(page=>Math.min(subscriptionPagination.pages,page+1))}>Next</button></div></div>
     </section>

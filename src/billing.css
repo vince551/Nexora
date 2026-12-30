@@ -47,3 +47,12 @@
 .billing-pay-method>strong{color:#172033;font-size:12px}
 .billing-pay-method>span{white-space:normal}
 .billing-pay-method>small{color:#64748b;font-size:10px}
+
+
+.billing-modal-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:18px;background:rgba(15,23,42,.58);backdrop-filter:blur(5px)}
+.billing-modal{position:relative;width:min(100%,440px);display:grid;gap:13px;padding:24px;border:1px solid #dbe4ef;border-radius:18px;background:#fff;color:#172033;box-shadow:0 24px 80px rgba(15,23,42,.28)}
+.billing-modal h3{margin:0;color:#142747;font-size:19px}
+.billing-modal p{margin:0;color:#64748b;font-size:13px;line-height:1.6}
+.billing-modal .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px}
+.billing-receipt-mark{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#ecfdf5;color:#059669}
+.billing-settings-card{margin:0}

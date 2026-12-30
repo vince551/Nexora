@@ -11,7 +11,7 @@ type User = { id: string; name: string; email: string; profileImageData?: string
 type PlatformUser = { id: string; name: string; email: string; profileImageData?: string | null; createdAt: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null; isPlatformAdmin: boolean; membershipsCount: number; employeeLinksCount: number; memberships: Array<{ role: string; organization: { id: string; name: string; logoData?: string | null; slug: string } }> };
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; currency: string; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown>; subscribers: number }>; recentOrganizations: Organization[] };
 type Organization = { id: string; name: string; logoData?: string | null; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
-type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; organization: { id: string; name: string; logoData?: string | null; slug: string }; payments: Array<{ id: string; amount: string; provider: string; status: string; providerReference: string | null; metadata?: Record<string, unknown> | null; createdAt: string }> };
+type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; billingSnapshot?: { legalName?: string; billingEmail?: string; billingPhone?: string }; organization: { id: string; name: string; logoData?: string | null; slug: string }; payments: Array<{ id: string; amount: string; provider: string; status: string; providerReference: string | null; metadata?: Record<string, unknown> | null; createdAt: string }> };
 type Pagination = { page: number; limit: number; total: number; pages: number };
 
 export default function PlatformPortal() {
@@ -23,6 +23,8 @@ export default function PlatformPortal() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
   const [billingInvoices, setBillingInvoices] = useState<PlatformInvoice[]>([]);
+  const [paymentAlertId, setPaymentAlertId] = useState<string | null>(null);
+  const [dismissedPaymentIds, setDismissedPaymentIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
   const [organizationPage, setOrganizationPage] = useState(1);
@@ -78,6 +80,12 @@ export default function PlatformPortal() {
     setPlanDrafts(Object.fromEntries(summary.plans.map(plan => [plan.id, { monthlyPrice: plan.monthlyPrice ?? "", yearlyPrice: plan.yearlyPrice ?? "" }])));
     setBillingInvoices(billing.invoices);
   }
+
+  useEffect(() => {
+    if (!user) return;
+    const refresh = window.setInterval(() => { void loadPortal().catch(() => undefined); }, 30000);
+    return () => window.clearInterval(refresh);
+  }, [user]);
 
   useEffect(() => {
     if (!user || !["organizations", "users"].includes(activePage)) return;
@@ -146,6 +154,15 @@ export default function PlatformPortal() {
       const bDate = b.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA")?.createdAt ?? "";
       return bDate.localeCompare(aDate);
     });
+
+  useEffect(() => {
+    const activeIds = new Set(pendingManualInvoices.map(invoice => invoice.id));
+    if (paymentAlertId && !activeIds.has(paymentAlertId)) setPaymentAlertId(null);
+    if (!paymentAlertId) {
+      const next = pendingManualInvoices.find(invoice => !dismissedPaymentIds.includes(invoice.id));
+      if (next) setPaymentAlertId(next.id);
+    }
+  }, [billingInvoices, dismissedPaymentIds, paymentAlertId]);
 
   async function recordInvoicePayment(invoice: PlatformInvoice) {
     if (invoice.status === "PAID" || invoice.status === "VOID") return;
@@ -297,6 +314,29 @@ export default function PlatformPortal() {
       {["subscriptions", "analytics", "health", "audit"].includes(activePage) && <Suspense fallback={<section className="platform-section"><p className="platform-muted">Loading administration module…</p></section>}><PlatformModules activePage={activePage} /></Suspense>}
       <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
     </div>
+    {paymentAlertId && (() => {
+      const invoice = pendingManualInvoices.find(item => item.id === paymentAlertId);
+      const submission = invoice?.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA");
+      if (!invoice || !submission) return null;
+      const fullMessage = typeof submission.metadata?.fullMessage === "string" ? submission.metadata.fullMessage : "No full confirmation SMS was stored for this older submission.";
+      return <div className="platform-payment-alert-wrap">
+        <section className="platform-payment-alert" role="dialog" aria-modal="false" aria-labelledby="platform-payment-alert-title">
+          <div className="platform-payment-alert-head"><span className="platform-payment-alert-kicker">NEW PAYMENT SUBMISSION</span><button type="button" aria-label="Review later" onClick={() => { setDismissedPaymentIds(ids => [...ids, invoice.id]); setPaymentAlertId(null); }}>×</button></div>
+          <h2 id="platform-payment-alert-title">M-Pesa payment needs review</h2>
+          <p><strong>{invoice.billingSnapshot?.legalName || invoice.organization.name}</strong> · {invoice.invoiceNumber}</p>
+          <p className="platform-payment-alert-contact">{invoice.billingSnapshot?.billingEmail || "Billing email not provided"}{invoice.billingSnapshot?.billingPhone ? " · "+invoice.billingSnapshot.billingPhone : ""}</p>
+          <div className="platform-payment-alert-facts"><span>Amount expected<strong>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}</strong></span><span>Transaction code<strong>{submission.providerReference || "Not extracted"}</strong></span><span>Submitted<strong>{new Date(submission.createdAt).toLocaleString()}</strong></span></div>
+          <label>Customer's complete confirmation SMS<textarea readOnly rows={6} value={fullMessage}/></label>
+          <p className="platform-payment-alert-note">This message is customer-submitted evidence only. Check the receiving M-Pesa account and confirm the amount actually arrived before approving.</p>
+          <div className="platform-payment-alert-actions">
+            <button type="button" onClick={() => { setDismissedPaymentIds(ids => [...ids, invoice.id]); setPaymentAlertId(null); }}>Review Later</button>
+            <button type="button" className="reactivate" disabled={actionBusy===invoice.id || invoice.status==="PAID" || invoice.status==="VOID"} onClick={() => { void recordInvoicePayment(invoice); }}>Verify & Approve</button>
+            <button type="button" className="reject" disabled={actionBusy===invoice.id} onClick={() => { void rejectInvoicePayment(invoice); }}>Reject</button>
+          </div>
+          <small>The pending item remains in the Billing verification queue when you close this alert.</small>
+        </section>
+      </div>;
+    })()}
   </main>;
 }
 
