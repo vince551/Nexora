@@ -310,7 +310,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
                 {canCloseLegacy && <button type="button" className="billing-reconcile-button" onClick={()=>void closeLegacyInvoice(invoice)} disabled={closingInvoiceId===invoice.id}>{closingInvoiceId===invoice.id?<LoaderCircle className="spin" size={14}/>:null}Close old invoice</button>}
               </div>;
             })()}</td><td><button className="billing-print" onClick={()=>printInvoice(invoice)}><Download size={15}/> Print</button></td></tr>)}</tbody></table></div> : <div className="billing-empty">No invoices yet. Save your billing details, then generate an invoice for your paid plan.</div>}
-        <p className="billing-note">You can pay through Pesapal checkout or use the manual M-Pesa transfer instructions when available. Manual transfers require independent administrator verification; Pesapal and Daraja payments are activated only after provider status verification. Invoice tax is currently set to zero and is not a tax calculation.</p>
+        <p className="billing-note">Select Pay Now on an unpaid KES invoice to choose an available payment method. Manual M-Pesa transfers require independent administrator verification; Pesapal and Daraja payments are activated only after provider status verification. Invoice tax is currently set to zero and is not a tax calculation.</p>
       </div>
     </>}
   </section>;
