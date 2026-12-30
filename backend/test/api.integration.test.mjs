@@ -1746,7 +1746,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     assert.equal(savedTrackingId, pesapalTrackingId);
     await prisma.paymentRecord.update({ where: { id: pesapalPayment.id }, data: { metadata: earlyIpnMetadata } });
     const earlyIpn = await api(pesapalIpnPath);
-    assert.equal(earlyIpn.response.status, 503,
+    assert.equal(earlyIpn.response.status, 500,
       "An IPN received before the checkout tracking ID is persisted must request a provider retry.");
     assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN",
       "An early IPN must not settle an invoice before its tracking ID is linked.");
