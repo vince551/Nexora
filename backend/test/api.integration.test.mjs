@@ -1745,7 +1745,20 @@ test("health check, request protections, tenant isolation, asset custody and rol
     assert.equal(pendingIpn.response.status, 200);
     assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN",
       "A pending Pesapal status must never activate a subscription.");
+    const pendingReconciliation = await api(`/api/billing/invoices/${pesapalInvoice.id}/reconcile-pesapal`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+    });
+    assert.equal(pendingReconciliation.response.status, 200);
+    assert.equal(pendingReconciliation.data.pending, true,
+      "Manual reconciliation must preserve a provider-confirmed pending state.");
+    assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN");
     pesapalStatusCode = 1;
+    const successfulReconciliation = await api(`/api/billing/invoices/${pesapalInvoice.id}/reconcile-pesapal`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+    });
+    assert.equal(successfulReconciliation.response.status, 200);
+    assert.equal(successfulReconciliation.data.confirmed, true,
+      "Manual reconciliation must settle only after independent provider confirmation.");
     const completedIpn = await api(pesapalIpnPath);
     assert.equal(completedIpn.response.status, 200);
     assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "PAID");
