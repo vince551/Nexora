@@ -1,7 +1,7 @@
 name: Nexora CI
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main, "feature/**", "fixes/prelaunch-hardening"]
   pull_request:
     branches: [main]
 jobs:

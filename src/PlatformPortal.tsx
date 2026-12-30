@@ -10,7 +10,7 @@ type User = { id: string; name: string; email: string; profileImageData?: string
 type PlatformUser = { id: string; name: string; email: string; profileImageData?: string | null; createdAt: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null; isPlatformAdmin: boolean; membershipsCount: number; employeeLinksCount: number; memberships: Array<{ role: string; organization: { id: string; name: string; logoData?: string | null; slug: string } }> };
 type Overview = { metrics: { organizations: number; users: number; employees: number; activeSubscriptions: number }; plans: Array<{ id: string; code: string; name: string; isActive: boolean; monthlyPrice: string | null; yearlyPrice: string | null; maxEmployees: number | null; maxStorageMb: number | null; features: Record<string, unknown>; subscribers: number }>; recentOrganizations: Organization[] };
 type Organization = { id: string; name: string; logoData?: string | null; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
-type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; organization: { id: string; name: string; logoData?: string | null; slug: string }; payments: Array<{ id: string; amount: string; provider: string; providerReference: string | null; metadata?: Record<string, unknown> | null; createdAt: string }> };
+type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; organization: { id: string; name: string; logoData?: string | null; slug: string }; payments: Array<{ id: string; amount: string; provider: string; status: string; providerReference: string | null; metadata?: Record<string, unknown> | null; createdAt: string }> };
 type Pagination = { page: number; limit: number; total: number; pages: number };
 
 export default function PlatformPortal() {
@@ -114,16 +114,24 @@ export default function PlatformPortal() {
 
   const visibleOrganizations = organizations;
   const visibleUsers = platformUsers;
+  const pendingManualInvoices = billingInvoices
+    .filter(invoice => invoice.payments.some(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA"))
+    .sort((a, b) => {
+      const aDate = a.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA")?.createdAt ?? "";
+      const bDate = b.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA")?.createdAt ?? "";
+      return bDate.localeCompare(aDate);
+    });
 
   async function recordInvoicePayment(invoice: PlatformInvoice) {
     if (invoice.status === "PAID" || invoice.status === "VOID") return;
-    const reference = window.prompt("Enter the verified M-Pesa / bank / card reference for " + invoice.invoiceNumber + ":");
+    const submission = invoice.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA");
+    const reference = submission?.providerReference ?? window.prompt("Enter the independently verified M-Pesa / bank / card reference for " + invoice.invoiceNumber + ":");
     if (!reference) return;
-    const amount = window.prompt("Confirm the exact payment amount in " + invoice.currency + ":", invoice.total);
+    const amount = window.prompt("Confirm the exact amount actually received in " + invoice.currency + ":", invoice.total);
     if (amount === null) return;
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) { setActionError("Enter a valid payment amount."); return; }
-    const notes = window.prompt("Add a verification note (optional):") ?? "";
+    const notes = window.prompt("Add a verification note (optional):", submission ? "Verified against the M-Pesa transaction on the receiving phone." : "") ?? "";
     setActionBusy(invoice.id); setActionError("");
     try {
       await apiRequest("/api/platform/billing/invoices/" + invoice.id + "/record-payment", {
@@ -131,6 +139,22 @@ export default function PlatformPortal() {
       });
       await loadPortal();
     } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not record the payment."); }
+    finally { setActionBusy(null); }
+  }
+
+  async function rejectInvoicePayment(invoice: PlatformInvoice) {
+    const submission = invoice.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA");
+    if (!submission?.providerReference) return;
+    const reason = window.prompt("Reason for rejecting M-Pesa reference " + submission.providerReference + ":");
+    if (reason === null) return;
+    if (reason.trim().length < 5) { setActionError("Provide a rejection reason of at least 5 characters."); return; }
+    setActionBusy(invoice.id); setActionError("");
+    try {
+      await apiRequest("/api/platform/billing/invoices/" + invoice.id + "/reject-payment", {
+        method: "POST", body: JSON.stringify({ providerReference: submission.providerReference, reason: reason.trim() }),
+      });
+      await loadPortal();
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not reject the payment submission."); }
     finally { setActionBusy(null); }
   }
   async function changeUserStatus(account: PlatformUser) {
@@ -204,7 +228,23 @@ export default function PlatformPortal() {
       <section className="platform-section" id="platform-plans"><div className="platform-section-head"><div><h2>Configured subscription plans</h2><p>Plan capacity, feature entitlements, pricing and current subscriber counts.</p></div></div><div className="platform-plan-grid">{overview.plans.map(plan=><article className="platform-plan" key={plan.id}><div><span className="platform-plan-code">{plan.code}</span><span className={`platform-status ${plan.isActive?"active":"inactive"}`}>{plan.isActive?"Active":"Inactive"}</span></div><h3>{plan.name}</h3><p>{plan.subscribers} workspace{plan.subscribers===1?"":"s"} assigned</p><p>{plan.maxEmployees===null?"Unlimited employees":`Up to ${plan.maxEmployees} employees`} · {plan.maxStorageMb===null?"Unlimited storage":plan.maxStorageMb>=1024?`${(plan.maxStorageMb/1024).toFixed(plan.maxStorageMb%1024?1:0)} GB storage`:`${plan.maxStorageMb} MB storage`}</p><div className="platform-prices"><strong>{plan.monthlyPrice===null?"Custom":`KES ${Number(plan.monthlyPrice).toLocaleString()}`}</strong><span>/ month</span></div>{plan.yearlyPrice!==null&&<p>KES {Number(plan.yearlyPrice).toLocaleString()} / year</p>}<small>{Object.entries(plan.features).filter(([key,value])=>["employeeSelfService","recruitment","shiftScheduling","timesheets","advancedAttendance","payroll","payslips","performance","documents","onboarding","offboarding","assets","auditLogs"].includes(key)&&(value===true||(typeof value==="string"&&value!=="none"))).length} available modules</small></article>)}</div></section>
       </>}
       {activePage === "billing" && <>
-      <section className="platform-section" id="platform-billing"><div className="platform-section-head"><div><h2>Billing & invoices</h2><p>Review customer invoices and record payments only after independently verifying the transaction.</p></div></div><div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Issued / Due</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>{billingInvoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.payments.length} payment record{invoice.payments.length===1?"":"s"}</small>{invoice.payments.slice(0,2).map(payment=><small key={payment.id}>{payment.provider}: {payment.providerReference || (typeof payment.metadata?.api_ref==="string"?payment.metadata.api_ref:"Awaiting reference")}</small>)}</td><td><CompanyIdentity name={invoice.organization.name} logoData={invoice.organization.logoData} subtitle={invoice.organization.slug} /></td><td>{new Date(invoice.issueDate).toLocaleDateString()}<small>Due {new Date(invoice.dueDate).toLocaleDateString()}</small></td><td>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}</td><td><span className={"platform-status " + (invoice.status==="PAID"?"active":invoice.status==="VOID"?"inactive":"pending")}>{invoice.status}</span></td><td><button className="platform-org-action reactivate" disabled={actionBusy===invoice.id||invoice.status==="PAID"||invoice.status==="VOID"} onClick={()=>void recordInvoicePayment(invoice)}>{actionBusy===invoice.id?"Saving…":"Record verified payment"}</button></td></tr>)}{!billingInvoices.length&&<tr><td colSpan={6} className="platform-empty">No invoices have been generated yet.</td></tr>}</tbody></table></div></section>
+      <section className="platform-section" id="platform-billing">
+        <div className="platform-section-head"><div><h2>Billing & invoices</h2><p>Review customer invoices and record payments only after independently verifying the transaction.</p></div><span className="platform-status pending">{pendingManualInvoices.length} awaiting verification</span></div>
+        {actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}
+        <section className="platform-section" aria-label="Pending manual M-Pesa verification">
+          <div className="platform-section-head"><div><h3>Manual M-Pesa verification queue</h3><p>Match each confirmation code against the receiving M-Pesa account before approving. A customer-submitted code alone is not proof of payment.</p></div></div>
+          <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Invoice / Reference</th><th>Customer</th><th>Submitted</th><th>Amount to verify</th><th>Review</th></tr></thead><tbody>
+            {pendingManualInvoices.map(invoice => { const submission = invoice.payments.find(payment => payment.provider === "MANUAL" && payment.status === "PENDING" && payment.metadata?.provider === "MANUAL_MPESA"); return <tr key={"manual-"+invoice.id}>
+              <td><strong>{invoice.invoiceNumber}</strong><small>{submission?.providerReference || "Reference missing"}</small></td>
+              <td><CompanyIdentity name={invoice.organization.name} logoData={invoice.organization.logoData} subtitle={invoice.organization.slug}/></td>
+              <td>{submission ? new Date(submission.createdAt).toLocaleString() : "—"}</td>
+              <td>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}<small>Confirm exact amount received</small></td>
+              <td><div className="platform-user-actions"><button className="platform-org-action reactivate" disabled={actionBusy===invoice.id||invoice.status==="PAID"||invoice.status==="VOID"} onClick={()=>void recordInvoicePayment(invoice)}>{actionBusy===invoice.id?"Saving…":"Verify & approve"}</button><button className="platform-org-action" disabled={actionBusy===invoice.id} onClick={()=>void rejectInvoicePayment(invoice)}>Reject</button></div></td>
+            </tr>; })}
+            {!pendingManualInvoices.length&&<tr><td colSpan={5} className="platform-empty">No customer M-Pesa submissions are waiting for review.</td></tr>}
+          </tbody></table></div>
+        </section>
+        <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Issued / Due</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>{billingInvoices.map(invoice=><tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong><small>{invoice.payments.length} payment record{invoice.payments.length===1?"":"s"}</small>{invoice.payments.slice(0,3).map(payment=><small key={payment.id}>{payment.provider} · {payment.status}: {payment.providerReference || (typeof payment.metadata?.api_ref==="string"?payment.metadata.api_ref:"Awaiting reference")}</small>)}</td><td><CompanyIdentity name={invoice.organization.name} logoData={invoice.organization.logoData} subtitle={invoice.organization.slug} /></td><td>{new Date(invoice.issueDate).toLocaleDateString()}<small>Due {new Date(invoice.dueDate).toLocaleDateString()}</small></td><td>{invoice.currency} {Number(invoice.total).toLocaleString("en-KE",{minimumFractionDigits:2})}</td><td><span className={"platform-status " + (invoice.status==="PAID"?"active":invoice.status==="VOID"?"inactive":"pending")}>{invoice.status}</span></td><td><div className="platform-user-actions"><button className="platform-org-action reactivate" disabled={actionBusy===invoice.id||invoice.status==="PAID"||invoice.status==="VOID"} onClick={()=>void recordInvoicePayment(invoice)}>{actionBusy===invoice.id?"Saving…":invoice.payments.some(payment=>payment.provider==="MANUAL"&&payment.status==="PENDING"&&payment.metadata?.provider==="MANUAL_MPESA")?"Verify submitted payment":"Record verified payment"}</button>{invoice.payments.some(payment=>payment.provider==="MANUAL"&&payment.status==="PENDING"&&payment.metadata?.provider==="MANUAL_MPESA")&&<button className="platform-org-action" disabled={actionBusy===invoice.id} onClick={()=>void rejectInvoicePayment(invoice)}>Reject submission</button>}</div></td></tr>)}{!billingInvoices.length&&<tr><td colSpan={6} className="platform-empty">No invoices have been generated yet.</td></tr>}</tbody></table></div></section>
       </>}
       <PlatformModules activePage={activePage} />
       <footer className="platform-footer">Nexora Platform Control <span>•</span> Administrative actions are recorded and permission-checked by the API.</footer>
