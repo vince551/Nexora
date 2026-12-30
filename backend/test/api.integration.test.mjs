@@ -455,7 +455,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   } });
   const rejectionSubmission = await api(`/api/billing/invoices/${rejectionInvoice.id}/submit-manual-payment`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { providerReference: "CIREJECT001" },
+    body: { fullMessage: "CIREJECT001 Confirmed. Ksh 2,499.00 sent to 0712345678 on 30/12/2026 at 10:00 AM. New M-PESA balance is Ksh 1,000.00." },
   });
   assert.equal(rejectionSubmission.response.status, 201, JSON.stringify(rejectionSubmission.data));
   const subscriptionBeforeRejection = await prisma.organizationSubscription.findUnique({
