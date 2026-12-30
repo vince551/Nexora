@@ -265,7 +265,7 @@ const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(as
   if (subscription.isGrandfathered) return next();
   const now = new Date();
   const trialExpired = subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now;
-  const canceledAndEnded = subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now);
+  const canceledAndEnded = subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || now > new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000));
   const paidPeriodExpired = subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now;
   if (subscription.status === "EXPIRED" || trialExpired || paidPeriodExpired || canceledAndEnded) {
     return res.status(402).json({
@@ -2088,7 +2088,7 @@ app.get("/api/entitlements", requireAuth, requireOrganization, asyncRoute(async 
   const now = new Date();
   const expired = subscription.status === "EXPIRED" ||
     (subscription.status === "TRIALING" && !!subscription.trialEndsAt && subscription.trialEndsAt <= now) ||
-    (subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now)) ||
+    (subscription.status === "CANCELED" && (!subscription.currentPeriodEnd || now > new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000))) ||
     (subscription.status === "ACTIVE" && !!subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now);
   const featureAccess = Object.fromEntries(Object.entries(features).map(([key, value]) => [key, !expired && (subscription.isGrandfathered || featureValueEnabled(value))]));
   return res.json({ success: true, plan: { code: subscription.plan.code, name: subscription.plan.name }, status: subscription.status, isGrandfathered: subscription.isGrandfathered, features, featureAccess });
