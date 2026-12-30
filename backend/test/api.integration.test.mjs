@@ -399,7 +399,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(paymentInstructions.data.phoneNumber, "+254712345678");
   const submittedManualPayment = await api(`/api/billing/invoices/${billingInvoiceId}/submit-manual-payment`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { providerReference: "CIREF00123" },
+    body: { fullMessage: "CIREF00123 Confirmed. Ksh 2,499.00 sent to 0712345678 on 30/12/2026 at 10:00 AM. New M-PESA balance is Ksh 1,000.00." },
   });
   assert.equal(submittedManualPayment.response.status, 201, JSON.stringify(submittedManualPayment.data));
   assert.equal(submittedManualPayment.data.payment.status, "PENDING");
@@ -407,7 +407,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     "A customer-submitted M-Pesa code must never activate a subscription before administrator verification.");
   const duplicateManualSubmission = await api(`/api/billing/invoices/${billingInvoiceId}/submit-manual-payment`, {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { providerReference: "CIREF00123" },
+    body: { fullMessage: "CIREF00123 Confirmed. Ksh 2,499.00 sent to 0712345678 on 30/12/2026 at 10:00 AM. New M-PESA balance is Ksh 1,000.00." },
   });
   assert.equal(duplicateManualSubmission.response.status, 409);
 
