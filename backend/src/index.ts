@@ -5046,7 +5046,7 @@ async function runSubscriptionRenewalNotifications() {
       if (user.isSuspended) continue;
       const duplicate = await prisma.notification.findFirst({ where: { organizationId: subscription.organizationId, userId: user.id, type, createdAt: { gte: type === "SUBSCRIPTION_RENEWAL_OVERDUE" ? dayStart : subscription.currentPeriodStart } }, select: { id: true } });
       if (duplicate) continue;
-      await prisma.notification.create({ data: { organizationId: subscription.organizationId, userId: user.id, type, title, message, href: "/?section=billing" } });
+      await prisma.notification.create({ data: { organizationId: subscription.organizationId, userId: user.id, type, title, message, href: "Subscription" } });
       const email = subscription.organization.billingProfile?.billingEmail || user.email;
       if (subscription.organization.emailNotifications && email) await sendNotificationEmail({ to: email, recipientName: subscription.organization.billingProfile?.billingContactName || user.name, organizationName: subscription.organization.name, title, message });
     }
