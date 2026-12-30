@@ -1605,7 +1605,7 @@ app.get("/api/webhooks/pesapal", asyncRoute(async (req, res) => {
   // checkout response has been persisted. Return a retryable error in that
   // narrow window; reject a tracking ID that conflicts with a saved one.
   if (typeof metadata.order_tracking_id !== "string" || !metadata.order_tracking_id) {
-    return res.status(503).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 503 });
+    return res.status(500).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 500 });
   }
   if (metadata.order_tracking_id !== trackingId) {
     return res.status(409).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 409 });
