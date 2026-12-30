@@ -16,6 +16,8 @@ type Pagination = { page: number; limit: number; total: number; pages: number };
 export default function PlatformPortal() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootError, setBootError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
@@ -63,9 +65,8 @@ export default function PlatformPortal() {
   async function loadPortal() {
     const access = await apiRequest<{ isPlatformAdmin: boolean }>("/api/platform/me");
     if (!access.isPlatformAdmin) {
-      // Never render the platform console or a platform sign-in screen for a
-      // regular workspace account. Return the user to the normal application.
-      window.location.replace("/");
+      // Keep the platform console restricted to the designated admin account.
+      setBootError("This account does not currently have platform administrator access.");
       return;
     }
     const [summary, billing] = await Promise.all([
@@ -108,24 +109,21 @@ export default function PlatformPortal() {
         const token = await refreshAccessToken();
         if (!alive) return;
         if (!token) {
-          window.location.replace("/");
+          setBootError("Your admin session could not be restored. Please sign in again.");
           return;
         }
         const session = await apiRequest<{ user: User }>("/api/auth/me");
         if (!alive) return;
         setUser(session.user);
         await loadPortal();
-      } catch {
-        if (alive) {
-          setAccessToken(null);
-          window.location.replace("/");
-        }
+      } catch (cause) {
+        if (alive) setBootError(cause instanceof Error ? cause.message : "Nexora could not prepare the admin workspace.");
       } finally {
         if (alive) setLoading(false);
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [retryCount]);
 
   async function signOut() {
     try { await authRequest("/api/auth/logout"); } catch { /* Clear the local session even if the network is unavailable. */ }
@@ -211,7 +209,8 @@ export default function PlatformPortal() {
     finally { setActionBusy(null); }
   }
 
-  if (loading || !user || !overview) return <main className="nexora-boot-screen" aria-label="Loading Nexora"><div className="nexora-boot-content"><div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div><p className="nexora-boot-slogan">People, moving forward.</p><div className="nexora-boot-progress" aria-hidden="true"><span /></div><small>{loading ? "Preparing your workspace" : "Verifying platform access"}</small></div></main>;
+  if (loading) return <main className="nexora-boot-screen" aria-label="Loading Nexora"><div className="nexora-boot-content"><div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div><p className="nexora-boot-slogan">People, moving forward.</p><div className="nexora-boot-progress" aria-hidden="true"><span /></div><small>Preparing your admin workspace…</small></div></main>;
+  if (bootError || !user || !overview) return <main className="nexora-boot-screen" aria-label="Admin workspace unavailable"><section className="nexora-boot-content" role="alert"><div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div><p className="nexora-boot-slogan">People, moving forward.</p><h2>We couldn’t open Platform Control</h2><p>{bootError || "The platform workspace did not return the information needed to continue."}</p><button type="button" className="auth-submit" onClick={() => { setBootError(""); setLoading(true); setRetryCount(value => value + 1); }}>Try again</button><a className="auth-switch" href="/">Return to sign in</a></section></main>;
 
   return <main className="platform-console">
     <header className="platform-topbar"><button type="button" className="platform-mobile-menu" aria-label="Open platform navigation" aria-expanded={mobileNavOpen} onClick={()=>setMobileNavOpen(true)}><Menu size={20}/></button><a className="platform-brand compact" href="/"><img src={nexoraLogo} alt="Nexora"/><span>PLATFORM CONTROL</span></a><div className="platform-session"><span className="platform-session-dot"/><EmployeeIdentity employee={user} subtitle={user.email} size="sm" /><button onClick={()=>void signOut()}><LogOut size={16}/> Sign out</button></div></header>

@@ -2,12 +2,23 @@ const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\
 let accessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = 60000): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("Nexora is taking too long to respond. Check your connection and retry.");
+    throw error;
+  } finally { clearTimeout(timeout); }
+}
+
 export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
 async function performRefresh(): Promise<string | null> {
-  const response = await fetch(`${API_URL}/api/auth/refresh`, {
+  const response = await fetchWithTimeout(`${API_URL}/api/auth/refresh`, {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
   });
   if (!response.ok) { accessToken = null; return null; }
@@ -38,7 +49,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, org
     if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
     if (organizationId) headers.set("X-Organization-Id", organizationId);
     if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-    return fetch(`${API_URL}${path}`, { ...options, headers, credentials: "include" });
+    return fetchWithTimeout(`${API_URL}${path}`, { ...options, headers, credentials: "include" });
   };
   let response = await send();
   if (response.status === 401 && path !== "/api/auth/refresh" && path !== "/api/auth/login" && path !== "/api/auth/register") {
@@ -58,7 +69,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, org
 }
 
 export async function authRequest<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetchWithTimeout(`${API_URL}${path}`, {
     method: "POST", credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
