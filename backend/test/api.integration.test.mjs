@@ -305,8 +305,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const expiredWorkspaceWrite = await api("/api/employees", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
   });
-  assert.equal(expiredWorkspaceWrite.response.status, 402);
-  assert.equal(expiredWorkspaceWrite.data.code, "SUBSCRIPTION_READ_ONLY");
+  assert.equal(expiredWorkspaceWrite.response.status, 400,
+    "Expired paid subscriptions remain writable during the seven-day grace period; this empty employee payload is invalid.");
   const expiredInvoiceRecovery = await api("/api/billing/invoices", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
   });
@@ -347,8 +347,13 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const overdueWorkspaceWrite = await api("/api/employees", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
   });
-  assert.equal(overdueWorkspaceWrite.response.status, 402);
-  assert.equal(overdueWorkspaceWrite.data.code, "SUBSCRIPTION_READ_ONLY");
+  assert.equal(overdueWorkspaceWrite.response.status, 400,
+    "After the grace period, the workspace is automatically downgraded to Free rather than locked.");
+  const downgradedSubscription = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: tenantA.organizationId }, include: { plan: { select: { code: true } } },
+  });
+  assert.equal(downgradedSubscription?.plan.code, "FREE",
+    "Unrenewed paid subscriptions must automatically return to the Free plan after seven days.");
 
   await prisma.organizationSubscription.update({
     where: { organizationId: tenantA.organizationId },
