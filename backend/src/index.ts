@@ -1203,7 +1203,7 @@ app.post("/api/billing/invoices/:id/close-legacy", requireAuth, requireOrganizat
     if (invoice.status === "PAID") return { error: "ALREADY_PAID" as const };
     if (invoice.status === "VOID") return { closed: true as const, alreadyClosed: true };
     if (invoice.payments.some(payment => payment.status === "SUCCEEDED")) return { error: "PAYMENT_SUCCEEDED" as const };
-    if (invoice.payments.some(payment => { const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {}; return metadata.provider === "DARAJA" && payment.status !== "FAILED"; })) return { error: "DARAJA_ATTEMPT_EXISTS" as const };
+    if (invoice.payments.some(payment => { const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {}; return ["DARAJA", "PESAPAL"].includes(String(metadata.provider ?? "")) && payment.status !== "FAILED"; })) return { error: "DARAJA_ATTEMPT_EXISTS" as const };
     await tx.paymentRecord.updateMany({ where: { invoiceId: invoice.id, status: "PENDING" }, data: { status: "FAILED", notes: "Legacy payment attempt closed by workspace owner before switching to Safaricom Daraja." } });
     await tx.invoice.update({ where: { id: invoice.id }, data: { status: "VOID" } });
     await tx.auditLog.create({ data: { organizationId: invoice.organizationId, userId: req.userId!, action: "LEGACY_INVOICE_CLOSED_FOR_DARAJA", entityType: "Invoice", entityId: invoice.id, metadata: { invoiceNumber: invoice.invoiceNumber, paymentRecordsClosed: invoice.payments.filter(payment => payment.status === "PENDING").length } } });
@@ -1212,7 +1212,7 @@ app.post("/api/billing/invoices/:id/close-legacy", requireAuth, requireOrganizat
   if ("error" in result) {
     if (result.error === "NOT_FOUND") return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
     if (result.error === "ALREADY_PAID" || result.error === "PAYMENT_SUCCEEDED") return res.status(409).json({ success: false, message: "A paid invoice cannot be closed. Its verified payment must be preserved." });
-    if (result.error === "DARAJA_ATTEMPT_EXISTS") return res.status(409).json({ success: false, message: "This invoice already has a Daraja attempt. Reconcile it before taking any other action." });
+    if (result.error === "DARAJA_ATTEMPT_EXISTS") return res.status(409).json({ success: false, message: "This invoice has a pending provider payment. Reconcile it before taking any other action." });
   }
   return res.json({ success: true, closed: true, alreadyClosed: result.alreadyClosed, message: "The unpaid legacy invoice is closed. You can now issue a fresh invoice and pay through Safaricom Daraja." });
 }));

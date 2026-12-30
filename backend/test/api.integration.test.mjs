@@ -1586,6 +1586,16 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(invalidPhonePayment.response.status, 400,
     "Invalid phone numbers must be rejected before any payment provider request.");
 
+  const pesapalEnvironment = {
+    PESAPAL_ENVIRONMENT: process.env.PESAPAL_ENVIRONMENT,
+    PESAPAL_CONSUMER_KEY: process.env.PESAPAL_CONSUMER_KEY,
+    PESAPAL_CONSUMER_SECRET: process.env.PESAPAL_CONSUMER_SECRET,
+    PESAPAL_IPN_ID: process.env.PESAPAL_IPN_ID,
+  };
+  process.env.PESAPAL_ENVIRONMENT = "sandbox";
+  process.env.PESAPAL_CONSUMER_KEY = "ci-pesapal-consumer-key";
+  process.env.PESAPAL_CONSUMER_SECRET = "ci-pesapal-consumer-secret";
+  process.env.PESAPAL_IPN_ID = "ci-pesapal-ipn-id";
   const darajaEnvironment = {
     MPESA_ENVIRONMENT: process.env.MPESA_ENVIRONMENT,
     MPESA_CONSUMER_KEY: process.env.MPESA_CONSUMER_KEY,
@@ -1606,8 +1616,25 @@ test("health check, request protections, tenant isolation, asset custody and rol
   let darajaStkCalls = 0;
   let darajaQueryResultCode = 0;
   let darajaAuthFails = false;
+  let pesapalTrackingId = "";
+  let pesapalMerchantReference = "";
+  let pesapalStatusCode = 0;
+  let pesapalStatusAmount = 2499;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if (url.endsWith("/api/Auth/RequestToken")) {
+      return new Response(JSON.stringify({ token: "ci-pesapal-token", status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.endsWith("/api/Transactions/SubmitOrderRequest")) {
+      const order = JSON.parse(String(init?.body ?? "{}"));
+      pesapalTrackingId = "ci-pesapal-track-" + Date.now();
+      pesapalMerchantReference = order.id;
+      pesapalStatusAmount = Number(order.amount);
+      return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: order.id, redirect_url: "https://cybqa.pesapal.com/pesapaliframe/PesapalIframe3/Index?OrderTrackingId=" + pesapalTrackingId, error: null, status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.includes("/api/Transactions/GetTransactionStatus")) {
+      return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: pesapalMerchantReference, amount: pesapalStatusAmount, currency: "KES", status_code: pesapalStatusCode, payment_status_description: pesapalStatusCode === 1 ? "Completed" : pesapalStatusCode === 2 ? "Failed" : "Pending", payment_method: "M-Pesa", confirmation_code: "CI-PESAPAL-RECEIPT", status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (url.includes("/oauth/v1/generate?grant_type=client_credentials")) {
       if (darajaAuthFails) return new Response(JSON.stringify({ errorMessage: "Invalid credentials" }), { status: 401, headers: { "content-type": "application/json" } });
       return new Response(JSON.stringify({ access_token: "ci-daraja-token", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
@@ -1676,6 +1703,80 @@ test("health check, request protections, tenant isolation, asset custody and rol
   };
 
   try {
+    const pesapalInvoice = await prisma.invoice.create({ data: {
+      organizationId: tenantA.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+      billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-PESAPAL-" + Date.now(), status: "OPEN",
+      currency: "KES", subtotal: 2499, taxAmount: 0, total: 2499, description: "CI Pesapal payment",
+      lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+      periodStart: new Date(Date.now() + 60_000), periodEnd: new Date(Date.now() + 31 * 24 * 60 * 60 * 1000),
+      issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    } });
+    const pesapalCheckout = await api(`/api/billing/invoices/${pesapalInvoice.id}/pay/pesapal`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+    });
+    assert.equal(pesapalCheckout.response.status, 201, JSON.stringify(pesapalCheckout.data));
+    assert.match(pesapalCheckout.data.checkoutUrl, /^https:\/\//);
+    let pesapalPayment = await prisma.paymentRecord.findFirst({ where: { invoiceId: pesapalInvoice.id, provider: "PESAPAL" } });
+    assert.equal(pesapalPayment.status, "PENDING");
+    const pesapalIpnPath = `/api/webhooks/pesapal?OrderTrackingId=${encodeURIComponent(pesapalTrackingId)}&OrderMerchantReference=${encodeURIComponent(pesapalMerchantReference)}&OrderNotificationType=IPNCHANGE`;
+    const pendingIpn = await api(pesapalIpnPath);
+    assert.equal(pendingIpn.response.status, 200);
+    assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN",
+      "A pending Pesapal status must never activate a subscription.");
+    pesapalStatusCode = 1;
+    const completedIpn = await api(pesapalIpnPath);
+    assert.equal(completedIpn.response.status, 200);
+    assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "PAID");
+    pesapalPayment = await prisma.paymentRecord.findUnique({ where: { id: pesapalPayment.id } });
+    assert.equal(pesapalPayment.status, "SUCCEEDED");
+    const duplicatePesapalIpn = await api(pesapalIpnPath);
+    assert.equal(duplicatePesapalIpn.response.status, 200);
+    assert.equal((await prisma.paymentRecord.findUnique({ where: { id: pesapalPayment.id } })).status, "SUCCEEDED");
+
+    const mismatchInvoice = await prisma.invoice.create({ data: {
+      organizationId: tenantA.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+      billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-PESAPAL-MISMATCH-" + Date.now(), status: "OPEN",
+      currency: "KES", subtotal: 2499, taxAmount: 0, total: 2499, description: "CI Pesapal mismatch",
+      lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+      periodStart: new Date(Date.now() + 120_000), periodEnd: new Date(Date.now() + 32 * 24 * 60 * 60 * 1000),
+      issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    } });
+    const mismatchCheckout = await api(`/api/billing/invoices/${mismatchInvoice.id}/pay/pesapal`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+    });
+    assert.equal(mismatchCheckout.response.status, 201);
+    pesapalStatusAmount = 2500;
+    const mismatchIpn = await api(`/api/webhooks/pesapal?OrderTrackingId=${encodeURIComponent(pesapalTrackingId)}&OrderMerchantReference=${encodeURIComponent(pesapalMerchantReference)}&OrderNotificationType=IPNCHANGE`);
+    assert.equal(mismatchIpn.response.status, 409, "A provider amount mismatch must never settle an invoice.");
+    const mismatchPayment = await prisma.paymentRecord.findFirst({ where: { invoiceId: mismatchInvoice.id, provider: "PESAPAL" } });
+    assert.equal(mismatchPayment.status, "PENDING");
+    assert.equal((await prisma.invoice.findUnique({ where: { id: mismatchInvoice.id } })).status, "OPEN");
+    await prisma.invoice.update({ where: { id: mismatchInvoice.id }, data: { status: "VOID" } });
+
+    const failedInvoice = await prisma.invoice.create({ data: {
+      organizationId: tenantA.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
+      billingInterval: sourceInvoice.billingInterval, invoiceNumber: "NX-CI-PESAPAL-FAILED-" + Date.now(), status: "OPEN",
+      currency: "KES", subtotal: 2499, taxAmount: 0, total: 2499, description: "CI Pesapal failed",
+      lineItems: sourceInvoice.lineItems, billingSnapshot: sourceInvoice.billingSnapshot,
+      periodStart: new Date(Date.now() + 180_000), periodEnd: new Date(Date.now() + 33 * 24 * 60 * 60 * 1000),
+      issueDate: new Date(), dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    } });
+    const failedCheckout = await api(`/api/billing/invoices/${failedInvoice.id}/pay/pesapal`, {
+      token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: {},
+    });
+    assert.equal(failedCheckout.response.status, 201);
+    pesapalStatusAmount = 2499;
+    pesapalStatusCode = 2;
+    const failedIpn = await api(`/api/webhooks/pesapal?OrderTrackingId=${encodeURIComponent(pesapalTrackingId)}&OrderMerchantReference=${encodeURIComponent(pesapalMerchantReference)}&OrderNotificationType=IPNCHANGE`);
+    assert.equal(failedIpn.response.status, 200);
+    const failedPayment = await prisma.paymentRecord.findFirst({ where: { invoiceId: failedInvoice.id, provider: "PESAPAL" } });
+    assert.equal(failedPayment.status, "FAILED");
+    assert.equal((await prisma.invoice.findUnique({ where: { id: failedInvoice.id } })).status, "OPEN");
+  } catch (error) {
+    throw error;
+  }
+
+  try {
     darajaAuthFails = true;
     const authFailure = await api(`/api/billing/invoices/${invoiceRequest.data.invoice.id}/pay/daraja`, {
       token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
@@ -1729,6 +1830,10 @@ test("health check, request protections, tenant isolation, asset custody and rol
     assert.equal(darajaStkCalls, 2, "Only one STK Push should be initiated for each invoice.");
   } finally {
     globalThis.fetch = originalDarajaFetch;
+    for (const [key, value] of Object.entries(pesapalEnvironment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     for (const [key, value] of Object.entries(darajaEnvironment)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
