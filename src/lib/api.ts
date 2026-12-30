@@ -2,7 +2,7 @@ const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\
 let accessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
-async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = 20000): Promise<Response> {
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = 60000): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
