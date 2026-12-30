@@ -1772,6 +1772,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     const failedPayment = await prisma.paymentRecord.findFirst({ where: { invoiceId: failedInvoice.id, provider: "PESAPAL" } });
     assert.equal(failedPayment.status, "FAILED");
     assert.equal((await prisma.invoice.findUnique({ where: { id: failedInvoice.id } })).status, "OPEN");
+    await prisma.invoice.update({ where: { id: failedInvoice.id }, data: { status: "VOID" } });
   } catch (error) {
     throw error;
   }
