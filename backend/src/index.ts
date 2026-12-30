@@ -735,7 +735,7 @@ app.post("/api/platform/announcements", requireAuth, requirePlatformAdmin, async
 
 app.get("/api/platform/announcements/inbox", requireAuth, asyncRoute(async (req, res) => {
   const recipients = await prisma.platformAnnouncementRecipient.findMany({
-    where: { userId: req.userId!, announcement: { channel: { contains: "IN_APP" } } }, orderBy: { createdAt: "desc" }, take: 30,
+    where: { userId: req.userId!, announcement: { is: { channel: { contains: "IN_APP" } } } }, orderBy: { createdAt: "desc" }, take: 30,
     include: { announcement: { select: { title: true, message: true, category: true, createdAt: true } } },
   });
   return res.json({ success: true, announcements: recipients.map(item => ({
