@@ -129,6 +129,7 @@ model User {
   pushSubscriptions PushSubscription[]
   uploadedEmployeeDocuments EmployeeDocument[] @relation("UploadedEmployeeDocuments")
   platformAdmin PlatformAdmin?
+  platformAnnouncementRecipients PlatformAnnouncementRecipient[]
 }
 
 model Membership {
@@ -411,6 +412,40 @@ model Notification {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, organizationId, readAt, createdAt])
+}
+
+
+model PlatformAnnouncement {
+  id          String @id @default(cuid())
+  title       String
+  message     String @db.Text
+  category    String @default("GENERAL")
+  audience    String
+  channel     String
+  createdById String
+  createdAt   DateTime @default(now())
+  recipients  PlatformAnnouncementRecipient[]
+
+  @@index([createdAt])
+}
+
+model PlatformAnnouncementRecipient {
+  id             String @id @default(cuid())
+  announcementId String
+  userId         String
+  nameSnapshot   String
+  emailSnapshot  String
+  emailStatus    String @default("NOT_REQUESTED")
+  emailError     String? @db.Text
+  emailSentAt    DateTime?
+  readAt         DateTime?
+  createdAt      DateTime @default(now())
+  announcement   PlatformAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, userId])
+  @@index([userId, readAt, createdAt])
+  @@index([announcementId, emailStatus])
 }
 
 model AuditLog {
