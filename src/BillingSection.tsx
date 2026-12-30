@@ -168,8 +168,8 @@ export default function BillingSection({ canManage, organizationId, companyName,
   async function reconcilePesapalInvoice(invoice: Invoice) {
     setReconcilingInvoiceId(invoice.id); setError(""); setSuccess("");
     try {
-      const result = await apiRequest<{ state: string; confirmed?: boolean; pending?: boolean; failed?: boolean; mismatch?: boolean }>(`/api/billing/invoices/${invoice.id}/reconcile-pesapal`, { method: "POST" }, organizationId);
-      setSuccess(result.confirmed ? "Pesapal verified the payment. Your subscription has been updated." : result.failed ? "Pesapal confirmed that the payment did not complete." : result.mismatch ? "Pesapal returned details that do not match this invoice. Contact Nexora support." : "Pesapal payment status: " + result.state + ". The invoice remains open until payment is confirmed.");
+      const result = await apiRequest<{ state: string; confirmed?: boolean; pending?: boolean; failed?: boolean; reversed?: boolean; mismatch?: boolean }>(`/api/billing/invoices/${invoice.id}/reconcile-pesapal`, { method: "POST" }, organizationId);
+      setSuccess(result.confirmed ? "Pesapal verified the payment. Your subscription has been updated." : result.reversed ? "Pesapal confirmed a reversal. The invoice balance is open again." : result.failed ? "Pesapal confirmed that the payment did not complete." : result.mismatch ? "Pesapal returned details that do not match this invoice. Contact Nexora support." : "Pesapal payment status: " + result.state + ". The invoice remains open until payment is confirmed.");
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not check the Pesapal payment."); }
     finally { setReconcilingInvoiceId(null); }
