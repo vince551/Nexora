@@ -525,6 +525,8 @@ export default function App() {
 
   useEffect(() => {
     void loadNotifications();
+    const timer = window.setInterval(() => { void loadNotifications(); }, 30000);
+    return () => window.clearInterval(timer);
   }, [activeOrganization?.id]);
   useEffect(() => {
     setAttendanceDate("");
