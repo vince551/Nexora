@@ -352,7 +352,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const downgradedSubscription = await prisma.organizationSubscription.findUnique({
     where: { organizationId: tenantA.organizationId }, include: { plan: { select: { code: true } } },
   });
-  assert.equal(downgradedSubscription?.plan.code, "FREE",
+  assert.equal(downgradedSubscription?.plan.code, "free",
     "Unrenewed paid subscriptions must automatically return to the Free plan after seven days.");
 
   await prisma.organizationSubscription.update({
