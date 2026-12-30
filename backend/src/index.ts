@@ -169,7 +169,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
   if (subscription && (subscription.status === "PAST_DUE" || subscription.status === "CANCELED") && subscription.currentPeriodEnd) {
     const graceEndsAt = new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000);
     if (lifecycleNow > graceEndsAt || subscription.status === "CANCELED") {
-      const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "FREE" }, select: { id: true } });
+      const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
       if (freePlan) {
         await prisma.$transaction(async tx => {
           const downgraded = await tx.organizationSubscription.updateMany({
@@ -4997,7 +4997,7 @@ let server: ReturnType<typeof app.listen> | undefined;
 async function runSubscriptionRenewalNotifications() {
   const now = new Date();
   const dayMs = 24 * 60 * 60 * 1000;
-  const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "FREE" }, select: { id: true } });
+  const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
   const lifecycle = await prisma.organizationSubscription.findMany({
     where: { currentPeriodEnd: { not: null }, status: { in: ["ACTIVE", "PAST_DUE", "CANCELED"] } },
     select: { id: true, organizationId: true, status: true, currentPeriodEnd: true, currentPeriodStart: true, cancelAtPeriodEnd: true },
