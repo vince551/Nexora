@@ -424,6 +424,57 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(paidInvoices.data.invoices[0].status, "PAID");
   assert.equal(paidInvoices.data.invoices[0].payments.length, 1,
     "Only the successful manual settlement should remain in the invoice history.");
+
+  const paidInvoiceForRejectionTest = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
+  assert.ok(paidInvoiceForRejectionTest);
+  const rejectionPeriodStart = new Date(paidInvoiceForRejectionTest.periodEnd.getTime() + 60_000);
+  const rejectionPeriodEnd = new Date(rejectionPeriodStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const rejectionInvoice = await prisma.invoice.create({ data: {
+    organizationId: paidInvoiceForRejectionTest.organizationId,
+    subscriptionId: paidInvoiceForRejectionTest.subscriptionId,
+    planId: paidInvoiceForRejectionTest.planId,
+    billingInterval: paidInvoiceForRejectionTest.billingInterval,
+    invoiceNumber: "NX-CI-MANUAL-REJECT-" + Date.now(),
+    status: "OPEN",
+    currency: paidInvoiceForRejectionTest.currency,
+    subtotal: paidInvoiceForRejectionTest.subtotal,
+    taxAmount: paidInvoiceForRejectionTest.taxAmount,
+    total: paidInvoiceForRejectionTest.total,
+    description: "CI manual M-Pesa rejection test",
+    lineItems: paidInvoiceForRejectionTest.lineItems,
+    billingSnapshot: paidInvoiceForRejectionTest.billingSnapshot,
+    periodStart: rejectionPeriodStart,
+    periodEnd: rejectionPeriodEnd,
+    issueDate: new Date(),
+    dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  } });
+  const rejectionSubmission = await api(`/api/billing/invoices/${rejectionInvoice.id}/submit-manual-payment`, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { providerReference: "CIREJECT001" },
+  });
+  assert.equal(rejectionSubmission.response.status, 201, JSON.stringify(rejectionSubmission.data));
+  const subscriptionBeforeRejection = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: tenantA.organizationId },
+  });
+  const rejectedManualPayment = await api(`/api/platform/billing/invoices/${rejectionInvoice.id}/reject-payment`, {
+    token: tenantA.token, method: "POST",
+    body: { providerReference: "CIREJECT001", reason: "Reference not found in the receiving M-Pesa account." },
+  });
+  assert.equal(rejectedManualPayment.response.status, 200, JSON.stringify(rejectedManualPayment.data));
+  const rejectedPaymentRecord = await prisma.paymentRecord.findFirst({
+    where: { invoiceId: rejectionInvoice.id, provider: "MANUAL", providerReference: "CIREJECT001" },
+  });
+  assert.equal(rejectedPaymentRecord.status, "FAILED");
+  assert.equal(rejectedPaymentRecord.metadata.verification_state, "REJECTED");
+  assert.equal((await prisma.invoice.findUnique({ where: { id: rejectionInvoice.id } })).status, "OPEN",
+    "Rejecting a manual M-Pesa submission must leave its invoice unpaid.");
+  const subscriptionAfterRejection = await prisma.organizationSubscription.findUnique({
+    where: { organizationId: tenantA.organizationId },
+  });
+  assert.equal(subscriptionAfterRejection.status, subscriptionBeforeRejection.status);
+  assert.equal(subscriptionAfterRejection.currentPeriodEnd.toISOString(), subscriptionBeforeRejection.currentPeriodEnd.toISOString(),
+    "Rejecting an unverified payment must never extend or otherwise activate a subscription.");
+
   if (previousMpesaReceiveNumber === undefined) delete process.env.NEXORA_MPESA_RECEIVE_NUMBER;
   else process.env.NEXORA_MPESA_RECEIVE_NUMBER = previousMpesaReceiveNumber;
   const sourceInvoice = await prisma.invoice.findUnique({ where: { id: billingInvoiceId } });
