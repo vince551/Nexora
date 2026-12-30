@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import AuthGate from "./AuthGate";
 import nexoraLogo from "../logo.jpg";
@@ -15,13 +15,22 @@ const App = lazy(() => import("./App"));
 const PlatformPortal = lazy(() => import("./PlatformPortal"));
 
 function BootScreen() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setSlow(true), 15000);
+    return () => window.clearTimeout(timeout);
+  }, []);
   return (
     <main className="nexora-boot-screen" aria-label="Loading Nexora">
       <div className="nexora-boot-content">
         <div className="nexora-boot-logo-wrap"><img className="nexora-boot-logo" src={nexoraLogo} alt="Nexora" /></div>
         <p className="nexora-boot-slogan">People, moving forward.</p>
-        <div className="nexora-boot-progress" aria-hidden="true"><span /></div>
-        <small>Preparing your workspace</small>
+        {!slow && <div className="nexora-boot-progress" aria-hidden="true"><span /></div>}
+        {slow ? <>
+          <p role="status">Nexora is taking longer than expected to load.</p>
+          <p>Please check your connection, then reload the page.</p>
+          <button type="button" className="auth-submit" onClick={() => window.location.reload()}>Reload Nexora</button>
+        </> : <small>Preparing your workspace</small>}
       </div>
     </main>
   );
