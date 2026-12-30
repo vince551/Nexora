@@ -62,9 +62,11 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const loadRequestId = useRef(0);
   const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
 
-  async function load() {
+  const hasLoadedInvoices = useRef(false);
+  async function load(silent = false) {
     const requestId = ++loadRequestId.current;
-    setLoading(true); setError("");
+    if (!silent) setLoading(true);
+    setError("");
     try {
       const [profileResult, invoiceResult, subscriptionResult, paymentInstructions] = await Promise.all([
         apiRequest<{ profile: BillingProfile | null }>("/api/billing/profile", {}, organizationId),
@@ -76,9 +78,11 @@ export default function BillingSection({ canManage, organizationId, companyName,
       setProfile(profileResult.profile ?? emptyProfile);
       if (!profileResult.profile?.legalName || !profileResult.profile?.billingEmail) setShowBillingSetupPrompt(true);
       setInvoices(invoiceResult.invoices);
-      const newlyPaid = invoiceResult.invoices.find(invoice => invoice.status === "PAID" && !previousPaidIds.includes(invoice.id));
-      if (newlyPaid && previousPaidIds.length) setReceiptInvoice(newlyPaid);
-      setPreviousPaidIds(invoiceResult.invoices.filter(invoice => invoice.status === "PAID").map(invoice => invoice.id));
+      const paidInvoices = invoiceResult.invoices.filter(invoice => invoice.status === "PAID");
+      const newlyPaid = paidInvoices.find(invoice => !previousPaidIds.includes(invoice.id));
+      if (hasLoadedInvoices.current && newlyPaid) setReceiptInvoice(newlyPaid);
+      setPreviousPaidIds(paidInvoices.map(invoice => invoice.id));
+      hasLoadedInvoices.current = true;
       setManualPaymentNumber(paymentInstructions.configured ? paymentInstructions.phoneNumber : null);
       setSubscription({ ...subscriptionResult.subscription, usage: subscriptionResult.usage });
       setDowngradePlanId(current => current || plans.find(plan => plan.sortOrder < (plans.find(item => item.id === currentPlanId)?.sortOrder ?? 0))?.id || "");
@@ -87,7 +91,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
         setError(cause instanceof Error ? cause.message : "Unable to load billing information.");
       }
     } finally {
-      if (requestId === loadRequestId.current) setLoading(false);
+      if (!silent && requestId === loadRequestId.current) setLoading(false);
     }
   }
 
@@ -104,6 +108,12 @@ export default function BillingSection({ canManage, organizationId, companyName,
   useEffect(() => {
     if (billingInterval === "YEARLY" && selectedPlan?.yearlyPrice === null) setBillingInterval("MONTHLY");
   }, [billingInterval, selectedPlan?.id, selectedPlan?.yearlyPrice]);
+
+  useEffect(() => {
+    if (!canManage || !organizationId) return;
+    const timer = window.setInterval(() => { void load(true); }, 20000);
+    return () => window.clearInterval(timer);
+  }, [canManage, organizationId]);
 
   async function changeSubscriptionAction(action: "cancel" | "resume" | "downgrade") {
     setSubscriptionActionBusy(true); setError(""); setSuccess("");
@@ -266,7 +276,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
       <div className="billing-panel">
         <div className="billing-panel-title"><div><h3>Subscription lifecycle</h3><p>Changes are scheduled for the end of your paid period. Existing access is retained until then.</p></div></div>
         {subscription && <div className="billing-upgrade-controls">
-          <p><strong>Current plan:</strong> {subscription.plan.name} · {subscription.status.replaceAll("_"," ")}{subscription.currentPeriodEnd ? ` · Paid through ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ""}</p>
+          <p><strong>Current plan:</strong> {subscription.plan.name} · {subscription.status.replaceAll("_"," ")}{subscription.currentPeriodEnd ? ` · Paid through ${new Date(subscription.currentPeriodEnd).toLocaleDateString()} · ${Math.max(0,Math.ceil((new Date(subscription.currentPeriodEnd).getTime()-Date.now())/86400000))} day(s) remaining` : " · No scheduled expiry"}</p>
           {subscription.cancelAtPeriodEnd ? <div className="billing-alert info"><span>Cancellation is scheduled. Your workspace remains active until {subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "the end of the paid period"}.</span><button type="button" className="btn primary" onClick={()=>void changeSubscriptionAction("resume")} disabled={subscriptionActionBusy}>{subscriptionActionBusy ? "Saving…" : "Keep subscription"}</button></div> : <button type="button" className="btn" onClick={()=>void changeSubscriptionAction("cancel")} disabled={subscriptionActionBusy || subscription.status!=="ACTIVE" || !subscription.currentPeriodEnd}>Schedule cancellation</button>}
           {subscription.pendingPlan && <div className="billing-alert info"><span>Downgrade to <strong>{subscription.pendingPlan.name}</strong> is scheduled for {subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "the next billing period"}. {Number(subscription.pendingPlan.monthlyPrice ?? 0) === 0 && Number(subscription.pendingPlan.yearlyPrice ?? 0) === 0 ? "The free plan will activate automatically at the period boundary." : "The new plan activates after its renewal invoice is paid."}</span></div>}
           {!subscription.cancelAtPeriodEnd && !subscription.pendingPlan && <div className="billing-upgrade-controls">
