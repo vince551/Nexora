@@ -1887,7 +1887,8 @@ app.post("/api/platform/billing/invoices/:id/reject-payment", requireAuth, requi
   return res.json({ success: true });
 }));
 
-app.get("/api/plans", asyncRoute(async (_req, res) => {\n  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+app.get("/api/plans", asyncRoute(async (_req, res) => {
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   const plans = await prisma.subscriptionPlan.findMany({
     where: { isActive: true },
     orderBy: { sortOrder: "asc" },
