@@ -1865,7 +1865,7 @@ app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asy
 }));
 
 const manualMpesaSubmissionSchema = z.object({
-  providerReference: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8,16}$/, "Enter the M-Pesa confirmation code exactly as shown in your message."),
+  fullMessage: z.string().trim().min(30, "Paste the complete M-Pesa confirmation SMS.").max(2000, "The confirmation message is too long."),
 });
 
 app.get("/api/billing/manual-payment-instructions", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -1880,7 +1880,11 @@ app.get("/api/billing/manual-payment-instructions", requireAuth, requireOrganiza
 app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can submit subscription payments." });
   const parsed = manualMpesaSubmissionSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Enter a valid M-Pesa confirmation code." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message ?? "Paste the complete M-Pesa confirmation SMS." });
+  const fullMessage = parsed.data.fullMessage.replace(/\r/g, "").trim();
+  const receiptMatch = fullMessage.match(/^([A-Z0-9]{8,16})\b/i);
+  if (!receiptMatch) return res.status(400).json({ success: false, message: "The full SMS must include its M-Pesa transaction code at the beginning." });
+  const providerReference = receiptMatch[1].toUpperCase();
   const receiveNumber = (process.env.NEXORA_MPESA_RECEIVE_NUMBER ?? "").trim();
   if (!/^\+?(?:254[17]\d{8}|0[17]\d{8})$/.test(receiveNumber)) {
     return res.status(503).json({ success: false, code: "MANUAL_MPESA_NOT_CONFIGURED", message: "M-Pesa transfer instructions are not configured yet. Contact Nexora support." });
@@ -1904,9 +1908,9 @@ app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, require
       const created = await tx.paymentRecord.create({ data: {
         organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "MANUAL",
         status: "PENDING", amount: invoice.total, currency: invoice.currency,
-        providerReference: parsed.data.providerReference,
-        notes: "Customer submitted an M-Pesa transfer reference; awaiting independent administrator verification.",
-        metadata: { provider: "MANUAL_MPESA", verification_state: "AWAITING_ADMIN", submittedByUserId: req.userId!, submittedAt: new Date().toISOString() },
+        providerReference,
+        notes: "Customer submitted the complete M-Pesa confirmation SMS; awaiting independent administrator verification.",
+        metadata: { provider: "MANUAL_MPESA", verification_state: "AWAITING_ADMIN", fullMessage, submittedByUserId: req.userId!, submittedAt: new Date().toISOString() },
       } });
       await tx.auditLog.create({ data: {
         organizationId: invoice.organizationId, userId: req.userId!,
@@ -1917,7 +1921,7 @@ app.post("/api/billing/invoices/:id/submit-manual-payment", requireAuth, require
     });
     if ("conflict" in payment) return res.status(409).json({ success: false, message: "This invoice is no longer open. Refresh billing records." });
     if ("pending" in payment) return res.status(409).json({ success: false, code: "PAYMENT_ALREADY_PENDING", message: "A payment is already awaiting verification for this invoice." });
-    return res.status(201).json({ success: true, message: "M-Pesa reference submitted. Your subscription will activate only after Nexora verifies the transfer.", payment: { ...payment.created, amount: payment.created.amount.toString() } });
+    return res.status(201).json({ success: true, message: "Your complete M-Pesa confirmation message was submitted. Your subscription will activate only after Nexora independently verifies the transfer.", payment: { ...payment.created, amount: payment.created.amount.toString() } });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && String(error.code) === "P2002") {
       return res.status(409).json({ success: false, code: "PAYMENT_REFERENCE_ALREADY_USED", message: "That M-Pesa confirmation code has already been submitted. Check the code or contact support." });
