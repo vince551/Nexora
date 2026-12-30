@@ -686,6 +686,7 @@ enum PaymentProvider {
   MANUAL
   MPESA
   CARD
+  PESAPAL
 }
 
 enum PaymentStatus {

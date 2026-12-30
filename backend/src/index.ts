@@ -917,6 +917,93 @@ app.get("/api/billing/invoices", requireAuth, requireOrganization, asyncRoute(as
 }));
 
 
+function pesapalApiBaseUrl() {
+  const environment = (process.env.PESAPAL_ENVIRONMENT ?? "sandbox").trim().toLowerCase();
+  if (environment !== "sandbox" && environment !== "production") throw new Error("PESAPAL_ENVIRONMENT must be sandbox or production.");
+  return environment === "production" ? "https://pay.pesapal.com/v3" : "https://cybqa.pesapal.com/pesapalv3";
+}
+
+async function pesapalAccessToken() {
+  const consumerKey = process.env.PESAPAL_CONSUMER_KEY ?? "";
+  const consumerSecret = process.env.PESAPAL_CONSUMER_SECRET ?? "";
+  if (!consumerKey || !consumerSecret) throw new Error("Pesapal credentials are not configured.");
+  const response = await fetch(pesapalApiBaseUrl() + "/api/Auth/RequestToken", {
+    method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ consumer_key: consumerKey, consumer_secret: consumerSecret }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || typeof body?.token !== "string" || body.token.length < 20) throw new Error("Pesapal authentication failed.");
+  return body.token as string;
+}
+
+async function pesapalTransactionStatus(trackingId: string) {
+  const token = await pesapalAccessToken();
+  const url = new URL(pesapalApiBaseUrl() + "/api/Transactions/GetTransactionStatus");
+  url.searchParams.set("orderTrackingId", trackingId);
+  const response = await fetch(url, { headers: { Authorization: "Bearer " + token, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body || String(body.status ?? "") !== "200") throw new Error("Pesapal transaction status is temporarily unavailable.");
+  return body;
+}
+
+async function settlePesapalPayment(payment: any, status: any) {
+  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  const trackingId = String(metadata.order_tracking_id ?? "");
+  const expectedReference = String(payment.providerReference ?? "");
+  const actualAmount = Number(status?.amount);
+  const expectedAmount = Number(payment.amount);
+  const sameAmount = Number.isFinite(actualAmount) && Math.round(actualAmount * 100) === Math.round(expectedAmount * 100);
+  if (!trackingId || status?.order_tracking_id !== trackingId ||
+      status?.merchant_reference !== expectedReference || !sameAmount ||
+      String(status?.currency ?? "").toUpperCase() !== String(payment.currency).toUpperCase()) {
+    await prisma.auditLog.create({ data: {
+      organizationId: payment.organizationId, action: "PESAPAL_PAYMENT_VALIDATION_FAILED",
+      entityType: "PaymentRecord", entityId: payment.id,
+      metadata: { reason: "PROVIDER_DETAILS_MISMATCH", trackingIdPresent: Boolean(trackingId), referenceMatched: status?.merchant_reference === expectedReference, amountMatched: sameAmount, currencyMatched: String(status?.currency ?? "").toUpperCase() === String(payment.currency).toUpperCase() },
+    } });
+    return { confirmed: false, mismatch: true, state: "REFERENCE_OR_AMOUNT_MISMATCH" };
+  }
+  const code = Number(status?.status_code);
+  if (code === 2 || code === 3) {
+    await prisma.paymentRecord.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "FAILED", notes: code === 3 ? "Pesapal confirmed that the transaction was reversed." : "Pesapal confirmed that the transaction failed.", metadata: { ...metadata, provider: "PESAPAL", provider_state: code === 3 ? "REVERSED" : "FAILED", payment_method: String(status.payment_method ?? "").slice(0, 60) } as any },
+    });
+    return { confirmed: false, failed: true, state: code === 3 ? "REVERSED" : "FAILED" };
+  }
+  if (code !== 1) return { confirmed: false, pending: true, state: String(status?.payment_status_description ?? "PENDING").toUpperCase() };
+  if (payment.status === "SUCCEEDED") return { confirmed: true, duplicate: true, state: "SUCCESS" };
+
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${payment.invoiceId})) IS NULL AS locked`;
+      const currentInvoice = await tx.invoice.findFirst({ where: { id: payment.invoiceId, organizationId: payment.organizationId, status: "OPEN" } });
+      if (!currentInvoice) throw new Error("PESAPAL_INVOICE_NOT_OPEN");
+      const claimed = await tx.paymentRecord.updateMany({
+        where: { id: payment.id, provider: "PESAPAL", status: "PENDING" },
+        data: { status: "SUCCEEDED", notes: "Pesapal transaction status independently verified as completed.", metadata: { ...metadata, provider: "PESAPAL", provider_state: "COMPLETED", confirmation_code: String(status.confirmation_code ?? "").slice(0, 100), payment_method: String(status.payment_method ?? "").slice(0, 60), verified_at: new Date().toISOString() } as any },
+      });
+      if (claimed.count !== 1) {
+        const latest = await tx.paymentRecord.findUnique({ where: { id: payment.id }, select: { status: true } });
+        if (latest?.status === "SUCCEEDED") return;
+        throw new Error("PESAPAL_PAYMENT_NOT_PENDING");
+      }
+      const invoiceClaim = await tx.invoice.updateMany({ where: { id: payment.invoiceId, organizationId: payment.organizationId, status: "OPEN" }, data: { status: "PAID", paidAt: new Date() } });
+      if (invoiceClaim.count !== 1) throw new Error("PESAPAL_INVOICE_NOT_OPEN");
+      await tx.organizationSubscription.update({
+        where: { id: currentInvoice.subscriptionId },
+        data: { planId: currentInvoice.planId, billingInterval: currentInvoice.billingInterval, status: "ACTIVE", currentPeriodStart: currentInvoice.periodStart, currentPeriodEnd: currentInvoice.periodEnd, canceledAt: null, cancelAtPeriodEnd: false, pendingPlanId: null },
+      });
+      await tx.auditLog.create({ data: { organizationId: payment.organizationId, action: "PESAPAL_PAYMENT_CONFIRMED", entityType: "Invoice", entityId: payment.invoiceId, metadata: { paymentId: payment.id, merchantReference: expectedReference, orderTrackingId: trackingId, paymentMethod: String(status.payment_method ?? "").slice(0, 60) } } });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "PESAPAL_INVOICE_NOT_OPEN") return { confirmed: false, mismatch: true, state: "INVOICE_NOT_OPEN" };
+    throw error;
+  }
+  return { confirmed: true, state: "SUCCESS" };
+}
+
 function darajaApiBaseUrl() {
   const environment = (process.env.MPESA_ENVIRONMENT ?? "sandbox").trim().toLowerCase();
   if (environment !== "sandbox" && environment !== "production") {
@@ -1241,6 +1328,92 @@ function normalizeKenyanPhone(phone: string) {
 }
 
 
+app.post("/api/billing/invoices/:id/pay/pesapal", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
+  const consumerKey = process.env.PESAPAL_CONSUMER_KEY ?? "";
+  const consumerSecret = process.env.PESAPAL_CONSUMER_SECRET ?? "";
+  const ipnId = process.env.PESAPAL_IPN_ID ?? "";
+  if (!consumerKey || !consumerSecret || !ipnId) return res.status(503).json({ success: false, code: "PESAPAL_NOT_CONFIGURED", message: "Pesapal credentials and the registered IPN ID must be configured on the server." });
+  let baseUrl: string;
+  let callbackUrl: string;
+  let returnUrl: string;
+  try {
+    baseUrl = pesapalApiBaseUrl();
+    callbackUrl = new URL("/api/webhooks/pesapal", process.env.PUBLIC_API_URL ?? "https://nexora-api-hs9r.onrender.com").toString();
+    returnUrl = new URL("/", process.env.FRONTEND_URL ?? "https://nexora-8i26.vercel.app").toString();
+    if (new URL(callbackUrl).protocol !== "https:") throw new Error("Public Pesapal IPN URL must use HTTPS.");
+  } catch {
+    return res.status(503).json({ success: false, code: "PESAPAL_CONFIGURATION_INVALID", message: "Pesapal callback URLs are not configured correctly." });
+  }
+  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId! } });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status !== "OPEN") return res.status(409).json({ success: false, message: "Only open invoices can be paid." });
+  if (invoice.currency !== "KES" || !Number.isFinite(Number(invoice.total)) || Number(invoice.total) <= 0) return res.status(400).json({ success: false, message: "Pesapal checkout currently requires a positive KES invoice." });
+
+  const reservation = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${invoice.id})) IS NULL AS locked`;
+    const current = await tx.invoice.findFirst({ where: { id: invoice.id, organizationId: req.organizationId!, status: "OPEN" }, select: { id: true } });
+    if (!current) return { invalid: true as const };
+    const pending = await tx.paymentRecord.findFirst({ where: { invoiceId: invoice.id, status: "PENDING" }, select: { id: true } });
+    if (pending) return { pending: true as const };
+    const merchantReference = "NX-" + randomUUID();
+    const payment = await tx.paymentRecord.create({ data: {
+      organizationId: invoice.organizationId, invoiceId: invoice.id, provider: "PESAPAL", status: "PENDING",
+      amount: invoice.total, currency: invoice.currency, providerReference: merchantReference,
+      notes: "Pesapal checkout reserved; awaiting provider order creation and verified payment status.",
+      metadata: { provider: "PESAPAL", provider_state: "CREATING_ORDER" },
+    } });
+    await tx.auditLog.create({ data: { organizationId: invoice.organizationId, userId: req.userId!, action: "PESAPAL_PAYMENT_INITIATED", entityType: "Invoice", entityId: invoice.id, metadata: { invoiceNumber: invoice.invoiceNumber, paymentId: payment.id } } });
+    return { payment, merchantReference } as const;
+  });
+  if ("invalid" in reservation) return res.status(409).json({ success: false, code: "INVOICE_NOT_PAYABLE", message: "This invoice is no longer open." });
+  if ("pending" in reservation) return res.status(409).json({ success: false, code: "PAYMENT_ALREADY_PENDING", message: "A payment is already awaiting verification for this invoice. Check its status before trying again." });
+
+  try {
+    const token = await pesapalAccessToken();
+    const snapshot = invoice.billingSnapshot && typeof invoice.billingSnapshot === "object" ? invoice.billingSnapshot as Record<string, unknown> : {};
+    const fullName = String(snapshot.billingContactName ?? snapshot.legalName ?? "Nexora Customer").trim().split(/\s+/);
+    const response = await fetch(baseUrl + "/api/Transactions/SubmitOrderRequest", {
+      method: "POST", headers: { Authorization: "Bearer " + token, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: reservation.merchantReference, currency: invoice.currency, amount: Number(invoice.total),
+        description: ("Nexora " + invoice.invoiceNumber).slice(0, 80),
+        callback_url: returnUrl, notification_id: ipnId,
+        billing_address: { email_address: String(snapshot.billingEmail ?? ""), phone_number: String(snapshot.billingPhone ?? ""), country_code: "KE", first_name: fullName[0] || "Nexora", last_name: fullName.slice(1).join(" ") || "Customer" },
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || typeof body?.order_tracking_id !== "string" || typeof body?.redirect_url !== "string" || body?.error) throw new Error("Pesapal did not accept the checkout order.");
+    const linked = await prisma.paymentRecord.updateMany({
+      where: { id: reservation.payment.id, status: "PENDING", providerReference: reservation.merchantReference },
+      data: { notes: "Pesapal checkout created. Awaiting customer payment and independent status verification.", metadata: { provider: "PESAPAL", provider_state: "AWAITING_PAYMENT", order_tracking_id: body.order_tracking_id, redirect_url: body.redirect_url, merchant_reference: reservation.merchantReference } },
+    });
+    if (linked.count !== 1) throw new Error("Pesapal checkout reference could not be safely linked.");
+    return res.status(201).json({ success: true, checkoutUrl: body.redirect_url, payment: { id: reservation.payment.id, status: "PENDING", provider: "PESAPAL", orderTrackingId: body.order_tracking_id } });
+  } catch (error) {
+    await prisma.paymentRecord.updateMany({ where: { id: reservation.payment.id, status: "PENDING" }, data: { status: "FAILED", notes: "Pesapal checkout creation failed before a customer payment page was issued.", metadata: { provider: "PESAPAL", provider_state: "ORDER_CREATION_FAILED" } } });
+    console.error("PESAPAL_ORDER_CREATION_FAILED", { paymentId: reservation.payment.id, errorName: error instanceof Error ? error.name : "unknown" });
+    return res.status(503).json({ success: false, code: "PESAPAL_CHECKOUT_UNAVAILABLE", message: "Pesapal checkout could not be started. No payment was taken; try again later." });
+  }
+}));
+
+app.post("/api/billing/invoices/:id/reconcile-pesapal", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can check subscription payments." });
+  const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, organizationId: req.organizationId!, include: { payments: { where: { provider: "PESAPAL", status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 1 } } });
+  if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found in this workspace." });
+  if (invoice.status === "PAID") return res.json({ success: true, state: "SUCCESS", confirmed: true, alreadyPaid: true });
+  const payment = invoice.payments[0];
+  const metadata = payment?.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  const trackingId = typeof metadata.order_tracking_id === "string" ? metadata.order_tracking_id : "";
+  if (!payment || !trackingId) return res.status(404).json({ success: false, message: "No pending Pesapal checkout is available to reconcile." });
+  let status: any;
+  try { status = await pesapalTransactionStatus(trackingId); }
+  catch { return res.status(503).json({ success: false, message: "Pesapal could not be reached. The payment remains pending." }); }
+  const result = await settlePesapalPayment({ ...payment, invoice }, status);
+  return res.json({ success: true, ...result });
+}));
+
 app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageBilling(req.role)) return res.status(403).json({ success: false, message: "Only workspace owners and administrators can initiate subscription payments." });
   const parsed = kenyanMpesaPhoneSchema.safeParse(req.body);
@@ -1380,6 +1553,28 @@ app.post("/api/billing/invoices/:id/pay/daraja", requireAuth, requireOrganizatio
   });
 }));
 
+
+app.get("/api/webhooks/pesapal", asyncRoute(async (req, res) => {
+  const trackingId = typeof req.query.OrderTrackingId === "string" ? req.query.OrderTrackingId : "";
+  const merchantReference = typeof req.query.OrderMerchantReference === "string" ? req.query.OrderMerchantReference : "";
+  const notificationType = typeof req.query.OrderNotificationType === "string" ? req.query.OrderNotificationType : "";
+  if (!trackingId || trackingId.length > 128 || !merchantReference || merchantReference.length > 50 || notificationType !== "IPNCHANGE") {
+    return res.status(400).json({ status: 400, message: "Invalid Pesapal IPN notification." });
+  }
+  const payment = await prisma.paymentRecord.findFirst({ where: { provider: "PESAPAL", providerReference: merchantReference }, include: { invoice: true } });
+  if (!payment) return res.status(500).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 500 });
+  const metadata = payment.metadata && typeof payment.metadata === "object" ? payment.metadata as Record<string, unknown> : {};
+  if (metadata.provider !== "PESAPAL" || metadata.order_tracking_id !== trackingId) {
+    return res.status(409).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 409 });
+  }
+  if (payment.status === "SUCCEEDED") return res.status(200).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 200 });
+  let status: any;
+  try { status = await pesapalTransactionStatus(trackingId); }
+  catch { return res.status(500).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 500 }); }
+  const result = await settlePesapalPayment(payment, status);
+  if (result.mismatch) return res.status(409).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 409 });
+  return res.status(200).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 200 });
+}));
 
 app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
   const callback = req.body?.Body?.stkCallback;
