@@ -639,6 +639,129 @@ app.patch("/api/platform/organizations/:id/status", requireAuth, requirePlatform
   return res.json({ success: true, organization: updated });
 }));
 
+
+const platformAnnouncementSchema = z.object({
+  title: z.string().trim().min(3).max(140),
+  message: z.string().trim().min(10).max(5000),
+  category: z.enum(["GENERAL", "MAINTENANCE", "BILLING", "SECURITY", "IMPORTANT"]).default("GENERAL"),
+  audience: z.enum(["ALL", "ORGANIZATIONS", "USERS"]),
+  organizationIds: z.array(z.string().min(1)).max(100).default([]),
+  userIds: z.array(z.string().min(1)).max(500).default([]),
+  sendInApp: z.boolean().default(true),
+  sendEmail: z.boolean().default(true),
+});
+
+app.get("/api/platform/announcements", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const announcements = await prisma.platformAnnouncement.findMany({
+    orderBy: { createdAt: "desc" }, take: 50,
+    include: { _count: { select: { recipients: true } }, recipients: { select: { emailStatus: true, readAt: true } } },
+  });
+  return res.json({ success: true, announcements: announcements.map(item => ({
+    id: item.id, title: item.title, message: item.message, category: item.category,
+    audience: item.audience, channel: item.channel, createdAt: item.createdAt,
+    recipientCount: item._count.recipients,
+    readCount: item.recipients.filter(recipient => recipient.readAt).length,
+    emailSentCount: item.recipients.filter(recipient => recipient.emailStatus === "SENT").length,
+    emailFailedCount: item.recipients.filter(recipient => recipient.emailStatus === "FAILED").length,
+    emailNotConfiguredCount: item.recipients.filter(recipient => recipient.emailStatus === "NOT_CONFIGURED").length,
+  })) });
+}));
+
+app.get("/api/platform/announcements/:id/recipients", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const announcement = await prisma.platformAnnouncement.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!announcement) return res.status(404).json({ success: false, message: "Announcement not found." });
+  const recipients = await prisma.platformAnnouncementRecipient.findMany({
+    where: { announcementId: announcement.id }, orderBy: { createdAt: "asc" },
+    select: { id: true, nameSnapshot: true, emailSnapshot: true, emailStatus: true, emailError: true, emailSentAt: true, readAt: true },
+  });
+  return res.json({ success: true, recipients });
+}));
+
+app.post("/api/platform/announcements", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = platformAnnouncementSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the announcement title, message, audience and delivery options." });
+  const input = parsed.data;
+  if (!input.sendInApp && !input.sendEmail) return res.status(400).json({ success: false, message: "Select at least one delivery channel." });
+  if (input.audience === "ORGANIZATIONS" && !input.organizationIds.length) return res.status(400).json({ success: false, message: "Select at least one organization." });
+  if (input.audience === "USERS" && !input.userIds.length) return res.status(400).json({ success: false, message: "Select at least one user." });
+
+  const recipientWhere = input.audience === "ALL" ? { isSuspended: false } :
+    input.audience === "USERS" ? { id: { in: input.userIds }, isSuspended: false } :
+    { isSuspended: false, memberships: { some: { organizationId: { in: input.organizationIds } } } };
+  const recipients = await prisma.user.findMany({ where: recipientWhere, select: { id: true, name: true, email: true } });
+  if (!recipients.length) return res.status(400).json({ success: false, message: "No active registered users match this audience." });
+  if (recipients.length > 5000) return res.status(413).json({ success: false, message: "This audience is too large to send in one announcement. Select fewer organizations or users." });
+
+  const announcement = await prisma.platformAnnouncement.create({
+    data: {
+      title: input.title, message: input.message, category: input.category, audience: input.audience,
+      channel: [input.sendInApp ? "IN_APP" : "", input.sendEmail ? "EMAIL" : ""].filter(Boolean).join("+"),
+      createdById: req.userId!,
+      recipients: { create: recipients.map(user => ({
+        userId: user.id, nameSnapshot: user.name, emailSnapshot: user.email,
+        emailStatus: input.sendEmail ? "PENDING" : "NOT_REQUESTED",
+      })) },
+    },
+    select: { id: true, title: true, createdAt: true },
+  });
+
+  let emailSent = 0, emailFailed = 0, emailNotConfigured = 0;
+  if (input.sendEmail) {
+    for (let offset = 0; offset < recipients.length; offset += 10) {
+      const batch = recipients.slice(offset, offset + 10);
+      await Promise.all(batch.map(async user => {
+        const result = await sendNotificationEmail({
+          to: user.email, recipientName: user.name, organizationName: "Nexora Platform",
+          title: input.title, message: input.message, actionUrl: process.env.FRONTEND_URL,
+        });
+        const emailStatus = result.status === "sent" ? "SENT" : result.status === "not_configured" ? "NOT_CONFIGURED" : "FAILED";
+        if (emailStatus === "SENT") emailSent++;
+        else if (emailStatus === "FAILED") emailFailed++;
+        else emailNotConfigured++;
+        await prisma.platformAnnouncementRecipient.update({
+          where: { announcementId_userId: { announcementId: announcement.id, userId: user.id } },
+          data: { emailStatus, emailError: result.reason ?? null, emailSentAt: emailStatus === "SENT" ? new Date() : null },
+        });
+      }));
+    }
+  }
+  await prisma.platformAuditLog.create({ data: {
+    actorUserId: req.userId!, action: "PLATFORM_ANNOUNCEMENT_SENT", entityType: "PlatformAnnouncement", entityId: announcement.id,
+    reason: "Platform announcement delivered to " + recipients.length + " account(s).",
+    metadata: { audience: input.audience, category: input.category, sendInApp: input.sendInApp, sendEmail: input.sendEmail, recipientCount: recipients.length, emailSent, emailFailed, emailNotConfigured },
+  } });
+  return res.status(201).json({ success: true, announcement: { ...announcement, recipientCount: recipients.length, emailSent, emailFailed, emailNotConfigured } });
+}));
+
+app.get("/api/platform/announcements/inbox", requireAuth, asyncRoute(async (req, res) => {
+  const recipients = await prisma.platformAnnouncementRecipient.findMany({
+    where: { userId: req.userId!, announcement: { is: { channel: { contains: "IN_APP" } } } }, orderBy: { createdAt: "desc" }, take: 30,
+    include: { announcement: { select: { title: true, message: true, category: true, createdAt: true } } },
+  });
+  return res.json({ success: true, announcements: recipients.map(item => ({
+    id: item.id, type: "PLATFORM_ANNOUNCEMENT", title: item.announcement.title,
+    message: item.announcement.message, category: item.announcement.category,
+    href: "", readAt: item.readAt, createdAt: item.announcement.createdAt,
+  })), unreadCount: recipients.filter(item => !item.readAt).length });
+}));
+
+app.post("/api/platform/announcements/inbox/read-all", requireAuth, asyncRoute(async (req, res) => {
+  await prisma.platformAnnouncementRecipient.updateMany({ where: { userId: req.userId!, readAt: null }, data: { readAt: new Date() } });
+  return res.json({ success: true });
+}));
+
+app.patch("/api/platform/announcements/inbox/:recipientId/read", requireAuth, asyncRoute(async (req, res) => {
+  const result = await prisma.platformAnnouncementRecipient.updateMany({
+    where: { id: req.params.recipientId, userId: req.userId!, readAt: null }, data: { readAt: new Date() },
+  });
+  if (!result.count) {
+    const existing = await prisma.platformAnnouncementRecipient.findFirst({ where: { id: req.params.recipientId, userId: req.userId! }, select: { id: true } });
+    if (!existing) return res.status(404).json({ success: false, message: "Announcement notification not found." });
+  }
+  return res.json({ success: true });
+}));
+
+
 const platformUserStatusSchema = z.object({ action: z.enum(["SUSPEND", "REACTIVATE"]), reason: z.string().trim().min(5).max(1000) });
 
 app.get("/api/platform/users", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {

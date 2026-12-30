@@ -1194,21 +1194,28 @@ export default function App() {
   useEffect(() => { if (activeOrganization?.role === "EMPLOYEE" && (active === "Attendance" || active === "Overview")) void loadMyAttendanceHistory(); }, [attendanceHistoryMonth]);
 
   async function loadNotifications() {
-    if (!activeOrganization?.id) { setNotifications([]); setNotificationUnreadCount(0); return; }
     setNotificationLoading(true);
     try {
-      const result = await apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>("/api/notifications", {}, activeOrganization.id);
-      setNotifications(result.notifications);
-      setNotificationUnreadCount(result.unreadCount);
+      const [workspaceResult, platformResult] = await Promise.all([
+        activeOrganization?.id
+          ? apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>("/api/notifications", {}, activeOrganization.id).catch(() => ({ notifications: [], unreadCount: 0 }))
+          : Promise.resolve({ notifications: [], unreadCount: 0 }),
+        apiRequest<{ announcements: NotificationItem[]; unreadCount: number }>("/api/platform/announcements/inbox").catch(() => ({ announcements: [], unreadCount: 0 })),
+      ]);
+      const combined = [...platformResult.announcements, ...workspaceResult.notifications].sort((a,b)=>new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime());
+      setNotifications(combined.slice(0,40));
+      setNotificationUnreadCount(platformResult.unreadCount + workspaceResult.unreadCount);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load notifications.");
     } finally { setNotificationLoading(false); }
   }
 
   async function markNotificationRead(notification: NotificationItem) {
-    if (!activeOrganization?.id) return;
     try {
-      if (!notification.readAt) await apiRequest(`/api/notifications/${notification.id}/read`, { method: "PATCH" }, activeOrganization.id);
+      if (!notification.readAt) {
+        if (notification.type === "PLATFORM_ANNOUNCEMENT") await apiRequest(`/api/platform/announcements/inbox/${notification.id}/read`, { method: "PATCH" });
+        else if (activeOrganization?.id) await apiRequest(`/api/notifications/${notification.id}/read`, { method: "PATCH" }, activeOrganization.id);
+      }
       setNotifications(current => current.map(item => item.id === notification.id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item));
       if (!notification.readAt) setNotificationUnreadCount(count => Math.max(0, count - 1));
       if (notification.href) setActive(notification.href);
@@ -1219,9 +1226,10 @@ export default function App() {
   }
 
   async function markAllNotificationsRead() {
-    if (!activeOrganization?.id) return;
     try {
-      await apiRequest("/api/notifications/read-all", { method: "POST" }, activeOrganization.id);
+      const requests: Promise<unknown>[] = [apiRequest("/api/platform/announcements/inbox/read-all", { method: "POST" })];
+      if (activeOrganization?.id) requests.push(apiRequest("/api/notifications/read-all", { method: "POST" }, activeOrganization.id));
+      await Promise.all(requests);
       setNotifications(current => current.map(item => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
       setNotificationUnreadCount(0);
     } catch (error) {
