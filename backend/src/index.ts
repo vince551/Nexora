@@ -1676,11 +1676,26 @@ app.post("/api/webhooks/daraja", asyncRoute(async (req, res) => {
 
 app.get("/api/platform/billing/invoices", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
   const status = typeof req.query.status === "string" ? req.query.status.toUpperCase() : "";
-  const invoices = await prisma.invoice.findMany({
-    where: status && ["OPEN", "PAID", "VOID"].includes(status) ? { status: status as "OPEN" | "PAID" | "VOID" } : undefined,
-    orderBy: { issueDate: "desc" }, take: 200,
-    include: { organization: { select: { id: true, name: true, logoData: true, slug: true } }, payments: { orderBy: { createdAt: "desc" } } },
-  });
+  const statusFilter = status && ["OPEN", "PAID", "VOID"].includes(status) ? { status: status as "OPEN" | "PAID" | "VOID" } : undefined;
+  const include = { organization: { select: { id: true, name: true, logoData: true, slug: true } }, payments: { orderBy: { createdAt: "desc" as const } } };
+  // Keep pending customer submissions visible even when their invoices are
+  // older than the normal recent-invoice window.
+  const [recentInvoices, pendingManualPayments] = await Promise.all([
+    prisma.invoice.findMany({ where: statusFilter, orderBy: { issueDate: "desc" }, take: 200, include }),
+    prisma.paymentRecord.findMany({
+      where: { provider: "MANUAL", status: "PENDING" },
+      orderBy: { createdAt: "asc" }, take: 200,
+      select: { invoiceId: true, metadata: true },
+    }),
+  ]);
+  const pendingInvoiceIds = [...new Set(pendingManualPayments
+    .filter(payment => payment.metadata && typeof payment.metadata === "object" && (payment.metadata as Record<string, unknown>).provider === "MANUAL_MPESA")
+    .map(payment => payment.invoiceId))];
+  const pendingInvoices = pendingInvoiceIds.length ? await prisma.invoice.findMany({
+    where: { id: { in: pendingInvoiceIds }, ...statusFilter }, include,
+  }) : [];
+  const invoiceById = new Map([...pendingInvoices, ...recentInvoices].map(invoice => [invoice.id, invoice]));
+  const invoices = [...invoiceById.values()];
   return res.json({ success: true, invoices: invoices.map(invoice => ({
     ...invoice, subtotal: invoice.subtotal.toString(), taxAmount: invoice.taxAmount.toString(), total: invoice.total.toString(),
     payments: invoice.payments.map(payment => ({ ...payment, amount: payment.amount.toString() })),
