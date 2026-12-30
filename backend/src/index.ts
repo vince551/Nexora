@@ -718,6 +718,43 @@ app.patch("/api/platform/users/:id/status", requireAuth, requirePlatformAdmin, a
   return res.json({ success: true, user: updated });
 }));
 
+const platformPlanPricingSchema = z.object({
+  monthlyPrice: z.number().finite().min(0).max(100000000).nullable(),
+  yearlyPrice: z.number().finite().min(0).max(100000000).nullable(),
+  reason: z.string().trim().min(5).max(1000),
+});
+
+app.patch("/api/platform/plans/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = platformPlanPricingSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter valid monthly and yearly prices and a reason of at least 5 characters." });
+  const existing = await prisma.subscriptionPlan.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, currency: true },
+  });
+  if (!existing) return res.status(404).json({ success: false, message: "Subscription plan not found." });
+  const updated = await prisma.$transaction(async tx => {
+    const plan = await tx.subscriptionPlan.update({
+      where: { id: existing.id },
+      data: {
+        monthlyPrice: parsed.data.monthlyPrice === null ? null : new Prisma.Decimal(parsed.data.monthlyPrice),
+        yearlyPrice: parsed.data.yearlyPrice === null ? null : new Prisma.Decimal(parsed.data.yearlyPrice),
+      },
+      select: { id: true, code: true, name: true, monthlyPrice: true, yearlyPrice: true, currency: true, updatedAt: true },
+    });
+    await tx.platformAuditLog.create({ data: {
+      actorUserId: req.userId!, action: "PLAN_PRICING_PUBLISHED", entityType: "SUBSCRIPTION_PLAN",
+      entityId: existing.id, reason: parsed.data.reason,
+      metadata: {
+        planCode: existing.code, planName: existing.name, currency: existing.currency,
+        before: { monthlyPrice: existing.monthlyPrice?.toString() ?? null, yearlyPrice: existing.yearlyPrice?.toString() ?? null },
+        after: { monthlyPrice: plan.monthlyPrice?.toString() ?? null, yearlyPrice: plan.yearlyPrice?.toString() ?? null },
+      },
+    } });
+    return plan;
+  });
+  return res.json({ success: true, plan: { ...updated, monthlyPrice: updated.monthlyPrice?.toString() ?? null, yearlyPrice: updated.yearlyPrice?.toString() ?? null } });
+}));
+
 const platformSubscriptionUpdateSchema = z.object({
   planId: z.string().trim().min(1).optional(),
   status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "CANCELED", "EXPIRED"]).optional(),
@@ -1849,7 +1886,7 @@ app.post("/api/platform/billing/invoices/:id/reject-payment", requireAuth, requi
   return res.json({ success: true });
 }));
 
-app.get("/api/plans", asyncRoute(async (_req, res) => {
+app.get("/api/plans", asyncRoute(async (_req, res) => {\n  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   const plans = await prisma.subscriptionPlan.findMany({
     where: { isActive: true },
     orderBy: { sortOrder: "asc" },
