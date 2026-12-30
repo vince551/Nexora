@@ -58,7 +58,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const [success, setSuccess] = useState("");
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [showBillingSetupPrompt, setShowBillingSetupPrompt] = useState(false);
-  const [previousPaidIds, setPreviousPaidIds] = useState<string[]>([]);
+  const previousPaidIdsRef = useRef<string[]>([]);
   const loadRequestId = useRef(0);
   const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
 
@@ -79,9 +79,9 @@ export default function BillingSection({ canManage, organizationId, companyName,
       if (!profileResult.profile?.legalName || !profileResult.profile?.billingEmail) setShowBillingSetupPrompt(true);
       setInvoices(invoiceResult.invoices);
       const paidInvoices = invoiceResult.invoices.filter(invoice => invoice.status === "PAID");
-      const newlyPaid = paidInvoices.find(invoice => !previousPaidIds.includes(invoice.id));
+      const newlyPaid = paidInvoices.find(invoice => !previousPaidIdsRef.current.includes(invoice.id));
       if (hasLoadedInvoices.current && newlyPaid) setReceiptInvoice(newlyPaid);
-      setPreviousPaidIds(paidInvoices.map(invoice => invoice.id));
+      previousPaidIdsRef.current = paidInvoices.map(invoice => invoice.id);
       hasLoadedInvoices.current = true;
       setManualPaymentNumber(paymentInstructions.configured ? paymentInstructions.phoneNumber : null);
       setSubscription({ ...subscriptionResult.subscription, usage: subscriptionResult.usage });
@@ -99,7 +99,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
     loadRequestId.current += 1;
     setInvoices([]);
     setProfile(emptyProfile);
-    setPreviousPaidIds([]);
+    previousPaidIdsRef.current = [];
     setReceiptInvoice(null);
     setShowBillingSetupPrompt(false);
     hasLoadedInvoices.current = false;
