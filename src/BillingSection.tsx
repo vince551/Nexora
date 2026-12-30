@@ -57,6 +57,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
+  const [showBillingSetupPrompt, setShowBillingSetupPrompt] = useState(false);
   const [previousPaidIds, setPreviousPaidIds] = useState<string[]>([]);
   const loadRequestId = useRef(0);
   const openInvoice = invoices.find(invoice => invoice.status === "OPEN" || invoice.status === "OVERDUE");
@@ -73,6 +74,7 @@ export default function BillingSection({ canManage, organizationId, companyName,
       ]);
       if (requestId !== loadRequestId.current) return;
       setProfile(profileResult.profile ?? emptyProfile);
+      if (!profileResult.profile?.legalName || !profileResult.profile?.billingEmail) setShowBillingSetupPrompt(true);
       setInvoices(invoiceResult.invoices);
       const newlyPaid = invoiceResult.invoices.find(invoice => invoice.status === "PAID" && !previousPaidIds.includes(invoice.id));
       if (newlyPaid && previousPaidIds.length) setReceiptInvoice(newlyPaid);
