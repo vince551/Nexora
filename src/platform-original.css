@@ -634,7 +634,7 @@
   .platform-nav{
     position:fixed!important;inset:0 auto 0 0!important;z-index:72!important;
     display:flex!important;flex-direction:column!important;align-items:stretch!important;
-    width:min(290px,86vw)!important;max-width:86vw!important;height:100dvh!important;
+    width:min(250px,76vw)!important;max-width:76vw!important;height:100dvh!important;
     max-height:100dvh!important;overflow-y:auto!important;overflow-x:hidden!important;
     margin:0!important;padding:24px 14px 18px!important;border:0!important;
     border-right:1px solid #e7ecf4!important;border-radius:0 18px 18px 0!important;
