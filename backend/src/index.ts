@@ -1412,12 +1412,15 @@ app.post("/api/billing/invoices/:id/pay/pesapal", requireAuth, requireOrganizati
     });
     const body = await response.json().catch(() => null);
     if (!response.ok || typeof body?.order_tracking_id !== "string" || typeof body?.redirect_url !== "string" || body?.error) throw new Error("Pesapal did not accept the checkout order.");
+    const checkoutUrl = new URL(body.redirect_url);
+    const expectedCheckoutHost = (process.env.PESAPAL_ENVIRONMENT ?? "sandbox").trim().toLowerCase() === "production" ? "pay.pesapal.com" : "cybqa.pesapal.com";
+    if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== expectedCheckoutHost || (checkoutUrl.port && checkoutUrl.port !== "443") || checkoutUrl.username || checkoutUrl.password) throw new Error("Pesapal returned an unexpected checkout URL.");
     const linked = await prisma.paymentRecord.updateMany({
       where: { id: reservation.payment.id, status: "PENDING", providerReference: reservation.merchantReference },
       data: { notes: "Pesapal checkout created. Awaiting customer payment and independent status verification.", metadata: { provider: "PESAPAL", provider_state: "AWAITING_PAYMENT", order_tracking_id: body.order_tracking_id, redirect_url: body.redirect_url, merchant_reference: reservation.merchantReference } },
     });
     if (linked.count !== 1) throw new Error("Pesapal checkout reference could not be safely linked.");
-    return res.status(201).json({ success: true, checkoutUrl: body.redirect_url, payment: { id: reservation.payment.id, status: "PENDING", provider: "PESAPAL", orderTrackingId: body.order_tracking_id } });
+    return res.status(201).json({ success: true, checkoutUrl: checkoutUrl.toString(), payment: { id: reservation.payment.id, status: "PENDING", provider: "PESAPAL", orderTrackingId: body.order_tracking_id } });
   } catch (error) {
     await prisma.paymentRecord.updateMany({ where: { id: reservation.payment.id, status: "PENDING" }, data: { status: "FAILED", notes: "Pesapal checkout creation failed before a customer payment page was issued.", metadata: { provider: "PESAPAL", provider_state: "ORDER_CREATION_FAILED" } } });
     console.error("PESAPAL_ORDER_CREATION_FAILED", { paymentId: reservation.payment.id, errorName: error instanceof Error ? error.name : "unknown" });
