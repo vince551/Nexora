@@ -474,6 +474,10 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(subscriptionAfterRejection.status, subscriptionBeforeRejection.status);
   assert.equal(subscriptionAfterRejection.currentPeriodEnd.toISOString(), subscriptionBeforeRejection.currentPeriodEnd.toISOString(),
     "Rejecting an unverified payment must never extend or otherwise activate a subscription.");
+  await prisma.invoice.update({
+    where: { id: rejectionInvoice.id },
+    data: { status: "VOID" },
+  });
 
   if (previousMpesaReceiveNumber === undefined) delete process.env.NEXORA_MPESA_RECEIVE_NUMBER;
   else process.env.NEXORA_MPESA_RECEIVE_NUMBER = previousMpesaReceiveNumber;
