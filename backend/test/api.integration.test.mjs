@@ -1744,6 +1744,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     const duplicateReversedIpn = await api(pesapalIpnPath);
     assert.equal(duplicateReversedIpn.response.status, 200);
     assert.equal((await prisma.paymentRecord.findUnique({ where: { id: pesapalPayment.id } })).status, "REFUNDED");
+    await prisma.invoice.update({ where: { id: pesapalInvoice.id }, data: { status: "VOID" } });
 
     const mismatchInvoice = await prisma.invoice.create({ data: {
       organizationId: tenantA.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
