@@ -1594,7 +1594,6 @@ app.get("/api/webhooks/pesapal", asyncRoute(async (req, res) => {
   if (metadata.provider !== "PESAPAL" || metadata.order_tracking_id !== trackingId) {
     return res.status(409).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 409 });
   }
-  if (payment.status === "SUCCEEDED") return res.status(200).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 200 });
   let status: any;
   try { status = await pesapalTransactionStatus(trackingId); }
   catch { return res.status(500).json({ orderNotificationType: notificationType, orderTrackingId: trackingId, orderMerchantReference: merchantReference, status: 500 }); }
