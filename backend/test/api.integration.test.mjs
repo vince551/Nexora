@@ -1633,7 +1633,10 @@ test("health check, request protections, tenant isolation, asset custody and rol
       return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: order.id, redirect_url: "https://cybqa.pesapal.com/pesapaliframe/PesapalIframe3/Index?OrderTrackingId=" + pesapalTrackingId, error: null, status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.includes("/api/Transactions/GetTransactionStatus")) {
-      return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: pesapalMerchantReference, amount: pesapalStatusAmount, currency: "KES", status_code: pesapalStatusCode, payment_status_description: pesapalStatusCode === 1 ? "Completed" : pesapalStatusCode === 2 ? "Failed" : "Pending", payment_method: "M-Pesa", confirmation_code: "CI-PESAPAL-RECEIPT", status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+      if (pesapalStatusCode === 0) {
+        return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, status_code: 0, error: { message: "Pending Payment" }, status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ order_tracking_id: pesapalTrackingId, merchant_reference: pesapalMerchantReference, amount: pesapalStatusAmount, currency: "KES", status_code: pesapalStatusCode, payment_status_description: pesapalStatusCode === 1 ? "Completed" : pesapalStatusCode === 2 ? "Failed" : "Reversed", payment_method: "M-Pesa", confirmation_code: "CI-PESAPAL-RECEIPT", status: "200" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.includes("/oauth/v1/generate?grant_type=client_credentials")) {
       if (darajaAuthFails) return new Response(JSON.stringify({ errorMessage: "Invalid credentials" }), { status: 401, headers: { "content-type": "application/json" } });
@@ -1732,6 +1735,15 @@ test("health check, request protections, tenant isolation, asset custody and rol
     const duplicatePesapalIpn = await api(pesapalIpnPath);
     assert.equal(duplicatePesapalIpn.response.status, 200);
     assert.equal((await prisma.paymentRecord.findUnique({ where: { id: pesapalPayment.id } })).status, "SUCCEEDED");
+    pesapalStatusCode = 3;
+    const reversedPesapalIpn = await api(pesapalIpnPath);
+    assert.equal(reversedPesapalIpn.response.status, 200);
+    assert.equal((await prisma.paymentRecord.findUnique({ where: { id: pesapalPayment.id } })).status, "REFUNDED");
+    assert.equal((await prisma.invoice.findUnique({ where: { id: pesapalInvoice.id } })).status, "OPEN",
+      "A provider-confirmed reversal must reopen the invoice balance.");
+    const duplicateReversedIpn = await api(pesapalIpnPath);
+    assert.equal(duplicateReversedIpn.response.status, 200);
+    assert.equal((await prisma.paymentRecord.findUnique({ where: { id: pesapalPayment.id } })).status, "REFUNDED");
 
     const mismatchInvoice = await prisma.invoice.create({ data: {
       organizationId: tenantA.organizationId, subscriptionId: sourceInvoice.subscriptionId, planId: sourceInvoice.planId,
