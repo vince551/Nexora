@@ -205,7 +205,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     let readOnlyReason: string | null = null;
     let graceEndsAt: Date | null = null;
 
-    if (subscription.status === "CANCELED" && subscription.currentPeriodEnd) {
+    if (subscription.status === "CANCELED" && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now) {
       graceEndsAt = new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000);
       if (now > graceEndsAt) readOnlyReason = "Your cancellation grace period has ended. Your workspace is being moved to the Free plan.";
     } else if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") {
