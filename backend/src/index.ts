@@ -168,7 +168,7 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
   }
   if (subscription && (subscription.status === "PAST_DUE" || subscription.status === "CANCELED") && subscription.currentPeriodEnd) {
     const graceEndsAt = new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000);
-    if (lifecycleNow > graceEndsAt || subscription.status === "CANCELED") {
+    if (lifecycleNow > graceEndsAt) {
       const freePlan = await prisma.subscriptionPlan.findUnique({ where: { code: "free" }, select: { id: true } });
       if (freePlan) {
         await prisma.$transaction(async tx => {
@@ -205,7 +205,10 @@ const requireOrganization = asyncRoute(async (req, res, next) => {
     let readOnlyReason: string | null = null;
     let graceEndsAt: Date | null = null;
 
-    if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") {
+    if (subscription.status === "CANCELED" && subscription.currentPeriodEnd) {
+      graceEndsAt = new Date(subscription.currentPeriodEnd.getTime() + 7 * 24 * 60 * 60 * 1000);
+      if (now > graceEndsAt) readOnlyReason = "Your cancellation grace period has ended. Your workspace is being moved to the Free plan.";
+    } else if (subscription.status === "CANCELED" || subscription.status === "EXPIRED") {
       readOnlyReason = "This subscription is no longer active. Your workspace data remains available in read-only mode.";
     } else if (subscription.status === "TRIALING" && (!subscription.trialEndsAt || now > subscription.trialEndsAt)) {
       readOnlyReason = "Your trial has ended. Upgrade your plan to resume workspace changes.";
@@ -5005,18 +5008,19 @@ async function runSubscriptionRenewalNotifications() {
   for (const item of lifecycle) {
     if (!item.currentPeriodEnd || item.currentPeriodEnd > now) continue;
     if (item.status === "ACTIVE" && item.cancelAtPeriodEnd) {
-      if (freePlan) await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "ACTIVE", cancelAtPeriodEnd: true, currentPeriodEnd: { lte: now } }, data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null } });
+      await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "ACTIVE", cancelAtPeriodEnd: true, currentPeriodEnd: { lte: now } }, data: { status: "CANCELED", canceledAt: now, cancelAtPeriodEnd: false, pendingPlanId: null } });
     } else if (item.status === "ACTIVE") {
       await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "ACTIVE", currentPeriodEnd: { lte: now } }, data: { status: "PAST_DUE" } });
     } else if (item.status === "PAST_DUE" && now.getTime() > item.currentPeriodEnd.getTime() + 7 * dayMs && freePlan) {
       const changed = await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "PAST_DUE", currentPeriodEnd: { lte: new Date(now.getTime() - 7 * dayMs) } }, data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null } });
       if (changed.count) await prisma.platformAuditLog.create({ data: { actorUserId: "system", action: "SUBSCRIPTION_AUTOMATIC_FREE_DOWNGRADE", entityType: "SUBSCRIPTION", entityId: item.id, reason: "Paid subscription was not renewed within the seven-day grace period.", metadata: { organizationId: item.organizationId, gracePeriodDays: 7 } } });
-    } else if (item.status === "CANCELED" && freePlan) {
-      await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "CANCELED", currentPeriodEnd: { lte: now } }, data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null } });
+    } else if (item.status === "CANCELED" && freePlan && now.getTime() > item.currentPeriodEnd.getTime() + 7 * dayMs) {
+      const changed = await prisma.organizationSubscription.updateMany({ where: { id: item.id, status: "CANCELED", currentPeriodEnd: { lte: new Date(now.getTime() - 7 * dayMs) } }, data: { planId: freePlan.id, pendingPlanId: null, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: null, cancelAtPeriodEnd: false, canceledAt: null } });
+      if (changed.count) await prisma.platformAuditLog.create({ data: { actorUserId: "system", action: "SUBSCRIPTION_AUTOMATIC_FREE_DOWNGRADE", entityType: "SUBSCRIPTION", entityId: item.id, reason: "Canceled paid subscription completed its seven-day grace period.", metadata: { organizationId: item.organizationId, gracePeriodDays: 7 } } });
     }
   }
   const subscriptions = await prisma.organizationSubscription.findMany({
-    where: { status: { in: ["ACTIVE", "PAST_DUE"] }, currentPeriodEnd: { not: null } },
+    where: { status: { in: ["ACTIVE", "PAST_DUE", "CANCELED"] }, currentPeriodEnd: { not: null } },
     include: { plan: { select: { name: true } }, organization: { include: { billingProfile: true, memberships: { where: { role: { in: ["OWNER", "ADMIN"] } }, include: { user: true } } } } },
   });
   for (const subscription of subscriptions) {
