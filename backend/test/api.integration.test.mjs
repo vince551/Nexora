@@ -950,6 +950,33 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(hrCannotPromoteToHrManager.response.status, 403, "HR managers cannot grant privileged HR roles.");
 
+  const admin = await register("department-admin-appoint-hr");
+  await prisma.membership.create({
+    data: { userId: admin.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
+  });
+  const adminAppointsHrManager = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: admin.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "HR_MANAGER" },
+  });
+  assert.equal(adminAppointsHrManager.response.status, 200, "Administrators may appoint HR managers.");
+  assert.equal(adminAppointsHrManager.data.role, "HR_MANAGER");
+  const adminCannotAppointAdmin = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: admin.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "ADMIN" },
+  });
+  assert.equal(adminCannotAppointAdmin.response.status, 403, "Administrators cannot appoint other administrators.");
+  const adminCanReassignHrManager = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: admin.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "EMPLOYEE" },
+  });
+  assert.equal(adminCanReassignHrManager.response.status, 200, "Administrators may remove HR manager access.");
+
   const managerReviewer = await register("leave-manager-reviewer");
   await prisma.membership.create({
     data: { userId: managerReviewer.userId, organizationId: tenantA.organizationId, role: "MANAGER" },
