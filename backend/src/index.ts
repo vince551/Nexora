@@ -4712,6 +4712,11 @@ app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, 
     if (!run) return { kind: "run_missing" as const };
     if (run.status !== "APPROVED") return { kind: "not_approved" as const };
     const totalDue = run.items.reduce((sum, item) => sum + Number(item.netPay), 0);
+    const duplicateReference = await tx.payrollPayment.findFirst({
+      where: { organizationId: req.organizationId!, reference: parsed.data.reference },
+      select: { id: true },
+    });
+    if (duplicateReference) return { kind: "duplicate_reference" as const };
     const alreadyPaid = await tx.payrollPayment.aggregate({ where: { organizationId: req.organizationId!, payrollRunId: run.id }, _sum: { amount: true } });
     const paidSoFar = Number(alreadyPaid._sum.amount ?? 0);
     const remaining = Math.round((totalDue - paidSoFar) * 100) / 100;
