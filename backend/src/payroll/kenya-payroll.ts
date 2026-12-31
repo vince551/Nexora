@@ -44,8 +44,8 @@ function progressiveTax(taxableIncome: number) {
  * It is an estimate, not a substitute for KRA payroll filing or professional review.
  */
 export function calculateKenyaMonthlyPayroll(input: KenyaPayrollInput) {
-  if (!/^2026-(0[2-9]|1[0-2])-01$/.test(input.payPeriodStart)) {
-    throw new RangeError("This calculator currently supports monthly payroll periods from February through December 2026 only.");
+  if (!/^(2026-(0[2-9]|1[0-2])|2027-01)-01$/.test(input.payPeriodStart)) {
+    throw new RangeError("This calculator supports monthly payroll periods from February 2026 through January 2027. February 2027 onward requires the official Year 5 NSSF limits before calculations can resume.");
   }
 
   const basicSalary = amount(input.basicSalary, "basicSalary");
