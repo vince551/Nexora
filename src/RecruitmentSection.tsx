@@ -9,11 +9,11 @@ type Job = {
 };
 type Application = {
   id: string; jobId: string; fullName: string; email: string; phone: string; source: string;
-  resumeUrl: string; notes: string; stage: "NEW" | "SCREENING" | "INTERVIEW" | "OFFER" | "HIRED" | "REJECTED" | "WITHDRAWN";
+  resumeUrl: string; notes: string; employeeId?: string | null; stage: "NEW" | "SCREENING" | "INTERVIEW" | "OFFER" | "HIRED" | "REJECTED" | "WITHDRAWN";
   createdAt: string; job: { id: string; title: string; department: string; status: string };
 };
 
-const stages: Application["stage"][] = ["NEW", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED", "WITHDRAWN"];
+const stages: Application["stage"][] = ["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"];
 const jobStatuses: Job["status"][] = ["DRAFT", "OPEN", "ON_HOLD", "CLOSED"];
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
 
@@ -138,6 +138,19 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
     } catch (error) { setNotice(error instanceof Error ? error.message : "Applicant stage could not be updated."); }
   }
 
+
+  async function hireApplicant(application: Application) {
+    if (!organizationId || application.stage !== "OFFER" || application.employeeId) return;
+    if (!window.confirm("Create an employee record for " + application.fullName + " and start their onboarding checklist?")) return;
+    setSaving(true); setNotice("");
+    try {
+      const result = await apiRequest<{ employee: { id: string } }>("/api/recruitment/applications/" + application.id + "/hire", { method: "POST" }, organizationId);
+      setNotice(application.fullName + " was added to the employee directory and their onboarding checklist was created.");
+      await loadData();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "The applicant could not be converted to an employee."); }
+    finally { setSaving(false); }
+  }
+
   return <section className="workspace-view recruitment-view">
     <div className="view-intro"><div><h2>Recruitment & applicant tracking</h2><p>Manage job openings, build your candidate pipeline and track hiring decisions in one workspace.</p></div><span className="demo-tag">TALENT ACQUISITION</span></div>
     {notice && <div className="recruitment-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
@@ -182,8 +195,8 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
       <div className="recruitment-form-actions"><button className="btn primary" disabled={saving || !applicantJobId}>{saving ? "Saving…" : "Add to pipeline"}</button></div>
     </form>}
     <div className="panel simple-panel recruitment-table-panel">
-      {loading ? <div className="empty">Loading applicants…</div> : <div className="table-scroll"><table><thead><tr><th>APPLICANT</th><th>JOB</th><th>SOURCE</th><th>APPLIED</th><th>STAGE</th><th>RESUME</th></tr></thead><tbody>{visibleApplications.map(application => <tr key={application.id}><td><strong>{application.fullName}</strong><small>{application.email}{application.phone ? " · " + application.phone : ""}</small></td><td>{application.job.title}<small>{application.job.department}</small></td><td>{label(application.source)}</td><td>{new Date(application.createdAt).toLocaleDateString()}</td><td><select aria-label={"Hiring stage for " + application.fullName} value={application.stage} onChange={event => void updateApplication(application, event.target.value as Application["stage"])}>{stages.map(stage => <option key={stage} value={stage}>{label(stage)}</option>)}</select></td><td>{application.resumeUrl ? <a href={application.resumeUrl} target="_blank" rel="noreferrer">Open link</a> : "—"}</td></tr>)}</tbody></table>{visibleApplications.length === 0 && <div className="empty">No applicants match this filter yet. Add an applicant to begin tracking candidates.</div>}</div>}
+      {loading ? <div className="empty">Loading applicants…</div> : <div className="table-scroll"><table><thead><tr><th>APPLICANT</th><th>JOB</th><th>SOURCE</th><th>APPLIED</th><th>STAGE</th><th>RESUME</th><th>EMPLOYEE</th></tr></thead><tbody>{visibleApplications.map(application => <tr key={application.id}><td><strong>{application.fullName}</strong><small>{application.email}{application.phone ? " · " + application.phone : ""}</small></td><td>{application.job.title}<small>{application.job.department}</small></td><td>{label(application.source)}</td><td>{new Date(application.createdAt).toLocaleDateString()}</td><td><select aria-label={"Hiring stage for " + application.fullName} value={application.stage} onChange={event => void updateApplication(application, event.target.value as Application["stage"])}>{stages.map(stage => <option key={stage} value={stage}>{label(stage)}</option>)}</select></td><td>{application.resumeUrl ? <a href={application.resumeUrl} target="_blank" rel="noreferrer">Open link</a> : "—"}</td><td>{application.employeeId ? <span className="recruitment-job-status open">Created</span> : application.stage === "OFFER" ? <button className="btn secondary" type="button" disabled={saving} onClick={() => void hireApplicant(application)}>Hire & onboard</button> : "—"}</td></tr>)}</tbody></table>{visibleApplications.length === 0 && <div className="empty">No applicants match this filter yet. Add an applicant to begin tracking candidates.</div>}</div>}
     </div>
-    <p className="muted-note">Recruitment records are private to this organization. Applicant stages and job changes are recorded in the workspace audit log. Candidate onboarding and employee creation remain separate steps.</p>
+    <p className="muted-note">Recruitment records are private to this organization. Applicant stages and job changes are recorded in the workspace audit log. Hiring an offered candidate creates their employee record, records the recruitment source and starts an onboarding checklist.</p>
   </section>;
 }
