@@ -2295,3 +2295,49 @@ test("employee profile updates are retained in tenant-scoped employment history"
   });
   assert.equal(crossTenant.response.status, 404, "Employment history must not disclose another workspace's employees.");
 });
+
+
+test("probation review queue is tenant-scoped and excludes terminated employees", async () => {
+  const owner = await register("probation-queue");
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const date = offset => {
+    const value = new Date(today);
+    value.setUTCDate(value.getUTCDate() + offset);
+    return value;
+  };
+  const [overdue, dueSoon, terminated] = await Promise.all([
+    prisma.employee.create({ data: {
+      organizationId: owner.organizationId, name: "Overdue Review", email: "overdue-review@example.test",
+      jobTitle: "Assistant", probationEndDate: date(-5),
+    } }),
+    prisma.employee.create({ data: {
+      organizationId: owner.organizationId, name: "Upcoming Review", email: "upcoming-review@example.test",
+      jobTitle: "Analyst", probationEndDate: date(10),
+    } }),
+    prisma.employee.create({ data: {
+      organizationId: owner.organizationId, name: "Terminated Review", email: "terminated-review@example.test",
+      jobTitle: "Clerk", status: "TERMINATED", probationEndDate: date(2),
+    } }),
+  ]);
+  const result = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(result.response.status, 200, JSON.stringify(result.data));
+  assert.deepEqual(result.data.reviews.map(item => item.id), [overdue.id, dueSoon.id]);
+  assert.equal(result.data.reviews[0].reviewStatus, "OVERDUE");
+  assert.equal(result.data.reviews[0].daysUntilReview, -5);
+  assert.equal(result.data.reviews[1].reviewStatus, "DUE_SOON");
+  assert.equal(result.data.reviews[1].daysUntilReview, 10);
+
+  const outsider = await register("probation-outsider");
+  const isolated = await api("/api/employees/probation", { token: outsider.token, organizationId: outsider.organizationId });
+  assert.equal(isolated.response.status, 200);
+  assert.equal(isolated.data.reviews.length, 0, "Probation data must never cross workspace boundaries.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: owner.userId, organizationId: owner.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeDenied = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(employeeDenied.response.status, 403, "Employees cannot view the organization-wide probation queue.");
+});
+
