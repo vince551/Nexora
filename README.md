@@ -79,6 +79,8 @@ Resend-based email delivery is implemented for employee invitations, employee jo
 
 ## Deployment
 
+See [the production release runbook](docs/PRODUCTION-RELEASE-RUNBOOK.md) for required environment settings, backup/migration gates, smoke tests and known limitations.
+
 Deploy the `backend` directory as a Node web service. Build command: `npm install && npm run db:generate && npm run build`. Start command: `npm start`. Configure `DATABASE_URL`, `ACCESS_TOKEN_SECRET`, `CORS_ORIGINS`, and `NODE_ENV=production` as backend environment variables. Set the frontend `VITE_API_URL` to the deployed API origin. For Pesapal, configure `PESAPAL_ENVIRONMENT=sandbox`, `PESAPAL_CONSUMER_KEY`, `PESAPAL_CONSUMER_SECRET`, and `PESAPAL_IPN_ID` on the API. Register the public HTTPS IPN URL `https://YOUR_API_HOST/api/webhooks/pesapal` with Pesapal using GET notifications; use the returned IPN ID as `PESAPAL_IPN_ID`. Use live Pesapal credentials, the live environment, and a separately registered live IPN only after merchant approval. For Daraja, configure `MPESA_ENVIRONMENT`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_BUSINESS_SHORTCODE`, and `MPESA_PASSKEY`; set `MPESA_CALLBACK_URL` to `https://YOUR_API_HOST/api/webhooks/daraja`. Keep all credentials on the backend and never commit them. Sandbox testing is strongly recommended before live payment collection.
 
 ### First platform administrator setup
