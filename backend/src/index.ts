@@ -3348,6 +3348,28 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           ...(offboarding ? { userId: null } : {}),
         },
       });
+      const historyFields = Object.keys(parsed.data);
+      if (historyFields.length > 0) {
+        const labels: Record<string, string> = {
+          jobTitle: "Job title updated", department: "Department updated",
+          status: "Employment status updated", employmentType: "Employment type updated",
+          employmentStartDate: "Employment start date updated", contractEndDate: "Contract end date updated",
+          probationEndDate: "Probation date updated", workLocation: "Work location updated",
+          name: "Employee name updated", email: "Employee email updated", phone: "Phone number updated",
+        };
+        await tx.employeeHistory.create({
+          data: {
+            organizationId: req.organizationId!,
+            employeeId: updated.id,
+            changeType: offboarding ? "OFFBOARDING" : "PROFILE_UPDATE",
+            summary: offboarding ? "Employee offboarded and workspace access revoked" :
+              historyFields.map(field => labels[field] ?? "Employment details updated").join("; "),
+            details: JSON.parse(JSON.stringify(parsed.data)),
+            effectiveDate: new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z"),
+            createdById: req.userId!,
+          },
+        });
+      }
       if (offboarding) {
         await tx.membership.deleteMany({
           where: { userId: existing.userId!, organizationId: req.organizationId! },
@@ -3384,6 +3406,23 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 }));
 
 
+
+
+app.get("/api/employees/:employeeId/history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view employment history." });
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: req.params.employeeId, organizationId: req.organizationId! },
+    select: { id: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const history = await prisma.employeeHistory.findMany({
+    where: { organizationId: req.organizationId!, employeeId: employee.id },
+    orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }],
+  });
+  return res.json({ success: true, history });
+}));
 
 const attendanceActionSchema = z.object({
   employeeId: z.string().trim().min(1).optional(),
