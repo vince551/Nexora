@@ -1453,6 +1453,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const applicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "CI Applicant", email: "CI.APPLICANT@NEXORA.TEST" } });
   assert.equal(applicant.response.status, 201, JSON.stringify(applicant.data));
   assert.equal(applicant.data.application.email, "ci.applicant@nexora.test");
+  const bypassHire = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "HIRED" } });
+  assert.equal(bypassHire.response.status, 400);
   const duplicateApplicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "Duplicate Applicant", email: "ci.applicant@nexora.test" } });
   assert.equal(duplicateApplicant.response.status, 409);
   const applicationUpdate = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "INTERVIEW", notes: "Interview scheduled" } });
@@ -1468,6 +1470,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.ok(hireHistory);
   const repeatedHire = await api(`/api/recruitment/applications/${applicant.data.application.id}/hire`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
   assert.equal(repeatedHire.response.status, 409);
+  const reverseHire = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "INTERVIEW" } });
+  assert.equal(reverseHire.response.status, 409);
   const foreignJobApplications = await api(`/api/recruitment/applications?jobId=${job.data.job.id}`, { token: tenantB.token, organizationId: tenantB.organizationId });
   assert.equal(foreignJobApplications.response.status, 404);
   const closeJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "CLOSED" } });
