@@ -476,7 +476,7 @@ const payrollPaymentSchema = z.object({
   amount: z.number().positive().max(999999999.99),
   method: z.enum(["MPESA", "BANK_TRANSFER", "CASH", "CHEQUE", "OTHER"]),
   reference: z.string().trim().min(3).max(100),
-  paidAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).refine(value => {
+  paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
     const date = new Date(value + "T00:00:00.000Z");
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }, "Enter a real payment date."),
