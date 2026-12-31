@@ -4734,7 +4734,7 @@ app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, 
         data: {
           organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_PAYMENT_RECORDED",
           entityType: "PayrollRun", entityId: run.id,
-          metadata: { paymentId: payment.id, amount: parsed.data.amount, method: parsed.data.method, reference: parsed.data.reference, paidAt, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) },
+          metadata: { paymentId: payment.id, amount: parsed.data.amount, method: parsed.data.method, reference: parsed.data.reference, paidAt: paidAt.toISOString(), totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) },
         },
     });
     return { kind: "recorded" as const, payment, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) };
