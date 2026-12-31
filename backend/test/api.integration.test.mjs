@@ -2401,3 +2401,82 @@ test("probation review queue is tenant-scoped and excludes terminated employees"
   assert.equal(employeeDenied.response.status, 403, "Employees cannot view the organization-wide probation queue.");
 });
 
+
+
+test("probation outcomes require authorization and record auditable decisions", async () => {
+  const owner = await register("probation-decisions-owner");
+  const outsider = await register("probation-decisions-outsider");
+  const hr = await register("probation-decisions-hr");
+  await prisma.membership.create({ data: { userId: hr.userId, organizationId: owner.organizationId, role: "HR_MANAGER" } });
+  const employee = await prisma.employee.create({ data: {
+    organizationId: owner.organizationId, name: "Probation Candidate", email: "probation-candidate@example.test",
+    jobTitle: "Coordinator", probationEndDate: new Date("2026-12-20T00:00:00.000Z"),
+  } });
+  const foreignEmployee = await prisma.employee.create({ data: {
+    organizationId: outsider.organizationId, name: "Foreign Candidate", email: "foreign-candidate@example.test",
+    jobTitle: "Assistant", probationEndDate: new Date("2026-12-20T00:00:00.000Z"),
+  } });
+
+  const denied = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: outsider.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "CONFIRMED" },
+  });
+  assert.equal(denied.response.status, 403, "A user without an authorized HR role must not record decisions.");
+
+  const crossTenant = await api("/api/employees/" + foreignEmployee.id + "/probation-review", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "CONFIRMED" },
+  });
+  assert.equal(crossTenant.response.status, 404, "Employees in another workspace must not be addressable.");
+
+  const invalidExtension = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "EXTENDED", probationEndDate: "2026-02-30", reason: "Needs more time" },
+  });
+  assert.equal(invalidExtension.response.status, 400, "Impossible extension dates must be rejected.");
+  const missingReason = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "UNSUCCESSFUL", reason: "No" },
+  });
+  assert.equal(missingReason.response.status, 400, "Unsuccessful outcomes require a meaningful documented reason.");
+
+  const extended = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "EXTENDED", probationEndDate: "2027-02-15", reason: "Additional time is required to complete role training." },
+  });
+  assert.equal(extended.response.status, 200, JSON.stringify(extended.data));
+  assert.equal(extended.data.employee.probationOutcome, "EXTENDED");
+  assert.equal(new Date(extended.data.employee.probationEndDate).toISOString().slice(0, 10), "2027-02-15");
+
+  const history = await prisma.employeeHistory.findMany({ where: { organizationId: owner.organizationId, employeeId: employee.id } });
+  assert.equal(history.length, 1, "A decision must create one employment history entry.");
+  assert.equal(history[0].changeType, "PROBATION_REVIEW");
+  assert.equal(history[0].details.outcome, "EXTENDED");
+  const audit = await prisma.auditLog.count({ where: { organizationId: owner.organizationId, entityType: "Employee", entityId: employee.id, action: "EMPLOYEE_PROBATION_REVIEW_RECORDED" } });
+  assert.equal(audit, 1, "A decision must create an audit record.");
+
+  const secondDecision = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "CONFIRMED" },
+  });
+  assert.equal(secondDecision.response.status, 200, "An extended case may later be confirmed.");
+  const queue = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.ok(!queue.data.reviews.some(item => item.id === employee.id), "Confirmed employees must leave the open review queue.");
+  assert.equal(await prisma.employeeHistory.count({ where: { organizationId: owner.organizationId, employeeId: employee.id, changeType: "PROBATION_REVIEW" } }), 2);
+});
+
+test("probation unsuccessful outcome requires a reason and closes the review queue item", async () => {
+  const owner = await register("probation-unsuccessful");
+  const employee = await prisma.employee.create({ data: {
+    organizationId: owner.organizationId, name: "Unsuccessful Candidate", email: "unsuccessful-candidate@example.test",
+    jobTitle: "Trainee", probationEndDate: new Date("2026-12-01T00:00:00.000Z"),
+  } });
+  const result = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "UNSUCCESSFUL", reason: "Required performance standards were not met after documented support." },
+  });
+  assert.equal(result.response.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.employee.probationOutcome, "UNSUCCESSFUL");
+  const queue = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.ok(!queue.data.reviews.some(item => item.id === employee.id));
+});
