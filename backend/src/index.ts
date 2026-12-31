@@ -4239,8 +4239,11 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   }
   const parsed = employeeRoleSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid employee role." });
-  if (req.role !== "OWNER" && ["ADMIN", "HR_MANAGER"].includes(parsed.data.role)) {
-    return res.status(403).json({ success: false, message: "Only the workspace owner can assign administrator or HR manager roles." });
+  if (req.role !== "OWNER" && parsed.data.role === "ADMIN") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner can assign administrator access." });
+  }
+  if (req.role === "HR_MANAGER" && parsed.data.role === "HR_MANAGER") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner or an administrator can appoint HR managers." });
   }
   const employee = await prisma.employee.findFirst({
     where: { id: req.params.employeeId, organizationId: req.organizationId! },
@@ -4254,8 +4257,11 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   });
   if (!currentMembership) return res.status(404).json({ success: false, message: "Employee workspace membership was not found." });
   if (currentMembership.role === "OWNER") return res.status(409).json({ success: false, message: "The workspace owner role cannot be changed from the employee directory." });
-  if (req.role !== "OWNER" && ["ADMIN", "HR_MANAGER"].includes(currentMembership.role)) {
-    return res.status(403).json({ success: false, message: "Only the workspace owner can change administrator or HR manager accounts." });
+  if (req.role !== "OWNER" && currentMembership.role === "ADMIN") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner can change administrator accounts." });
+  }
+  if (req.role === "HR_MANAGER" && currentMembership.role === "HR_MANAGER") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner or an administrator can change HR manager accounts." });
   }
   await prisma.$transaction(async (tx) => {
     await tx.membership.update({
