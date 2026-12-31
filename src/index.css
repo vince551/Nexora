@@ -3287,3 +3287,30 @@ table thead th,
 .nx-admin-page .nx-admin-section-label>div>p{margin:7px 0 0;color:#8d95a8;font-size:11px;line-height:1.6}
 .nx-admin-page .nx-admin-live{flex:none}
 @media(max-width:620px){.nx-admin-page .nx-admin-section-label{align-items:flex-start;flex-wrap:wrap;gap:10px}.nx-admin-page .nx-admin-live{margin-left:0}}
+
+
+/* Payroll payment reconciliation */
+.payroll-reconciliation{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe;display:grid;gap:16px}
+.payroll-reconciliation .panel-title h3{margin:0;color:#26304a;font:700 13px Manrope,sans-serif}
+.payroll-reconciliation .panel-title p{margin:6px 0 0;color:#8993a5;font-size:10px;line-height:1.55}
+.payroll-reconciliation-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.payroll-reconciliation-totals>div{min-width:0;padding:12px;border:1px solid #e9edf3;border-radius:9px;background:#fff;display:grid;gap:7px}
+.payroll-reconciliation-totals span{color:#8793a5;font-size:9px;font-weight:700}
+.payroll-reconciliation-totals strong{color:#26304a;font:800 15px Manrope,sans-serif;overflow-wrap:anywhere}
+.payroll-payment-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.payroll-payment-form label{display:grid;gap:6px;color:#69758b;font-size:10px;font-weight:700;min-width:0}
+.payroll-payment-form input,.payroll-payment-form select{width:100%;min-width:0;min-height:39px;padding:9px 10px;border:1px solid #dfe5ee;border-radius:7px;background:#fff;color:#344158;font:500 11px inherit;outline:none}
+.payroll-payment-form input:focus,.payroll-payment-form select:focus{border-color:#7da9e8;box-shadow:0 0 0 3px #dceafe}
+.payroll-payment-form .full{grid-column:1/-1}
+.payroll-payment-form button{justify-self:start}
+.payroll-reconciliation .demo-note{margin:0;display:flex;align-items:flex-start;gap:7px;color:#8993a5;font-size:9px;line-height:1.5}
+.payroll-reconciliation .demo-note svg{flex:none;margin-top:1px}
+@media(max-width:640px){
+  .payroll-reconciliation{padding:13px;gap:13px}
+  .payroll-reconciliation-totals{grid-template-columns:1fr}
+  .payroll-reconciliation-totals>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .payroll-reconciliation-totals strong{text-align:right;font-size:13px}
+  .payroll-payment-form{grid-template-columns:1fr}
+  .payroll-payment-form .full{grid-column:auto}
+  .payroll-reconciliation .panel-title{align-items:flex-start}
+}
