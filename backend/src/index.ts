@@ -3471,11 +3471,16 @@ app.post("/api/employees/:employeeId/probation-review", requireAuth, requireOrga
   if (decision.outcome === "EXTENDED" && decision.probationEndDate <= new Date().toISOString().slice(0, 10)) return res.status(400).json({ success: false, message: "The extended probation date must be in the future." });
   const effectiveDate = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
   const updated = await prisma.$transaction(async tx => {
-    const result = await tx.employee.update({ where: { id: employee.id }, data: { probationOutcome: decision.outcome, ...(decision.outcome === "EXTENDED" ? { probationEndDate: new Date(decision.probationEndDate + "T00:00:00.000Z") } : {}) } });
+    const claimed = await tx.employee.updateMany({
+      where: { id: employee.id, organizationId: req.organizationId!, status: { not: "TERMINATED" }, probationOutcome: { in: ["PENDING", "EXTENDED"] } },
+      data: { probationOutcome: decision.outcome, ...(decision.outcome === "EXTENDED" ? { probationEndDate: new Date(decision.probationEndDate + "T00:00:00.000Z") } : {}) },
+    });
+    if (claimed.count !== 1) return null;
     await tx.employeeHistory.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, changeType: "PROBATION_REVIEW", summary: decision.outcome === "CONFIRMED" ? "Employee confirmed after probation" : decision.outcome === "EXTENDED" ? "Probation period extended" : "Probation outcome unsuccessful", details: { previousOutcome: employee.probationOutcome, outcome: decision.outcome, previousEndDate: employee.probationEndDate!.toISOString().slice(0, 10), newEndDate: decision.outcome === "EXTENDED" ? decision.probationEndDate : null, reason: decision.reason }, effectiveDate, createdById: req.userId! } });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_PROBATION_REVIEW_RECORDED", entityType: "Employee", entityId: employee.id, metadata: { outcome: decision.outcome, reason: decision.reason, previousEndDate: employee.probationEndDate!.toISOString().slice(0, 10), newEndDate: decision.outcome === "EXTENDED" ? decision.probationEndDate : null } } });
-    return result;
+    return tx.employee.findUnique({ where: { id: employee.id } });
   });
+  if (!updated) return res.status(409).json({ success: false, message: "This probation review has already been processed. Refresh the queue." });
   return res.json({ success: true, employee: updated });
 }));
 
