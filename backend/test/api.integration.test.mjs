@@ -848,6 +848,19 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(suspendedWorkspaceAcceptance.response.status, 403, "Invitations cannot create employee accounts in suspended workspaces.");
   assert.equal(suspendedWorkspaceAcceptance.data.code, "ORGANIZATION_SUSPENDED");
   await prisma.organization.update({ where: { id: tenantB.organizationId }, data: { isSuspended: false } });
+  await prisma.employee.update({ where: { id: employeeBEmployeeId }, data: { status: "TERMINATED" } });
+  const terminatedEmployeeInvite = await api(`/api/employees/${employeeBEmployeeId}/invite`, {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+  });
+  assert.equal(terminatedEmployeeInvite.response.status, 409, "Terminated employees cannot receive new portal invitations.");
+  const terminatedEmployeeAcceptance = await api("/api/auth/accept-invitation", {
+    method: "POST",
+    body: { token: suspendedInviteToken, name: "Former Employee", password: "Nexora-Former-Employee-123!" },
+  });
+  assert.equal(terminatedEmployeeAcceptance.response.status, 409, "An outstanding invitation cannot create an account after the employee is terminated.");
+  assert.equal(await prisma.user.findUnique({ where: { email: "employee-b@nexora.test" } }), null, "A terminated employee must not receive a Nexora user account.");
   await assert.rejects(
     prisma.attendance.create({
       data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, date: new Date("2026-11-29") },
