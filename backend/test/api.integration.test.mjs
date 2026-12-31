@@ -3007,3 +3007,46 @@ test("role promotions and department-head appointments create persistent sign-in
     "Acknowledging one appointment must not dismiss another.");
   assert.equal(refreshedInbox.data.unreadCount, 1);
 });
+
+
+
+test("password recovery is non-enumerating, single-use and revokes existing refresh sessions", async () => {
+  const owner = await register("password-reset-owner");
+  const unknown = await api("/api/auth/password-reset/request", {
+    method: "POST",
+    body: { email: "missing-password-reset@nexora.test" },
+  });
+  const requested = await api("/api/auth/password-reset/request", {
+    method: "POST",
+    body: { email: owner.email },
+  });
+  assert.equal(unknown.response.status, 200);
+  assert.equal(requested.response.status, 200);
+  assert.equal(unknown.data.message, requested.data.message, "The response must not disclose whether an email is registered.");
+  assert.ok(requested.data.resetUrl, "Test mode exposes the reset URL so the flow can be exercised.");
+  const resetToken = new URL(requested.data.resetUrl).searchParams.get("token");
+  const oldSessions = await prisma.refreshSession.count({ where: { userId: owner.userId, revokedAt: null } });
+  assert.ok(oldSessions > 0);
+  const changed = await api("/api/auth/password-reset/confirm", {
+    method: "POST",
+    body: { token: resetToken, password: "Nexora-New-Password-456!" },
+  });
+  assert.equal(changed.response.status, 200, JSON.stringify(changed.data));
+  assert.equal(await prisma.refreshSession.count({ where: { userId: owner.userId, revokedAt: null } }), 0,
+    "Password recovery must revoke every active refresh session.");
+  const reused = await api("/api/auth/password-reset/confirm", {
+    method: "POST",
+    body: { token: resetToken, password: "Nexora-Another-Password-789!" },
+  });
+  assert.equal(reused.response.status, 400);
+  const oldPasswordLogin = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: owner.email, password: "Nexora-Test-Password-123!" },
+  });
+  assert.equal(oldPasswordLogin.response.status, 401);
+  const newPasswordLogin = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: owner.email, password: "Nexora-New-Password-456!" },
+  });
+  assert.equal(newPasswordLogin.response.status, 200, JSON.stringify(newPasswordLogin.data));
+});
