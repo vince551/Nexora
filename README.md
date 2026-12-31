@@ -75,7 +75,7 @@ Implemented application modules include:
 
 The Kenya payroll calculator is an estimate, not a statutory filing or remittance service. Its current NSSF Year 4 limits are supported through January 2027 only. NSSF Year 5 begins in February 2027; Nexora deliberately blocks estimates from that period until the official Year 5 limits are published and verified. PAYE calculations use the published KRA monthly bands and reliefs, but unusual employment arrangements, exemptions, arrears, annualization and other special cases require professional review. Payroll approval locks the run but does not initiate salary payments. Nexora does not yet file statutory returns, remit deductions, generate official tax certificates, or transfer salaries. Do not use estimates as the sole basis for statutory compliance or live payroll disbursement.
 
-Email delivery, email verification, password reset, and automated notification delivery still require an email provider integration.
+Resend-based email delivery is implemented for employee invitations, employee join verification, and configured notification workflows. Production delivery requires a verified sender domain plus `RESEND_API_KEY` and `EMAIL_FROM`. Password reset is not yet implemented; users who lose access must contact their workspace administrator until a secure recovery flow is added.
 
 ## Deployment
 
