@@ -3714,6 +3714,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
   const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, employee: { select: { userId: true , user: { select: { profileImageData: true } } } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
+  if (req.role === "MANAGER" && existing.employee.userId === req.userId) return res.status(403).json({ success: false, message: "Managers cannot approve or reject their own leave requests." });
   if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only review leave requests for employees in your department." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
   const outcome = await prisma.$transaction(async (tx) => {
