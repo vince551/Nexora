@@ -4698,7 +4698,9 @@ app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, 
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a positive amount, valid payment date, payment method and reference." });
   const paidAt = parseAttendanceDate(parsed.data.paidAt);
   if (!paidAt) return res.status(400).json({ success: false, message: "Enter a valid payment date." });
-  const outcome = await prisma.$transaction(async (tx) => {
+  let outcome: Awaited<ReturnType<typeof prisma.$transaction>>;
+  try {
+    outcome = await prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "PayrollRun"
       WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
@@ -4722,28 +4724,29 @@ app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, 
     const remaining = Math.round((totalDue - paidSoFar) * 100) / 100;
     if (remaining <= 0) return { kind: "fully_paid" as const };
     if (parsed.data.amount > remaining + 0.000001) return { kind: "exceeds_balance" as const, remaining };
-    try {
-      const payment = await tx.payrollPayment.create({
+    const payment = await tx.payrollPayment.create({
         data: {
           organizationId: req.organizationId!, payrollRunId: run.id, amount: parsed.data.amount,
           method: parsed.data.method, reference: parsed.data.reference, paidAt,
           note: parsed.data.note, recordedById: req.userId!,
         },
-      });
-      const newPaid = Math.round((paidSoFar + parsed.data.amount) * 100) / 100;
-      await tx.auditLog.create({
+    });
+    const newPaid = Math.round((paidSoFar + parsed.data.amount) * 100) / 100;
+    await tx.auditLog.create({
         data: {
           organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_PAYMENT_RECORDED",
           entityType: "PayrollRun", entityId: run.id,
           metadata: { paymentId: payment.id, amount: parsed.data.amount, method: parsed.data.method, reference: parsed.data.reference, paidAt, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) },
         },
-      });
-      return { kind: "recorded" as const, payment, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) };
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "P2002") return { kind: "duplicate_reference" as const };
-      throw error;
+    });
+    return { kind: "recorded" as const, payment, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) };
+    });
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "That payment reference has already been recorded in this workspace." });
     }
-  });
+    throw error;
+  }
   if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
   if (outcome.kind === "not_approved") return res.status(409).json({ success: false, message: "Only approved payroll runs can have payments reconciled." });
   if (outcome.kind === "fully_paid") return res.status(409).json({ success: false, message: "This payroll run is already fully reconciled." });
