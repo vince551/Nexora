@@ -3408,6 +3408,38 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 
 
 
+app.get("/api/employees/probation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view probation reviews." });
+  }
+  const managerEmployeeIds = req.role === "MANAGER" ? await getManagerEmployeeIds(req) : null;
+  const employees = await prisma.employee.findMany({
+    where: {
+      organizationId: req.organizationId!,
+      status: { not: "TERMINATED" },
+      probationEndDate: { not: null },
+      ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}),
+    },
+    select: {
+      id: true, name: true, email: true, jobTitle: true, department: true,
+      employmentStartDate: true, probationEndDate: true, status: true,
+    },
+    orderBy: [{ probationEndDate: "asc" }, { name: "asc" }],
+    take: 200,
+  });
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const reviews = employees.map(employee => {
+    const daysUntilReview = Math.round((employee.probationEndDate!.getTime() - today.getTime()) / 86400000);
+    return {
+      ...employee,
+      daysUntilReview,
+      reviewStatus: daysUntilReview < 0 ? "OVERDUE" : daysUntilReview <= 30 ? "DUE_SOON" : "UPCOMING",
+    };
+  });
+  return res.json({ success: true, reviews });
+}));
+
 app.get("/api/employees/:employeeId/history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to view employment history." });
