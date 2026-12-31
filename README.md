@@ -68,8 +68,10 @@ Implemented application modules include:
 - Workspace settings, organization-scoped audit logs, in-app leave notifications, and CSV exports.
 - Compensation records with effective dates and retained salary history, restricted to workspace owners, administrators, and HR managers.
 - Draft payroll runs with employee line items, manually entered gross pay and deductions, calculated net amounts, and owner/administrator approval locks.
+- Kenya statutory payroll estimates for supported monthly periods from February 2026 through January 2027, with itemized employee deductions and employer contributions saved to payroll items.
+- Approved payroll statements that workspace employees can view in their employee portal and print or save as PDF.
 
-The payroll workspace supports manual draft preparation and approval only. Net pay is calculated as entered gross pay minus manually entered deductions. Nexora does not yet calculate PAYE, NSSF, SHIF, housing levy, statutory contributions, payslips, or salary payments. Do not use draft runs as a live payroll or payment system until jurisdiction-specific statutory rules, policy configuration, approvals, payslip generation, and payment controls have been implemented and reviewed.
+The Kenya payroll calculator is an estimate, not a statutory filing or remittance service. Its current NSSF Year 4 limits are supported through January 2027 only. NSSF Year 5 begins in February 2027; Nexora deliberately blocks estimates from that period until the official Year 5 limits are published and verified. PAYE calculations use the published KRA monthly bands and reliefs, but unusual employment arrangements, exemptions, arrears, annualization and other special cases require professional review. Payroll approval locks the run but does not initiate salary payments. Nexora does not yet file statutory returns, remit deductions, generate official tax certificates, or transfer salaries. Do not use estimates as the sole basis for statutory compliance or live payroll disbursement.
 
 Email delivery, email verification, password reset, and automated notification delivery still require an email provider integration.
 
