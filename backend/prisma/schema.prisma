@@ -113,6 +113,7 @@ model Organization {
   workShifts WorkShift[]
   timesheets Timesheet[]
   employmentHistory EmployeeHistory[]
+  hiredFromApplication JobApplication? @relation("HiredApplication")
 }
 
 model User {
@@ -891,10 +892,12 @@ model JobApplication {
   resumeUrl      String           @default("")
   notes          String           @default("") @db.Text
   stage          ApplicationStage @default(NEW)
+  employeeId     String?          @unique
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   job            JobOpening       @relation(fields: [jobId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  hiredEmployee  Employee?        @relation("HiredApplication", fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([jobId, email])
   @@index([organizationId, stage, createdAt])
