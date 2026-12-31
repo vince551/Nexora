@@ -61,7 +61,7 @@ Only after explicit release approval:
 - Kenya payroll estimates are not statutory filing, remittance or salary-transfer services.
 - The current NSSF Year 4 schedule is intentionally limited to February 2026 through January 2027. Do not run estimates from February 2027 until official Year 5 limits are verified and implemented.
 - Payroll payment reconciliation records externally completed payments; it does not transfer salaries.
-- Password reset/recovery is not implemented yet. Until it is, users who lose access need administrator support.
+- Password recovery uses one-hour, single-use tokens and revokes existing refresh sessions. It requires a verified Resend sender domain and production email credentials.
 - Email delivery is implemented through Resend for supported workflows, but production delivery depends on valid credentials and a verified sender domain.
 - Optional document malware scanning is not active unless ClamAV is configured. Do not claim files are malware-scanned when it is unavailable.
 
