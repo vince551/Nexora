@@ -5164,8 +5164,26 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
   if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only review timesheets for employees in your department." });
+  if (req.role === "MANAGER") {
+    const ownEmployee = await prisma.employee.findFirst({
+      where: { organizationId: req.organizationId!, userId: req.userId! },
+      select: { id: true },
+    });
+    if (ownEmployee?.id === existing.employeeId) {
+      return res.status(403).json({ success: false, message: "Managers cannot review their own timesheets. Ask HR or another authorized manager to review it." });
+    }
+  }
   if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
-  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
+  const claimed = await prisma.timesheet.updateMany({
+    where: { id: existing.id, organizationId: req.organizationId!, status: "SUBMITTED" },
+    data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() },
+  });
+  if (claimed.count !== 1) return res.status(409).json({ success: false, message: "This timesheet has already been reviewed." });
+  const timesheet = await prisma.timesheet.findFirst({
+    where: { id: existing.id, organizationId: req.organizationId! },
+    include: { employee: { select: { id: true, name: true, user: { select: { profileImageData: true } } } } },
+  });
+  if (!timesheet) throw new Error("TIMESHEET_DISAPPEARED_AFTER_REVIEW");
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
   const reviewedEmployee = await prisma.employee.findFirst({ where: { id: existing.employeeId, organizationId: req.organizationId! }, select: { userId: true } });
   if (reviewedEmployee?.userId) {
