@@ -643,6 +643,57 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const pausedJoinInfo = await api("/api/employee-join/info?code=" + encodeURIComponent(rotatedJoinCode.data.code));
   assert.equal(pausedJoinInfo.response.status, 404);
 
+
+  // Unverified applicants must never enter the HR approval queue, and another
+  // tenant must not be able to inspect or decide this organization's requests.
+  const pendingEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Unverified Join Applicant", email: "ci-unverified-join@nexora.test", jobTitle: "Coordinator", department: "People" },
+  });
+  assert.equal(pendingEmployee.response.status, 201);
+  const pendingJoin = await api("/api/employee-join/request", {
+    method: "POST",
+    body: { code: rotatedJoinCode.data.code, name: "Unverified Join Applicant", email: "ci-unverified-join@nexora.test", password: "Nexora-Unverified-123!" },
+  });
+  assert.equal(pendingJoin.response.status, 201);
+  const pendingJoinRecord = await prisma.employeeJoinRequest.findUnique({ where: { id: pendingJoin.data.requestId } });
+  assert.equal(pendingJoinRecord.status, "PENDING_VERIFICATION");
+  const unverifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(unverifiedQueue.response.status, 200);
+  assert.ok(!unverifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id));
+  const crossTenantJoinDecision = await api("/api/employee-join/requests/" + pendingJoinRecord.id, {
+    token: tenantB.token, organizationId: tenantB.organizationId, method: "PATCH", body: { decision: "APPROVE" },
+  });
+  assert.equal(crossTenantJoinDecision.response.status, 404);
+
+  // Rejected requests must discard the stored password hash and never create
+  // an account or link the employee record.
+  const rejectedEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Rejected Join Applicant", email: "ci-rejected-join@nexora.test", jobTitle: "Assistant", department: "Operations" },
+  });
+  assert.equal(rejectedEmployee.response.status, 201);
+  const rejectedJoin = await api("/api/employee-join/request", {
+    method: "POST",
+    body: { code: rotatedJoinCode.data.code, name: "Rejected Join Applicant", email: "ci-rejected-join@nexora.test", password: "Nexora-Rejected-123!" },
+  });
+  assert.equal(rejectedJoin.response.status, 201);
+  const rejectedToken = new URL(rejectedJoin.data.verificationUrl).searchParams.get("token");
+  const rejectedVerified = await api("/api/employee-join/verify?token=" + encodeURIComponent(rejectedToken));
+  assert.equal(rejectedVerified.response.status, 200);
+  const rejectedRecord = await prisma.employeeJoinRequest.findUnique({ where: { id: rejectedJoin.data.requestId } });
+  const rejectDecision = await api("/api/employee-join/requests/" + rejectedRecord.id, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { decision: "REJECT" },
+  });
+  assert.equal(rejectDecision.response.status, 200);
+  const rejectedPersisted = await prisma.employeeJoinRequest.findUnique({ where: { id: rejectedRecord.id } });
+  assert.equal(rejectedPersisted.status, "REJECTED");
+  assert.equal(rejectedPersisted.passwordHash, null);
+  const rejectedUser = await prisma.user.findUnique({ where: { email: "ci-rejected-join@nexora.test" } });
+  assert.equal(rejectedUser, null);
+  const rejectedEmployeePersisted = await prisma.employee.findUnique({ where: { id: rejectedEmployee.data.employee.id } });
+  assert.equal(rejectedEmployeePersisted.userId, null);
+
   const employeeCountBeforeDuplicate = await prisma.employee.count({ where: { organizationId: tenantA.organizationId } });
   const duplicateEmployee = await api("/api/employees", {
     token: tenantA.token,
