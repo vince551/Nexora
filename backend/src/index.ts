@@ -2510,7 +2510,7 @@ app.post("/api/auth/password-reset/request", authLimiter, asyncRoute(async (req,
     await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
     await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + 60 * 60 * 1000) } });
   });
-  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\\/$/, "");
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
   const resetUrl = frontend ? `${frontend}/reset-password?token=${token}` : null;
   if (resetUrl) {
     const delivery = await sendNotificationEmail({
