@@ -3361,6 +3361,7 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           status: "Employment status updated", employmentType: "Employment type updated",
           employmentStartDate: "Employment start date updated", contractEndDate: "Contract end date updated",
           probationEndDate: "Probation date updated", workLocation: "Work location updated",
+          managerEmployeeId: "Reporting manager updated",
           name: "Employee name updated", email: "Employee email updated", phone: "Phone number updated",
         };
         await tx.employeeHistory.create({
