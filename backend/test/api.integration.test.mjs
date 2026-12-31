@@ -2203,3 +2203,55 @@ test("department managers are restricted to employees in departments they lead",
   });
   assert.equal(checkOutOutsideDepartment.response.status, 403, "Managers must not check out employees outside departments they lead.");
 });
+
+
+test("employee profile captures and updates employment details", async () => {
+  const owner = await register("employee-profile");
+  const created = await api("/api/employees", {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "POST",
+    body: {
+      name: "Amina Njeri",
+      email: "amina.njeri@example.test",
+      jobTitle: "People Operations Officer",
+      department: "Human Resources",
+      phone: "+254700000123",
+      workLocation: "Nairobi office",
+      employmentType: "FULL_TIME",
+      employmentStartDate: "2026-01-15",
+      probationEndDate: "2026-04-15",
+    },
+  });
+  assert.equal(created.response.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.employee.phone, "+254700000123");
+  assert.equal(created.data.employee.workLocation, "Nairobi office");
+  assert.equal(created.data.employee.employmentType, "FULL_TIME");
+  assert.equal(new Date(created.data.employee.employmentStartDate).toISOString().slice(0, 10), "2026-01-15");
+  assert.equal(new Date(created.data.employee.probationEndDate).toISOString().slice(0, 10), "2026-04-15");
+
+  const updated = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: {
+      phone: "+254711111222",
+      workLocation: "Remote",
+      employmentType: "CONTRACT",
+      contractEndDate: "2027-01-14",
+    },
+  });
+  assert.equal(updated.response.status, 200, JSON.stringify(updated.data));
+  assert.equal(updated.data.employee.phone, "+254711111222");
+  assert.equal(updated.data.employee.workLocation, "Remote");
+  assert.equal(updated.data.employee.employmentType, "CONTRACT");
+  assert.equal(new Date(updated.data.employee.contractEndDate).toISOString().slice(0, 10), "2027-01-14");
+
+  const invalidDate = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: { employmentStartDate: "15-01-2026" },
+  });
+  assert.equal(invalidDate.response.status, 400, "Employment dates must use YYYY-MM-DD.");
+});
