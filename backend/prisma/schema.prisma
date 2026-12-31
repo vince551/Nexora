@@ -96,6 +96,7 @@ model Organization {
   leavePolicies LeavePolicy[]
   publicHolidays PublicHoliday[]
   payrollRuns PayrollRun[]
+  payrollPayments PayrollPayment[]
   employeeDocuments EmployeeDocument[]
   performanceGoals PerformanceGoal[]
   performanceReviews PerformanceReview[]
@@ -398,6 +399,7 @@ model PayrollRun {
   updatedAt      DateTime        @updatedAt
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   items          PayrollItem[]
+  payments       PayrollPayment[]
 
   @@index([organizationId, periodStart, periodEnd])
   @@index([organizationId, status, periodStart])
