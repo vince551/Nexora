@@ -644,6 +644,9 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(pausedJoinInfo.response.status, 404);
 
 
+  const reopenJoin = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { enabled: true } });
+  assert.equal(reopenJoin.response.status, 200);
+
   // Unverified applicants must never enter the HR approval queue, and another
   // tenant must not be able to inspect or decide this organization's requests.
   const pendingEmployee = await api("/api/employees", {
