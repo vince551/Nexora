@@ -4206,10 +4206,16 @@ app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganiza
   const request = await prisma.employeeJoinRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, include: { employee: true } });
   if (!request) return res.status(404).json({ success: false, message: "Verified pending request not found." });
   if (parsed.data.decision === "REJECT") {
-    await prisma.$transaction(async tx => {
-      await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { status: "REJECTED", passwordHash: null, reviewedAt: new Date(), reviewedById: req.userId } });
+    const rejected = await prisma.$transaction(async tx => {
+      const claimed = await tx.employeeJoinRequest.updateMany({
+        where: { id: request.id, organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } },
+        data: { status: "REJECTED", passwordHash: null, reviewedAt: new Date(), reviewedById: req.userId },
+      });
+      if (claimed.count !== 1) return false;
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_REJECTED", entityType: "EmployeeJoinRequest", entityId: request.id } });
+      return true;
     });
+    if (!rejected) return res.status(409).json({ success: false, message: "This request was already processed. Refresh the approval queue." });
     return res.json({ success: true, status: "REJECTED" });
   }
   if (request.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
