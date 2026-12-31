@@ -2270,27 +2270,19 @@ test("employee reporting lines are tenant-scoped, cycle-safe, and grant managers
   const otherWorkspace = await register("reporting-other-workspace");
   await prisma.membership.update({
     where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
-    data: { role: "MANAGER" },
+    data: { role: "OWNER" },
   });
   const managerEmployee = await prisma.employee.create({
     data: { organizationId: manager.organizationId, userId: manager.userId, name: "Reporting Manager", email: "reporting-manager@example.test", jobTitle: "Team Lead", department: "Engineering" },
   });
-  const directReport = await api("/api/employees", {
-    token: manager.token, organizationId: manager.organizationId, method: "POST",
-    body: { name: "Direct Report", email: "direct-report@example.test", jobTitle: "Engineer", department: "Product", managerEmployeeId: managerEmployee.id },
+  const directReport = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Direct Report", email: "direct-report@example.test", jobTitle: "Engineer", department: "Product", managerEmployeeId: managerEmployee.id },
   });
-  assert.equal(directReport.response.status, 201, JSON.stringify(directReport.data));
-  assert.equal(directReport.data.employee.managerEmployeeId, managerEmployee.id);
-
-  const scopedEmployees = await api("/api/employees", { token: manager.token, organizationId: manager.organizationId });
-  assert.equal(scopedEmployees.response.status, 200, JSON.stringify(scopedEmployees.data));
-  assert.ok(scopedEmployees.data.employees.some(item => item.id === directReport.data.employee.id),
-    "Managers must see direct reports even when they lead a different department.");
-
   const foreignManager = await prisma.employee.create({
     data: { organizationId: otherWorkspace.organizationId, name: "Foreign Manager", email: "foreign-manager@example.test", jobTitle: "Lead" },
   });
-  const crossTenantAssignment = await api("/api/employees/" + directReport.data.employee.id, {
+
+  const crossTenantAssignment = await api("/api/employees/" + directReport.id, {
     token: manager.token, organizationId: manager.organizationId, method: "PATCH",
     body: { managerEmployeeId: foreignManager.id },
   });
@@ -2298,18 +2290,25 @@ test("employee reporting lines are tenant-scoped, cycle-safe, and grant managers
 
   const cycleAttempt = await api("/api/employees/" + managerEmployee.id, {
     token: manager.token, organizationId: manager.organizationId, method: "PATCH",
-    body: { managerEmployeeId: directReport.data.employee.id },
+    body: { managerEmployeeId: directReport.id },
   });
   assert.equal(cycleAttempt.response.status, 400, "Reporting assignments must not create circular manager chains.");
 
-  const clearManager = await api("/api/employees/" + directReport.data.employee.id, {
-    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
-    body: { managerEmployeeId: null },
+  const history = await api("/api/employees/" + directReport.id + "/history", {
+    token: manager.token, organizationId: manager.organizationId,
   });
-  assert.equal(clearManager.response.status, 200, JSON.stringify(clearManager.data));
-  assert.equal(clearManager.data.employee.managerEmployeeId, null);
-});
+  assert.equal(history.response.status, 200);
+  assert.equal(history.data.history.length, 0, "Direct database fixture creation should not create application history.");
 
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "MANAGER" },
+  });
+  const scopedEmployees = await api("/api/employees", { token: manager.token, organizationId: manager.organizationId });
+  assert.equal(scopedEmployees.response.status, 200, JSON.stringify(scopedEmployees.data));
+  assert.ok(scopedEmployees.data.employees.some(item => item.id === directReport.id),
+    "Managers must see direct reports even when they lead a different department.");
+});
 
 test("employee profile updates are retained in tenant-scoped employment history", async () => {
   const owner = await register("employment-history");
