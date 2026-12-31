@@ -3299,7 +3299,7 @@ table thead th,
 .payroll-reconciliation-totals strong{color:#26304a;font:800 15px Manrope,sans-serif;overflow-wrap:anywhere}
 .payroll-payment-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .payroll-payment-form label{display:grid;gap:6px;color:#69758b;font-size:10px;font-weight:700;min-width:0}
-.payroll-payment-form input,.payroll-payment-form select{width:100%;min-width:0;min-height:39px;padding:9px 10px;border:1px solid #dfe5ee;border-radius:7px;background:#fff;color:#344158;font:500 11px inherit;outline:none}
+.payroll-payment-form input,.payroll-payment-form select{width:100%;min-width:0;min-height:39px;padding:9px 10px;border:1px solid #dfe5ee;border-radius:7px;background:#fff;color:#344158;font-size:11px;font-weight:500;font-family:inherit;outline:none}
 .payroll-payment-form input:focus,.payroll-payment-form select:focus{border-color:#7da9e8;box-shadow:0 0 0 3px #dceafe}
 .payroll-payment-form .full{grid-column:1/-1}
 .payroll-payment-form button{justify-self:start}
