@@ -2262,3 +2262,36 @@ test("employee profile captures and updates employment details", async () => {
   });
   assert.equal(impossibleDate.response.status, 400, "Employment dates must be real calendar dates.");
 });
+
+
+test("employee profile updates are retained in tenant-scoped employment history", async () => {
+  const owner = await register("employment-history");
+  const created = await api("/api/employees", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { name: "History Test Employee", email: "history.employee@example.test", jobTitle: "Assistant", department: "Operations" },
+  });
+  assert.equal(created.response.status, 201, JSON.stringify(created.data));
+
+  const update = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token, organizationId: owner.organizationId, method: "PATCH",
+    body: { jobTitle: "Senior Assistant", department: "People Operations", employmentType: "CONTRACT" },
+  });
+  assert.equal(update.response.status, 200, JSON.stringify(update.data));
+
+  const history = await api("/api/employees/" + created.data.employee.id + "/history", {
+    token: owner.token, organizationId: owner.organizationId,
+  });
+  assert.equal(history.response.status, 200, JSON.stringify(history.data));
+  assert.equal(history.data.history.length, 1);
+  assert.equal(history.data.history[0].changeType, "PROFILE_UPDATE");
+  assert.match(history.data.history[0].summary, /Job title updated/);
+  assert.deepEqual(history.data.history[0].details, {
+    jobTitle: "Senior Assistant", department: "People Operations", employmentType: "CONTRACT",
+  });
+
+  const outsider = await register("employment-history-outsider");
+  const crossTenant = await api("/api/employees/" + created.data.employee.id + "/history", {
+    token: outsider.token, organizationId: outsider.organizationId,
+  });
+  assert.equal(crossTenant.response.status, 404, "Employment history must not disclose another workspace's employees.");
+});
