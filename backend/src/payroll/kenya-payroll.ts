@@ -60,7 +60,7 @@ export function calculateKenyaMonthlyPayroll(input: KenyaPayrollInput) {
 
   const grossCashPay = money(basicSalary + regularCashAllowances + bonusAndIrregularCashPay);
   const ahlableGrossSalary = money(basicSalary + regularCashAllowances);
-  const shif = grossCashPay > 0 ? money(grossCashPay < 6000 ? 300 : grossCashPay * 0.0275) : 0;
+  const shif = grossCashPay > 0 ? money(Math.max(300, grossCashPay * 0.0275)) : 0;
   const employeeAhl = money(ahlableGrossSalary * 0.015);
   const employerAhl = employeeAhl;
 
