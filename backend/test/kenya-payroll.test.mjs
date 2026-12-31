@@ -65,6 +65,6 @@ test("caps declared PAYE deductions at published monthly limits", () => {
 });
 
 test("rejects unsupported periods and invalid amounts rather than applying stale rates", () => {
-  assert.throws(() => calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-01-01", basicSalary: 10000 }), /February through December 2026/);
+  assert.throws(() => calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-01-01", basicSalary: 10000 }), /February 2026 through January 2027/);
   assert.throws(() => calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: -1 }), /non-negative/);
 });
