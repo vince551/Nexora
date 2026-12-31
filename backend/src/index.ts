@@ -4171,7 +4171,17 @@ app.post("/api/employee-join/request", authLimiter, asyncRoute(async (req, res) 
   const verificationUrl = frontend ? `${frontend}/join/verify?token=${token}` : null;
   const delivery = verificationUrl ? await sendNotificationEmail({ to: email, recipientName: parsed.data.name, organizationName: organization.name, title: "Verify your Nexora employee access", message: "Verify your work email to submit your employee portal access request. HR must approve the request before your account is activated.", actionUrl: verificationUrl }) : { status: "not_configured" as const };
   if (delivery.status === "failed") console.error("Employee join verification email failed:", delivery.reason);
-  return res.status(201).json({ success: true, message: "Check your work email for a verification link. HR approval is required before you can sign in.", emailDelivery: delivery.status, requestId: joinRequest.id });
+  if (isProduction && delivery.status !== "sent") {
+    await prisma.employeeJoinRequest.delete({ where: { id: joinRequest.id } });
+    return res.status(503).json({ success: false, message: "Nexora could not send the verification email. Please contact HR or try again later." });
+  }
+  return res.status(201).json({
+    success: true,
+    message: "Check your work email for a verification link. HR approval is required before you can sign in.",
+    emailDelivery: delivery.status,
+    requestId: joinRequest.id,
+    ...(process.env.NODE_ENV !== "production" && verificationUrl ? { verificationUrl } : {}),
+  });
 }));
 
 app.get("/api/employee-join/verify", asyncRoute(async (req, res) => {
@@ -4209,7 +4219,7 @@ app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganiza
     await prisma.$transaction(async tx => {
       const claimed = await tx.employeeJoinRequest.updateMany({ where: { id: request.id, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, data: { status: "APPROVED", reviewedAt: new Date(), reviewedById: req.userId } });
       if (claimed.count !== 1) throw new Error("JOIN_REQUEST_CLAIM_FAILED");
-      const user = existingUser ?? await tx.user.create({ data: { name: request.name, email: request.email, passwordHash: request.passwordHash! } });
+      const user = existingUser ?? await tx.user.create({ data: { name: request.name, email: request.email, passwordHash: request.passwordHash!, emailVerified: request.emailVerifiedAt } });
       const linked = await tx.employee.updateMany({ where: { id: request.employeeId, organizationId: req.organizationId!, userId: null, status: { not: "TERMINATED" } }, data: { userId: user.id } });
       if (linked.count !== 1) throw new Error("JOIN_EMPLOYEE_LINK_FAILED");
       await tx.membership.upsert({ where: { userId_organizationId: { userId: user.id, organizationId: req.organizationId! } }, create: { userId: user.id, organizationId: req.organizationId!, role: "EMPLOYEE" }, update: {} });
