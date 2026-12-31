@@ -4653,6 +4653,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
     });
     if (!run || run.organizationId !== req.organizationId) return { kind: "run_missing" as const };
     if (run.status !== "DRAFT") return { kind: "run_locked" as const };
+    if (run.createdById === req.userId) return { kind: "creator_cannot_approve" as const };
     if (run._count.items === 0) return { kind: "empty" as const };
     const updated = await tx.payrollRun.update({
       where: { id: run.id },
@@ -4673,6 +4674,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   });
   if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
   if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
+  if (outcome.kind === "creator_cannot_approve") return res.status(403).json({ success: false, message: "The person who prepared a payroll run cannot approve it. Ask another workspace owner or administrator to review it." });
   if (outcome.kind === "empty") return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
   await Promise.all(outcome.run.items.flatMap((item) => item.employee.userId ? [sendPushToUser({ organizationId: req.organizationId!, userId: item.employee.userId, type: "PAYROLL_STATEMENT", title: "New payroll statement available", message: "Your approved payroll statement for " + outcome.run.periodStart.toISOString().slice(0, 10) + " to " + outcome.run.periodEnd.toISOString().slice(0, 10) + " is now available.", href: "Overview" })] : []));
   return res.json({ success: true, run: outcome.run });
