@@ -3817,13 +3817,18 @@ app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRout
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
   const assignedShift = await prisma.workShift.findFirst({ where: { organizationId: req.organizationId!, employeeId: employee.id, shiftDate: date, status: "SCHEDULED" }, orderBy: { startAt: "asc" }, select: { id: true, startAt: true } });
-  const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
-  if (existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
-  const record = existing
-    ? await prisma.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } })
-    : await prisma.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id, workShiftId: assignedShift?.id ?? null } } });
-  return res.status(201).json({ success: true, record, assignedShiftId: assignedShift?.id ?? null, scheduledStartAt: assignedShift?.startAt ?? null });
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const existing = await tx.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+    if (existing?.checkInAt) return { kind: "already_checked_in" as const };
+    const record = existing
+      ? await tx.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } })
+      : await tx.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id, workShiftId: assignedShift?.id ?? null } } });
+    return { kind: "checked_in" as const, record };
+  });
+  if (outcome.kind === "already_checked_in") return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
+  return res.status(201).json({ success: true, record: outcome.record, assignedShiftId: assignedShift?.id ?? null, scheduledStartAt: assignedShift?.startAt ?? null });
 }));
 
 app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -3840,14 +3845,25 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only record attendance for employees in your department." });
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
-  const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
-  if (!existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has not been checked in today." });
-  if (existing.checkOutAt) return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
   const now = new Date();
-  const record = await prisma.attendance.update({ where: { id: existing.id }, data: { checkOutAt: now, ...(parsed.data.note ? { note: parsed.data.note } : {}) } });
-  if (existing.workShiftId) await prisma.workShift.updateMany({ where: { id: existing.workShiftId, organizationId: req.organizationId!, status: "SCHEDULED" }, data: { status: "COMPLETED" } });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_OUT", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
-  return res.json({ success: true, record });
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const existing = await tx.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+    if (!existing?.checkInAt) return { kind: "not_checked_in" as const };
+    if (existing.checkOutAt) return { kind: "already_checked_out" as const };
+    const claimed = await tx.attendance.updateMany({
+      where: { id: existing.id, organizationId: req.organizationId!, employeeId: employee.id, checkOutAt: null },
+      data: { checkOutAt: now, ...(parsed.data.note ? { note: parsed.data.note } : {}) },
+    });
+    if (claimed.count !== 1) return { kind: "already_checked_out" as const };
+    const record = await tx.attendance.findUniqueOrThrow({ where: { id: existing.id } });
+    if (existing.workShiftId) await tx.workShift.updateMany({ where: { id: existing.workShiftId, organizationId: req.organizationId!, status: "SCHEDULED" }, data: { status: "COMPLETED" } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_OUT", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
+    return { kind: "checked_out" as const, record };
+  });
+  if (outcome.kind === "not_checked_in") return res.status(409).json({ success: false, message: "This employee has not been checked in today." });
+  if (outcome.kind === "already_checked_out") return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
+  return res.json({ success: true, record: outcome.record });
 }));
 
 app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, requireFeature("advancedAttendance"), asyncRoute(async (req, res) => {
