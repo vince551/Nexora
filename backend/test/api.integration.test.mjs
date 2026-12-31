@@ -615,7 +615,13 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(savedJoinRequest.status, "PENDING_VERIFICATION");
   assert.ok(savedJoinRequest.passwordHash);
   assert.notEqual(savedJoinRequest.passwordHash, "Nexora-Self-Join-123!");
-  await prisma.employeeJoinRequest.update({ where: { id: savedJoinRequest.id }, data: { status: "PENDING_APPROVAL", emailVerifiedAt: new Date() } });
+  assert.ok(joinRequest.data.verificationUrl, "Non-production responses expose the verification link for automated tests and local development only.");
+  const verificationToken = new URL(joinRequest.data.verificationUrl).searchParams.get("token");
+  const verifyJoinEmail = await api("/api/employee-join/verify?token=" + encodeURIComponent(verificationToken));
+  assert.equal(verifyJoinEmail.response.status, 200, JSON.stringify(verifyJoinEmail.data));
+  assert.match(verifyJoinEmail.data.message, /awaiting approval/i);
+  const reusedVerification = await api("/api/employee-join/verify?token=" + encodeURIComponent(verificationToken));
+  assert.equal(reusedVerification.response.status, 400);
   const joinQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(joinQueue.response.status, 200);
   assert.ok(joinQueue.data.requests.some(item => item.id === savedJoinRequest.id));
