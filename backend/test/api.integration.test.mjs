@@ -597,7 +597,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
 
   const joinEmployee = await api("/api/employees", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
-    body: { name: "Self Join Employee", email: "self-join@nexora.test", jobTitle: "Analyst", department: "Finance" },
+    body: { name: "Self Join Employee", email: "ci-self-join@nexora.test", jobTitle: "Analyst", department: "Finance" },
   });
   assert.equal(joinEmployee.response.status, 201, JSON.stringify(joinEmployee.data));
   const rotatedJoinCode = await api("/api/employee-join/settings/rotate-code", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
@@ -608,7 +608,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(joinInfo.data.organization.name, "CI Workspace tenant-a");
   const joinRequest = await api("/api/employee-join/request", {
     method: "POST",
-    body: { code: rotatedJoinCode.data.code, name: "Self Join Employee", email: "self-join@nexora.test", password: "Nexora-Self-Join-123!" },
+    body: { code: rotatedJoinCode.data.code, name: "Self Join Employee", email: "ci-self-join@nexora.test", password: "Nexora-Self-Join-123!" },
   });
   assert.equal(joinRequest.response.status, 201, JSON.stringify(joinRequest.data));
   const savedJoinRequest = await prisma.employeeJoinRequest.findUnique({ where: { id: joinRequest.data.requestId } });
@@ -631,8 +631,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(approveJoin.response.status, 200, JSON.stringify(approveJoin.data));
   const linkedJoinEmployee = await prisma.employee.findUnique({ where: { id: joinEmployee.data.employee.id }, include: { user: true } });
   assert.ok(linkedJoinEmployee.userId);
-  assert.equal(linkedJoinEmployee.user.email, "self-join@nexora.test");
-  const joinedLogin = await api("/api/auth/login", { method: "POST", body: { email: "self-join@nexora.test", password: "Nexora-Self-Join-123!" } });
+  assert.equal(linkedJoinEmployee.user.email, "ci-self-join@nexora.test");
+  const joinedLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-self-join@nexora.test", password: "Nexora-Self-Join-123!" } });
   assert.equal(joinedLogin.response.status, 200, JSON.stringify(joinedLogin.data));
   assert.equal(joinedLogin.data.organizations[0].role, "EMPLOYEE");
   const employeeJoinAccess = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId });
