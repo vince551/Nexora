@@ -818,7 +818,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     data: { planId: "plan_free" },
   });
   const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(updatedUsage.data.usage.employees, 2, "Subscription usage must include both the manually added and self-joined employee records.");
+  assert.equal(updatedUsage.data.usage.employees, 4, "Subscription usage must include all manually added and self-joined employee records, including pending and rejected applicants.");
 
   const employeeB = await api("/api/employees", {
     token: tenantB.token,
