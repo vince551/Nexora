@@ -2465,6 +2465,7 @@ export default function App() {
       <p className="nav-caption">WORKSPACE</p>
       <nav aria-label="Workspace navigation">{navigation.filter(({name}) => {
         if (activeOrganization?.role === "EMPLOYEE") return name === "Overview";
+        if (name === "Employee access" && !canManageAccounts) return false;
         if (["Documents", "Payroll", "Audit log"].includes(name) && !canManageAccounts) return false;
         if (name === "Subscription" && !["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) return false;
         return true;
