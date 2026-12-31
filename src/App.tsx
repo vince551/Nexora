@@ -1780,9 +1780,9 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ name: fullName, email: email.trim(), jobTitle: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null }),
       }, activeOrganization.id);
-      const employee: Person = { id: result.employee.id, name: fullName, email: email.trim(), role: role.trim(), department: team, status: "Active", initials: fullName.split(/\s+/).slice(0,2).map(v => v[0] ?? "").join("").toUpperCase(), color: "blue" };
+      const employee: Person = { id: result.employee.id, name: fullName, email: email.trim(), role: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null, status: "Active", initials: fullName.split(/\s+/).slice(0,2).map(v => v[0] ?? "").join("").toUpperCase(), color: "blue" };
       setCustomPeople(current => [employee, ...current]);
-      setName(""); setEmail(""); setRole(""); setEmployeePhone(""); setEmployeeLocation(""); setEmployeeType("FULL_TIME"); setEmploymentStartDate(""); setContractEndDate(""); setProbationEndDate(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
+      setName(""); setEmail(""); setRole(""); setTeam(""); setEmployeePhone(""); setEmployeeLocation(""); setEmployeeType("FULL_TIME"); setEmploymentStartDate(""); setContractEndDate(""); setProbationEndDate(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
     } catch (error) {
       setAddEmployeeError(error instanceof Error ? error.message : "Employee could not be saved. Please try again.");
     } finally {
