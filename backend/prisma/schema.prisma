@@ -217,7 +217,7 @@ model EmployeeHistory {
   createdById    String
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   @@index([organizationId, employeeId, effectiveDate])
   @@index([createdById, createdAt])
