@@ -2320,7 +2320,7 @@ export default function App() {
               const status = outstanding===0?"PAID":paid>0?"PARTIALLY PAID":"UNPAID";
               return <><div className="panel-title"><div><h3>Payment reconciliation</h3><p>Record external M-Pesa, bank or other payment references. Nexora does not transfer money.</p></div><span className={"status "+(outstanding===0?"active":"on-leave")}><i/>{status}</span></div>
                 <div className="payroll-reconciliation-totals"><div><span>Net payroll due</span><strong>{formatMoney(due)}</strong></div><div><span>Recorded as paid</span><strong>{formatMoney(paid)}</strong></div><div><span>Outstanding</span><strong>{formatMoney(outstanding)}</strong></div></div>
-                {outstanding>0&&<form className="form-grid" onSubmit={recordPayrollPayment}>
+                {outstanding>0&&<form className="payroll-payment-form" onSubmit={recordPayrollPayment}>
                   <label>Amount paid<input required type="number" min="0.01" max={outstanding} step="0.01" value={payrollPaymentAmount} onChange={event=>setPayrollPaymentAmount(event.target.value)}/></label>
                   <label>Payment method<select value={payrollPaymentMethod} onChange={event=>setPayrollPaymentMethod(event.target.value)}><option value="MPESA">M-Pesa</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></select></label>
                   <label>Transaction / batch reference<input required minLength={3} maxLength={100} value={payrollPaymentReference} onChange={event=>setPayrollPaymentReference(event.target.value)} placeholder="e.g. QWE123ABC"/></label>
