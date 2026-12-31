@@ -472,6 +472,16 @@ const payrollRunSchema = z.object({
   periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   currency: z.string().trim().regex(/^[A-Z]{3}$/),
 });
+const payrollPaymentSchema = z.object({
+  amount: z.number().positive().max(999999999.99),
+  method: z.enum(["MPESA", "BANK_TRANSFER", "CASH", "CHEQUE", "OTHER"]),
+  reference: z.string().trim().min(3).max(100),
+  paidAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).refine(value => {
+    const date = new Date(value + "T00:00:00.000Z");
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, "Enter a real payment date."),
+  note: z.string().trim().max(1000).default(""),
+});
 const payrollItemSchema = z.object({
   employeeId: z.string().trim().min(1),
   grossPay: z.number().nonnegative().max(999999999.99),
@@ -4415,7 +4425,7 @@ app.get("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("p
   }
   const runs = await prisma.payrollRun.findMany({
     where: { organizationId: req.organizationId! },
-    include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } }, orderBy: { employee: { name: "asc" } } } },
+    include: { payments: { orderBy: { paidAt: "desc" } }, items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } }, orderBy: { employee: { name: "asc" } } } },
     orderBy: { periodStart: "desc" },
   });
   return res.json({ success: true, runs });
@@ -4678,6 +4688,63 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   if (outcome.kind === "empty") return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
   await Promise.all(outcome.run.items.flatMap((item) => item.employee.userId ? [sendPushToUser({ organizationId: req.organizationId!, userId: item.employee.userId, type: "PAYROLL_STATEMENT", title: "New payroll statement available", message: "Your approved payroll statement for " + outcome.run.periodStart.toISOString().slice(0, 10) + " to " + outcome.run.periodEnd.toISOString().slice(0, 10) + " is now available.", href: "Overview" })] : []));
   return res.json({ success: true, run: outcome.run });
+}));
+
+app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to reconcile payroll payments." });
+  }
+  const parsed = payrollPaymentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a positive amount, valid payment date, payment method and reference." });
+  const paidAt = parseAttendanceDate(parsed.data.paidAt);
+  if (!paidAt) return res.status(400).json({ success: false, message: "Enter a valid payment date." });
+  const outcome = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "PayrollRun"
+      WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
+      FOR UPDATE
+    `;
+    if (!locked.length) return { kind: "run_missing" as const };
+    const run = await tx.payrollRun.findFirst({
+      where: { id: req.params.runId, organizationId: req.organizationId! },
+      select: { id: true, status: true, currency: true, items: { select: { netPay: true } } },
+    });
+    if (!run) return { kind: "run_missing" as const };
+    if (run.status !== "APPROVED") return { kind: "not_approved" as const };
+    const totalDue = run.items.reduce((sum, item) => sum + Number(item.netPay), 0);
+    const alreadyPaid = await tx.payrollPayment.aggregate({ where: { organizationId: req.organizationId!, payrollRunId: run.id }, _sum: { amount: true } });
+    const paidSoFar = Number(alreadyPaid._sum.amount ?? 0);
+    const remaining = Math.round((totalDue - paidSoFar) * 100) / 100;
+    if (remaining <= 0) return { kind: "fully_paid" as const };
+    if (parsed.data.amount > remaining + 0.000001) return { kind: "exceeds_balance" as const, remaining };
+    try {
+      const payment = await tx.payrollPayment.create({
+        data: {
+          organizationId: req.organizationId!, payrollRunId: run.id, amount: parsed.data.amount,
+          method: parsed.data.method, reference: parsed.data.reference, paidAt,
+          note: parsed.data.note, recordedById: req.userId!,
+        },
+      });
+      const newPaid = Math.round((paidSoFar + parsed.data.amount) * 100) / 100;
+      await tx.auditLog.create({
+        data: {
+          organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_PAYMENT_RECORDED",
+          entityType: "PayrollRun", entityId: run.id,
+          metadata: { paymentId: payment.id, amount: parsed.data.amount, method: parsed.data.method, reference: parsed.data.reference, paidAt, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) },
+        },
+      });
+      return { kind: "recorded" as const, payment, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) };
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2002") return { kind: "duplicate_reference" as const };
+      throw error;
+    }
+  });
+  if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (outcome.kind === "not_approved") return res.status(409).json({ success: false, message: "Only approved payroll runs can have payments reconciled." });
+  if (outcome.kind === "fully_paid") return res.status(409).json({ success: false, message: "This payroll run is already fully reconciled." });
+  if (outcome.kind === "exceeds_balance") return res.status(422).json({ success: false, message: "The payment exceeds the outstanding payroll balance.", remaining: outcome.remaining });
+  if (outcome.kind === "duplicate_reference") return res.status(409).json({ success: false, message: "That payment reference has already been recorded in this workspace." });
+  return res.status(201).json({ success: true, payment: outcome.payment, reconciliation: { totalDue: outcome.totalDue, paidTotal: outcome.paidTotal, outstanding: outcome.remaining, status: outcome.remaining === 0 ? "PAID" : "PARTIALLY_PAID" } });
 }));
 
 app.get("/api/compensation", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
