@@ -2362,6 +2362,25 @@ test("employee reporting lines are tenant-scoped, cycle-safe, and grant managers
   assert.ok(scopedEmployees.data.employees.some(item => item.id === directReport.id),
     "Managers must see direct reports even when they lead a different department.");
 
+  const unrelatedEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Unrelated Finance Employee", email: "unrelated-finance@example.test", jobTitle: "Accountant", department: "Finance" },
+  });
+  const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlan);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: manager.organizationId },
+    data: { planId: professionalPlan.id },
+  });
+  const managerLeaveBalances = await api("/api/leave-balances?year=2026", {
+    token: manager.token, organizationId: manager.organizationId,
+  });
+  assert.equal(managerLeaveBalances.response.status, 200, JSON.stringify(managerLeaveBalances.data));
+  const managerBalanceEmployeeIds = managerLeaveBalances.data.balances.map(item => item.employee.id);
+  assert.ok(managerBalanceEmployeeIds.includes(directReport.id),
+    "Managers must be able to view leave balances for direct reports.");
+  assert.ok(!managerBalanceEmployeeIds.includes(unrelatedEmployee.id),
+    "Managers must not see leave balances for employees outside their reporting scope.");
+
   await prisma.membership.update({
     where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
     data: { role: "HR_MANAGER" },
