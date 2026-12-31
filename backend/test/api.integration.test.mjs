@@ -1281,11 +1281,14 @@ test("health check, request protections, tenant isolation, asset custody and rol
     },
   });
   const attendanceDate = new Date().toISOString().slice(0, 10);
-  const checkIn = await api("/api/attendance/check-in", {
+  const concurrentCheckIns = await Promise.all([1, 2].map(() => api("/api/attendance/check-in", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { employeeId: attendanceEmployee.id, note: "CI attendance check-in" },
-  });
-  assert.equal(checkIn.response.status, 201, JSON.stringify(checkIn.data));
+  })));
+  assert.deepEqual(concurrentCheckIns.map(item => item.response.status).sort(), [201, 409],
+    "Only one concurrent check-in may create the day's attendance record.");
+  const checkIn = concurrentCheckIns.find(item => item.response.status === 201);
+  assert.ok(checkIn);
   assert.ok(checkIn.data.record.checkInAt, "Check-in must record a timestamp.");
   const duplicateCheckIn = await api("/api/attendance/check-in", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
@@ -1308,11 +1311,14 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(crossTenantCheckIn.response.status, 404,
     "A workspace cannot record attendance for another organization's employee.");
 
-  const checkOut = await api("/api/attendance/check-out", {
+  const concurrentCheckOuts = await Promise.all([1, 2].map(() => api("/api/attendance/check-out", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { employeeId: attendanceEmployee.id, note: "CI attendance check-out" },
-  });
-  assert.equal(checkOut.response.status, 200, JSON.stringify(checkOut.data));
+  })));
+  assert.deepEqual(concurrentCheckOuts.map(item => item.response.status).sort(), [200, 409],
+    "Only one concurrent check-out may close the attendance record.");
+  const checkOut = concurrentCheckOuts.find(item => item.response.status === 200);
+  assert.ok(checkOut);
   assert.ok(checkOut.data.record.checkOutAt, "Check-out must record a timestamp.");
   assert.ok(new Date(checkOut.data.record.checkOutAt) >= new Date(checkIn.data.record.checkInAt),
     "Check-out must not precede check-in.");
