@@ -105,6 +105,7 @@ model Organization {
   shiftTemplates ShiftTemplate[]
   workShifts WorkShift[]
   timesheets Timesheet[]
+  employmentHistory EmployeeHistory[]
 }
 
 model User {
@@ -178,6 +179,7 @@ model Employee {
   assetAssignments AssetAssignment[]
   workShifts WorkShift[]
   timesheets Timesheet[]
+  employmentHistory EmployeeHistory[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
