@@ -3235,6 +3235,8 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
   }
   const parsed = employeeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
+  const managerError = await validateReportingManager(req.organizationId!, parsed.data.managerEmployeeId);
+  if (managerError) return res.status(400).json({ success: false, message: managerError });
   const normalizedEmail = parsed.data.email.toLowerCase();
   const existingEmployee = await prisma.employee.findUnique({
     where: { organizationId_email: { organizationId: req.organizationId!, email: normalizedEmail } },
@@ -3304,6 +3306,8 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
     select: { id: true, userId: true, status: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const managerError = await validateReportingManager(req.organizationId!, parsed.data.managerEmployeeId, existing.id);
+  if (managerError) return res.status(400).json({ success: false, message: managerError });
   if (existing.status === "TERMINATED" && parsed.data.status && parsed.data.status !== "TERMINATED") {
     const subscription = await prisma.organizationSubscription.findUnique({
       where: { organizationId: req.organizationId! },
@@ -3497,6 +3501,24 @@ async function managerCanAccessEmployee(req: AuthRequest, employeeId: string) {
   if (req.role !== "MANAGER") return true;
   const scopedIds = await getManagerEmployeeIds(req);
   return !!scopedIds?.includes(employeeId);
+}
+
+async function validateReportingManager(organizationId: string, managerEmployeeId: string | null | undefined, employeeId?: string): Promise<string | null> {
+  if (managerEmployeeId === undefined || managerEmployeeId === null) return null;
+  let currentId: string | null = managerEmployeeId;
+  const visited = new Set<string>();
+  while (currentId) {
+    if (currentId === employeeId) return "An employee cannot report to themselves or to one of their own reports.";
+    if (visited.has(currentId)) return "The reporting structure contains a cycle. Correct the existing reporting chain first.";
+    visited.add(currentId);
+    const manager = await prisma.employee.findFirst({
+      where: { id: currentId, organizationId, status: { not: "TERMINATED" } },
+      select: { id: true, managerEmployeeId: true },
+    });
+    if (!manager) return "Select an active manager from this organization.";
+    currentId = manager.managerEmployeeId;
+  }
+  return null;
 }
 
 
