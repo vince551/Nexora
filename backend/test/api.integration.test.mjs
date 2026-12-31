@@ -3018,7 +3018,7 @@ test("password recovery is non-enumerating, single-use and revokes existing refr
   });
   const requested = await api("/api/auth/password-reset/request", {
     method: "POST",
-    body: { email: owner.email },
+    body: { email: "ci-password-reset-owner@nexora.test" },
   });
   assert.equal(unknown.response.status, 200);
   assert.equal(requested.response.status, 200);
@@ -3041,12 +3041,12 @@ test("password recovery is non-enumerating, single-use and revokes existing refr
   assert.equal(reused.response.status, 400);
   const oldPasswordLogin = await api("/api/auth/login", {
     method: "POST",
-    body: { email: owner.email, password: "Nexora-Test-Password-123!" },
+    body: { email: "ci-password-reset-owner@nexora.test", password: "Nexora-CI-Password-123!" },
   });
   assert.equal(oldPasswordLogin.response.status, 401);
   const newPasswordLogin = await api("/api/auth/login", {
     method: "POST",
-    body: { email: owner.email, password: "Nexora-New-Password-456!" },
+    body: { email: "ci-password-reset-owner@nexora.test", password: "Nexora-New-Password-456!" },
   });
   assert.equal(newPasswordLogin.response.status, 200, JSON.stringify(newPasswordLogin.data));
 });
