@@ -2749,3 +2749,42 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
   assert.equal(await prisma.payrollPayment.count({ where: { organizationId: owner.organizationId, payrollRunId: draft.data.run.id } }), 3);
   assert.equal(await prisma.auditLog.count({ where: { organizationId: owner.organizationId, entityType: "PayrollRun", entityId: draft.data.run.id, action: "PAYROLL_PAYMENT_RECORDED" } }), 3);
 });
+
+
+test("contract renewal queue is tenant-scoped, date-bounded, and manager-scoped", async () => {
+  const owner = await register("contract-renewals-owner");
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const date = offset => {
+    const value = new Date(today);
+    value.setUTCDate(value.getUTCDate() + offset);
+    return value;
+  };
+  const [overdue, dueSoon, upcoming, outsideHorizon, terminated] = await Promise.all([
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Expired Contract", email: "expired-contract@example.test", jobTitle: "Officer", employmentType: "CONTRACT", contractEndDate: date(-4) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Renewal Due Soon", email: "renewal-soon@example.test", jobTitle: "Analyst", employmentType: "CONTRACT", contractEndDate: date(15) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Renewal Upcoming", email: "renewal-upcoming@example.test", jobTitle: "Assistant", employmentType: "TEMPORARY", contractEndDate: date(60) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Renewal Later", email: "renewal-later@example.test", jobTitle: "Clerk", employmentType: "CONTRACT", contractEndDate: date(120) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Terminated Contract", email: "terminated-contract@example.test", jobTitle: "Clerk", status: "TERMINATED", contractEndDate: date(5) } }),
+  ]);
+  const result = await api("/api/employees/contract-renewals", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(result.response.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.horizonDays, 90);
+  assert.deepEqual(result.data.renewals.map(item => item.id), [overdue.id, dueSoon.id, upcoming.id]);
+  assert.equal(result.data.renewals[0].renewalStatus, "OVERDUE");
+  assert.equal(result.data.renewals[0].daysUntilExpiry, -4);
+  assert.equal(result.data.renewals[1].renewalStatus, "DUE_SOON");
+  assert.equal(result.data.renewals[2].renewalStatus, "UPCOMING");
+
+  const outsider = await register("contract-renewals-outsider");
+  const isolated = await api("/api/employees/contract-renewals", { token: outsider.token, organizationId: outsider.organizationId });
+  assert.equal(isolated.response.status, 200);
+  assert.equal(isolated.data.renewals.length, 0, "Contract data must never cross workspace boundaries.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: owner.userId, organizationId: owner.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeDenied = await api("/api/employees/contract-renewals", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(employeeDenied.response.status, 403, "Employees cannot view the organization-wide contract renewal queue.");
+});
