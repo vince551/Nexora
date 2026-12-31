@@ -3331,3 +3331,18 @@ table thead th,
 .join-link-card{margin-top:18px;padding:16px;border:1px solid var(--border,#dbe3ed);border-radius:14px;background:var(--surface,#fff)}
 .join-link-card>div{display:flex;gap:10px;margin:8px 0;align-items:center}.join-link-card input{flex:1;min-width:0}.join-link-card small{display:block;color:var(--muted,#64748b)}
 @media(max-width:640px){.join-link-card>div{flex-direction:column;align-items:stretch}}
+
+/* Employee directory: advanced filters, leadership cues, lifecycle and profile cards. */
+.employee-directory-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:16px 0;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff)}
+.employee-directory-filters input,.employee-directory-filters select{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:500 11px inherit}
+.employee-directory-filters input:focus,.employee-directory-filters select:focus{outline:2px solid rgba(37,99,235,.18);border-color:#7da9e8}
+.employee-leadership-tags,.employee-card-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.employee-leadership-tags span,.employee-card-tags span{display:inline-flex;padding:4px 7px;border-radius:999px;background:rgba(37,99,235,.09);color:#2563eb;font-size:9px;font-weight:750}
+.employee-lifecycle-tag{display:inline-flex;padding:5px 8px;border-radius:7px;background:#edf5ff;color:#285d9b;font-size:10px;font-weight:750}
+.employee-profile-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+.employee-directory-card{min-width:0;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:flex;flex-direction:column;gap:10px}
+.employee-directory-card>p,.employee-directory-card>small{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.employee-directory-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.employee-directory-card .btn{align-self:flex-start;margin-top:auto}
+@media(max-width:900px){.employee-directory-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.employee-profile-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.employee-directory-filters,.employee-profile-card-grid{grid-template-columns:1fr}.employee-directory-filters{padding:10px}.employee-directory-card{padding:13px}}
