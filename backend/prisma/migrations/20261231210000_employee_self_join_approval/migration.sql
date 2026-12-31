@@ -22,4 +22,4 @@ CREATE UNIQUE INDEX "EmployeeJoinRequest_verificationTokenHash_key" ON "Employee
 CREATE UNIQUE INDEX "EmployeeJoinRequest_organizationId_email_key" ON "EmployeeJoinRequest"("organizationId","email");
 CREATE INDEX "EmployeeJoinRequest_organizationId_status_createdAt_idx" ON "EmployeeJoinRequest"("organizationId","status","createdAt");
 ALTER TABLE "EmployeeJoinRequest" ADD CONSTRAINT "EmployeeJoinRequest_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "EmployeeJoinRequest" ADD CONSTRAINT "EmployeeJoinRequest_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "EmployeeJoinRequest" ADD CONSTRAINT "EmployeeJoinRequest_employeeId_organizationId_fkey" FOREIGN KEY ("employeeId", "organizationId") REFERENCES "Employee"("id", "organizationId") ON DELETE CASCADE ON UPDATE CASCADE;
