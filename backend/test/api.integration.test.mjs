@@ -2646,8 +2646,12 @@ test("managers cannot approve their own timesheets and concurrent reviews are si
 test("payroll payment reconciliation is approved-run-only, tenant-scoped, reference-unique and balance-safe", async () => {
   const owner = await register("payroll-reconcile-owner");
   const approver = await register("payroll-reconcile-approver");
+  const employeeUser = await register("payroll-reconcile-employee");
   const outsider = await register("payroll-reconcile-outsider");
-  await prisma.membership.create({ data: { userId: approver.userId, organizationId: owner.organizationId, role: "ADMIN" } });
+  await prisma.membership.createMany({ data: [
+    { userId: approver.userId, organizationId: owner.organizationId, role: "ADMIN" },
+    { userId: employeeUser.userId, organizationId: owner.organizationId, role: "EMPLOYEE" },
+  ] });
   const employee = await prisma.employee.create({ data: {
     organizationId: owner.organizationId, name: "Payroll Reconcile Employee",
     email: "payroll-reconcile@example.test", jobTitle: "Officer",
@@ -2674,6 +2678,18 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
   });
   assert.equal(approved.response.status, 200, JSON.stringify(approved.data));
 
+  const employeeForbidden = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: employeeUser.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-EMPLOYEE-1", paidAt: "2026-12-31" },
+  });
+  assert.equal(employeeForbidden.response.status, 403);
+
+  const invalidDate = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-INVALID-DATE", paidAt: "2026-02-30" },
+  });
+  assert.equal(invalidDate.response.status, 400);
+
   const partial = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
     token: owner.token, organizationId: owner.organizationId, method: "POST",
     body: { amount: 20000, method: "MPESA", reference: "NXR-MPESA-001", paidAt: "2026-12-31", note: "First payroll batch" },
@@ -2684,6 +2700,15 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
   assert.equal(partial.data.reconciliation.outstanding, 25000);
   assert.equal(partial.data.reconciliation.status, "PARTIALLY_PAID");
 
+  const concurrentPayments = await Promise.all(["NXR-RACE-A", "NXR-RACE-B"].map(reference =>
+    api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+      token: owner.token, organizationId: owner.organizationId, method: "POST",
+      body: { amount: 20000, method: "BANK_TRANSFER", reference, paidAt: "2026-12-31" },
+    })
+  ));
+  assert.deepEqual(concurrentPayments.map(result => result.response.status).sort(), [201, 422],
+    "Concurrent payment entries must serialize and cannot overpay the payroll run.");
+
   const duplicateReference = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
     token: owner.token, organizationId: owner.organizationId, method: "POST",
     body: { amount: 1000, method: "BANK_TRANSFER", reference: "NXR-MPESA-001", paidAt: "2026-12-31" },
@@ -2692,13 +2717,13 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
 
   const overpayment = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
     token: owner.token, organizationId: owner.organizationId, method: "POST",
-    body: { amount: 25001, method: "BANK_TRANSFER", reference: "NXR-BANK-OVER", paidAt: "2026-12-31" },
+    body: { amount: 5001, method: "BANK_TRANSFER", reference: "NXR-BANK-OVER", paidAt: "2026-12-31" },
   });
   assert.equal(overpayment.response.status, 422);
 
   const finalPayment = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
     token: owner.token, organizationId: owner.organizationId, method: "POST",
-    body: { amount: 25000, method: "BANK_TRANSFER", reference: "NXR-BANK-002", paidAt: "2026-12-31" },
+    body: { amount: 5000, method: "BANK_TRANSFER", reference: "NXR-BANK-002", paidAt: "2026-12-31" },
   });
   assert.equal(finalPayment.response.status, 201);
   assert.equal(finalPayment.data.reconciliation.status, "PAID");
@@ -2709,6 +2734,6 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
     body: { amount: 1, method: "CASH", reference: "NXR-FOREIGN-1", paidAt: "2026-12-31" },
   });
   assert.equal(foreignWorkspace.response.status, 404);
-  assert.equal(await prisma.payrollPayment.count({ where: { organizationId: owner.organizationId, payrollRunId: draft.data.run.id } }), 2);
-  assert.equal(await prisma.auditLog.count({ where: { organizationId: owner.organizationId, entityType: "PayrollRun", entityId: draft.data.run.id, action: "PAYROLL_PAYMENT_RECORDED" } }), 2);
+  assert.equal(await prisma.payrollPayment.count({ where: { organizationId: owner.organizationId, payrollRunId: draft.data.run.id } }), 3);
+  assert.equal(await prisma.auditLog.count({ where: { organizationId: owner.organizationId, entityType: "PayrollRun", entityId: draft.data.run.id, action: "PAYROLL_PAYMENT_RECORDED" } }), 3);
 });
