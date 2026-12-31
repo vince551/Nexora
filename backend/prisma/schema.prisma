@@ -159,10 +159,13 @@ model Employee {
   employmentStartDate DateTime? @db.Date
   contractEndDate DateTime?     @db.Date
   probationEndDate DateTime?    @db.Date
+  managerEmployeeId String?
   status         EmployeeStatus @default(ACTIVE)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  manager        Employee?      @relation("EmployeeReporting", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  directReports  Employee[]     @relation("EmployeeReporting")
   user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId         String?
   invitations    EmployeeInvitation[]
