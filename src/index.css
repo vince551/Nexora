@@ -3314,3 +3314,16 @@ table thead th,
   .payroll-payment-form .full{grid-column:auto}
   .payroll-reconciliation .panel-title{align-items:flex-start}
 }
+
+
+/* One-time role and department appointment welcome */
+.promotion-modal-backdrop{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;padding:20px;background:rgba(5,12,25,.72);backdrop-filter:blur(9px)}
+.promotion-modal{width:min(100%,460px);padding:34px 30px 28px;border:1px solid rgba(148,163,184,.24);border-radius:24px;background:var(--panel, #101b2d);box-shadow:0 28px 90px rgba(0,0,0,.38);text-align:center;color:var(--text, #f8fafc)}
+.promotion-modal-icon{width:62px;height:62px;margin:0 auto 18px;display:grid;place-items:center;border-radius:20px;background:rgba(16,185,129,.14);color:#34d399}
+.promotion-modal-eyebrow{font-size:10px;font-weight:800;letter-spacing:.18em;color:#34d399}
+.promotion-modal h2{margin:10px 0 12px;font-size:25px;line-height:1.2}
+.promotion-modal p{margin:0;color:var(--muted, #a7b3c5);font-size:14px;line-height:1.7}
+.promotion-modal-details{display:flex;align-items:center;justify-content:center;gap:9px;margin:22px 0;padding:13px;border-radius:13px;background:rgba(148,163,184,.08);color:var(--muted, #a7b3c5);font-size:12px;line-height:1.5}
+.promotion-modal-details svg{flex:none;color:#34d399}
+.promotion-modal-acknowledge{width:100%;justify-content:center;min-height:46px}
+@media(max-width:480px){.promotion-modal{padding:28px 20px 22px;border-radius:20px}.promotion-modal h2{font-size:22px}}
