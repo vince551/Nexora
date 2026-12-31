@@ -460,6 +460,13 @@ const leaveRequestSchema = z.object({
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.string().trim().max(1000).default(""),
 });
+const employeeJoinRequestSchema = z.object({
+  code: z.string().trim().min(16).max(64),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(10).max(128).optional(),
+});
+const employeeJoinDecisionSchema = z.object({ decision: z.enum(["APPROVE", "REJECT"]) });
 const invitationAcceptSchema = z.object({
   token: z.string().trim().min(32).max(200),
   name: z.string().trim().min(2).max(100),
@@ -4129,6 +4136,114 @@ app.patch("/api/departments/:departmentId/employees/:employeeId", requireAuth, r
   const updated = await prisma.employee.update({ where: { id: member.id }, data: parsed.data });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_MEMBER_UPDATED", entityType: "Employee", entityId: member.id, metadata: parsed.data } });
   return res.json({ success: true, employee: updated });
+}));
+
+app.get("/api/employee-join/info", asyncRoute(async (req, res) => {
+  const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+  if (code.length < 16 || code.length > 64) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
+  const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(code) }, select: { id: true, name: true, logoData: true, employeeJoinEnabled: true, isSuspended: true } });
+  if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
+  return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData } });
+}));
+
+app.post("/api/employee-join/request", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = employeeJoinRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter your full name, work email, join code and a password of at least 10 characters if you are creating a new Nexora account." });
+  const email = parsed.data.email.toLowerCase();
+  const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(parsed.data.code) }, select: { id: true, name: true, employeeJoinEnabled: true, isSuspended: true } });
+  if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
+  const employee = await prisma.employee.findFirst({ where: { organizationId: organization.id, email, status: { not: "TERMINATED" } }, select: { id: true, userId: true, name: true } });
+  if (!employee || employee.userId) return res.status(400).json({ success: false, message: "We could not match this email to an available employee record. Please contact your HR team." });
+  const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (!existingUser && !parsed.data.password) return res.status(400).json({ success: false, message: "Create a password for your new Nexora account." });
+  const passwordHash = !existingUser && parsed.data.password ? await bcrypt.hash(parsed.data.password, 12) : null;
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date();
+  const prior = await prisma.employeeJoinRequest.findUnique({ where: { organizationId_email: { organizationId: organization.id, email } } });
+  if (prior?.status === "APPROVED") return res.status(409).json({ success: false, message: "An access request for this employee has already been approved. Please sign in." });
+  if (prior?.status === "PENDING_APPROVAL" && prior.emailVerifiedAt) return res.status(409).json({ success: false, message: "Your email is verified and your request is already awaiting HR approval." });
+  const joinRequest = await prisma.employeeJoinRequest.upsert({
+    where: { organizationId_email: { organizationId: organization.id, email } },
+    create: { organizationId: organization.id, employeeId: employee.id, name: parsed.data.name, email, passwordHash, verificationTokenHash: hashToken(token), verificationExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000), status: "PENDING_VERIFICATION" },
+    update: { employeeId: employee.id, name: parsed.data.name, passwordHash, verificationTokenHash: hashToken(token), verificationExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000), emailVerifiedAt: null, status: "PENDING_VERIFICATION", reviewedAt: null, reviewedById: null },
+  });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  const verificationUrl = frontend ? `${frontend}/join/verify?token=${token}` : null;
+  const delivery = verificationUrl ? await sendNotificationEmail({ to: email, recipientName: parsed.data.name, organizationName: organization.name, title: "Verify your Nexora employee access", message: "Verify your work email to submit your employee portal access request. HR must approve the request before your account is activated.", actionUrl: verificationUrl }) : { status: "not_configured" as const };
+  if (delivery.status === "failed") console.error("Employee join verification email failed:", delivery.reason);
+  return res.status(201).json({ success: true, message: "Check your work email for a verification link. HR approval is required before you can sign in.", emailDelivery: delivery.status, requestId: joinRequest.id });
+}));
+
+app.get("/api/employee-join/verify", asyncRoute(async (req, res) => {
+  const token = typeof req.query.token === "string" ? req.query.token : "";
+  if (token.length < 32 || token.length > 200) return res.status(400).json({ success: false, message: "This verification link is invalid or expired." });
+  const request = await prisma.employeeJoinRequest.findUnique({ where: { verificationTokenHash: hashToken(token) }, include: { organization: { select: { name: true, isSuspended: true } } } });
+  if (!request || request.verificationExpiresAt <= new Date() || request.organization.isSuspended || request.status !== "PENDING_VERIFICATION") return res.status(400).json({ success: false, message: "This verification link is invalid, expired or already used." });
+  await prisma.employeeJoinRequest.update({ where: { id: request.id }, data: { emailVerifiedAt: new Date(), status: "PENDING_APPROVAL", verificationTokenHash: hashToken(randomBytes(32).toString("hex")) } });
+  return res.json({ success: true, message: `Your email is verified. Your request is now awaiting approval from ${request.organization.name} HR.` });
+}));
+
+app.get("/api/employee-join/requests", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const requests = await prisma.employeeJoinRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, include: { employee: { select: { id: true, name: true, jobTitle: true, department: true, email: true } } }, orderBy: { createdAt: "asc" } });
+  return res.json({ success: true, requests });
+}));
+
+app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const parsed = employeeJoinDecisionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject." });
+  const request = await prisma.employeeJoinRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, include: { employee: true } });
+  if (!request) return res.status(404).json({ success: false, message: "Verified pending request not found." });
+  if (parsed.data.decision === "REJECT") {
+    await prisma.$transaction(async tx => {
+      await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { status: "REJECTED", reviewedAt: new Date(), reviewedById: req.userId } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_REJECTED", entityType: "EmployeeJoinRequest", entityId: request.id } });
+    });
+    return res.json({ success: true, status: "REJECTED" });
+  }
+  if (request.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
+  const existingUser = await prisma.user.findUnique({ where: { email: request.email }, select: { id: true, name: true } });
+  if (!existingUser && !request.passwordHash) return res.status(409).json({ success: false, message: "No account credentials were supplied. Ask the employee to submit a new request." });
+  try {
+    await prisma.$transaction(async tx => {
+      const claimed = await tx.employeeJoinRequest.updateMany({ where: { id: request.id, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, data: { status: "APPROVED", reviewedAt: new Date(), reviewedById: req.userId } });
+      if (claimed.count !== 1) throw new Error("JOIN_REQUEST_CLAIM_FAILED");
+      const user = existingUser ?? await tx.user.create({ data: { name: request.name, email: request.email, passwordHash: request.passwordHash! } });
+      const linked = await tx.employee.updateMany({ where: { id: request.employeeId, organizationId: req.organizationId!, userId: null, status: { not: "TERMINATED" } }, data: { userId: user.id } });
+      if (linked.count !== 1) throw new Error("JOIN_EMPLOYEE_LINK_FAILED");
+      await tx.membership.upsert({ where: { userId_organizationId: { userId: user.id, organizationId: req.organizationId! } }, create: { userId: user.id, organizationId: req.organizationId!, role: "EMPLOYEE" }, update: {} });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_APPROVED", entityType: "Employee", entityId: request.employeeId, metadata: { requestId: request.id, userId: user.id } } });
+    });
+  } catch (error) {
+    if (error instanceof Error && ["JOIN_REQUEST_CLAIM_FAILED", "JOIN_EMPLOYEE_LINK_FAILED"].includes(error.message)) return res.status(409).json({ success: false, message: "This request was already processed or the employee record is no longer available." });
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "This email is already linked to another account." });
+    throw error;
+  }
+  return res.json({ success: true, status: "APPROVED", message: "Employee access approved. They can now sign in with their email and password." });
+}));
+
+app.get("/api/employee-join/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { name: true, employeeJoinEnabled: true, employeeJoinCodeHash: true } });
+  return res.json({ success: true, enabled: organization?.employeeJoinEnabled ?? false, configured: !!organization?.employeeJoinCodeHash });
+}));
+
+app.post("/api/employee-join/settings/rotate-code", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const code = randomBytes(16).toString("hex");
+  await prisma.organization.update({ where: { id: req.organizationId! }, data: { employeeJoinCodeHash: hashToken(code), employeeJoinEnabled: true } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_CODE_ROTATED", entityType: "Organization", entityId: req.organizationId! } });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  return res.json({ success: true, code, url: `${frontend}/join?code=${code}`, enabled: true });
+}));
+
+app.patch("/api/employee-join/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ success: false, message: "Provide an enabled setting." });
+  await prisma.organization.update({ where: { id: req.organizationId! }, data: { employeeJoinEnabled: req.body.enabled } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: req.body.enabled ? "EMPLOYEE_JOIN_ENABLED" : "EMPLOYEE_JOIN_DISABLED", entityType: "Organization", entityId: req.organizationId! } });
+  return res.json({ success: true, enabled: req.body.enabled });
 }));
 
 app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
