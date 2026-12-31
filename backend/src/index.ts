@@ -30,7 +30,7 @@ const allowedOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || 
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 300,
+  limit: process.env.NODE_ENV === "test" ? 1000 : 300,
   standardHeaders: true,
   legacyHeaders: false,
 });
