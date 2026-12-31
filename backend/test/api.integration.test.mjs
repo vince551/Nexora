@@ -2728,6 +2728,11 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
   assert.equal(finalPayment.response.status, 201);
   assert.equal(finalPayment.data.reconciliation.status, "PAID");
   assert.equal(finalPayment.data.reconciliation.outstanding, 0);
+  const afterFullyPaid = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-AFTER-PAID", paidAt: "2026-12-31" },
+  });
+  assert.equal(afterFullyPaid.response.status, 409);
 
   const foreignWorkspace = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
     token: outsider.token, organizationId: outsider.organizationId, method: "POST",
