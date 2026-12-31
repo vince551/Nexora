@@ -594,6 +594,49 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: { name: "Employee A", email: "employee-a@nexora.test", jobTitle: "Engineer", department: "Engineering" },
   });
   assert.equal(employeeA.response.status, 201, JSON.stringify(employeeA.data));
+
+  const joinEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Self Join Employee", email: "self-join@nexora.test", jobTitle: "Analyst", department: "Finance" },
+  });
+  assert.equal(joinEmployee.response.status, 201, JSON.stringify(joinEmployee.data));
+  const rotatedJoinCode = await api("/api/employee-join/settings/rotate-code", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(rotatedJoinCode.response.status, 200, JSON.stringify(rotatedJoinCode.data));
+  assert.match(rotatedJoinCode.data.url, /\/join\?code=/);
+  const joinInfo = await api("/api/employee-join/info?code=" + encodeURIComponent(rotatedJoinCode.data.code));
+  assert.equal(joinInfo.response.status, 200);
+  assert.equal(joinInfo.data.organization.name, "CI Workspace tenant-a");
+  const joinRequest = await api("/api/employee-join/request", {
+    method: "POST",
+    body: { code: rotatedJoinCode.data.code, name: "Self Join Employee", email: "self-join@nexora.test", password: "Nexora-Self-Join-123!" },
+  });
+  assert.equal(joinRequest.response.status, 201, JSON.stringify(joinRequest.data));
+  const savedJoinRequest = await prisma.employeeJoinRequest.findUnique({ where: { id: joinRequest.data.requestId } });
+  assert.equal(savedJoinRequest.status, "PENDING_VERIFICATION");
+  assert.ok(savedJoinRequest.passwordHash);
+  assert.notEqual(savedJoinRequest.passwordHash, "Nexora-Self-Join-123!");
+  await prisma.employeeJoinRequest.update({ where: { id: savedJoinRequest.id }, data: { status: "PENDING_APPROVAL", emailVerifiedAt: new Date() } });
+  const joinQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(joinQueue.response.status, 200);
+  assert.ok(joinQueue.data.requests.some(item => item.id === savedJoinRequest.id));
+  const approveJoin = await api("/api/employee-join/requests/" + savedJoinRequest.id, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { decision: "APPROVE" },
+  });
+  assert.equal(approveJoin.response.status, 200, JSON.stringify(approveJoin.data));
+  const linkedJoinEmployee = await prisma.employee.findUnique({ where: { id: joinEmployee.data.employee.id }, include: { user: true } });
+  assert.ok(linkedJoinEmployee.userId);
+  assert.equal(linkedJoinEmployee.user.email, "self-join@nexora.test");
+  const joinedLogin = await api("/api/auth/login", { method: "POST", body: { email: "self-join@nexora.test", password: "Nexora-Self-Join-123!" } });
+  assert.equal(joinedLogin.response.status, 200, JSON.stringify(joinedLogin.data));
+  assert.equal(joinedLogin.data.organizations[0].role, "EMPLOYEE");
+  const employeeJoinAccess = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(employeeJoinAccess.response.status, 200);
+  assert.equal(employeeJoinAccess.data.enabled, true);
+  const pauseJoin = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { enabled: false } });
+  assert.equal(pauseJoin.response.status, 200);
+  const pausedJoinInfo = await api("/api/employee-join/info?code=" + encodeURIComponent(rotatedJoinCode.data.code));
+  assert.equal(pausedJoinInfo.response.status, 404);
+
   const employeeCountBeforeDuplicate = await prisma.employee.count({ where: { organizationId: tenantA.organizationId } });
   const duplicateEmployee = await api("/api/employees", {
     token: tenantA.token,
