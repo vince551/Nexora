@@ -4301,13 +4301,19 @@ app.get("/api/leave-balances", requireAuth, requireOrganization, requireFeature(
     : null;
   if (req.role === "EMPLOYEE" && !ownEmployee) return res.status(404).json({ success: false, message: "Your active employee record could not be found." });
   if (req.role !== "EMPLOYEE" && !canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view leave balances." });
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
+  const employeeScope = req.role === "EMPLOYEE"
+    ? { id: ownEmployee!.id }
+    : req.role === "MANAGER"
+      ? { id: { in: managerEmployeeIds ?? [] } }
+      : {};
   const yearStart = new Date(Date.UTC(year, 0, 1));
   const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
   const [employees, policies, holidays, approved, pending] = await Promise.all([
-    prisma.employee.findMany({ where: { organizationId: req.organizationId!, status: "ACTIVE", ...(req.role === "EMPLOYEE" ? { id: ownEmployee!.id } : {}) }, select: { id: true, name: true, email: true, jobTitle: true, department: true } }),
+    prisma.employee.findMany({ where: { organizationId: req.organizationId!, status: "ACTIVE", ...employeeScope }, select: { id: true, name: true, email: true, jobTitle: true, department: true } }),
     prisma.leavePolicy.findMany({ where: { organizationId: req.organizationId! }, orderBy: { type: "asc" } }),
     prisma.publicHoliday.findMany({ where: { organizationId: req.organizationId!, date: { gte: yearStart, lt: yearEnd } }, select: { date: true } }),
-    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "APPROVED", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
+    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "APPROVED", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
     prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
   ]);
   const holidayKeys = new Set(holidays.map(item => item.date.toISOString().slice(0, 10)));
