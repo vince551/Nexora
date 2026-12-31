@@ -27,7 +27,7 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
   onSaved: () => Promise<void> | void;
 }) {
   const period = periodStart.slice(0, 10);
-  const supported = /^2026-(0[2-9]|1[0-2])-01$/.test(period) && periodEnd.slice(0, 10) === lastDayOfMonth(period);
+  const supported = /^(2026-(0[2-9]|1[0-2])|2027-01)-01$/.test(period) && periodEnd.slice(0, 10) === lastDayOfMonth(period);
   const [employeeId, setEmployeeId] = useState("");
   const [basicSalary, setBasicSalary] = useState("");
   const [regularAllowances, setRegularAllowances] = useState("0");
@@ -63,7 +63,7 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
     if (!estimate || !employeeId) return;
     setSaving(true); setError("");
     const notes = [
-      "KE PAYROLL ESTIMATE 2026",
+      "KE PAYROLL ESTIMATE 2026/27",
       "NSSF " + estimate.deductions.employeeNssf.toFixed(2),
       "SHIF " + estimate.deductions.shif.toFixed(2),
       "AHL " + estimate.deductions.employeeAhl.toFixed(2),
@@ -85,8 +85,8 @@ export default function KenyaPayrollEstimator({ organizationId, runId, periodSta
   }
 
   return <section className="panel simple-panel payroll-card ke-payroll-estimator">
-    <div className="panel-title"><div><h2>Kenya statutory payroll estimate</h2><p>Calculate employee deductions using the verified 2026 schedule, then add the estimate to this draft run.</p></div><span className="demo-tag">KES · 2026</span></div>
-    {!supported ? <div className="platform-alert" role="status">This calculator currently supports complete monthly payroll periods from February to December 2026. The selected run must start on the first day and end on the last day of the same month.</div> : <>
+    <div className="panel-title"><div><h2>Kenya statutory payroll estimate</h2><p>Calculate employee deductions using the verified 2026 schedule, then add the estimate to this draft run.</p></div><span className="demo-tag">KES · 2026–JAN 2027</span></div>
+    {!supported ? <div className="platform-alert" role="status">This calculator currently supports complete monthly payroll periods from February 2026 through January 2027. The selected run must start on the first day and end on the last day of the same month.</div> : <>
       <form className="leave-form" onSubmit={calculate}>
         <label>Employee<select required value={employeeId} onChange={event=>{setEmployeeId(event.target.value);setEstimate(null)}}><option value="">Select employee</option>{employees.map(employee=><option key={employee.id} value={employee.id}>{employee.name} — {employee.department}</option>)}</select></label>
         <label>Basic monthly salary (KES)<input required type="number" min="0" max="999999999.99" step="0.01" value={basicSalary} onChange={event=>{setBasicSalary(event.target.value);setEstimate(null)}}/></label>
