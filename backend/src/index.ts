@@ -428,7 +428,17 @@ const employeeSchema = z.object({
   email: z.string().trim().email().max(254),
   jobTitle: z.string().trim().min(2).max(120),
   department: z.string().trim().min(1).max(100).default("Unassigned"),
-});
+  phone: z.string().trim().max(40).default(""),
+  workLocation: z.string().trim().max(120).default(""),
+  employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "TEMPORARY", "INTERN", "CASUAL"]).default("FULL_TIME"),
+  employmentStartDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  contractEndDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  probationEndDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+}).transform(data => ({ ...data,
+  employmentStartDate: data.employmentStartDate ? new Date(data.employmentStartDate + "T00:00:00.000Z") : null,
+  contractEndDate: data.contractEndDate ? new Date(data.contractEndDate + "T00:00:00.000Z") : null,
+  probationEndDate: data.probationEndDate ? new Date(data.probationEndDate + "T00:00:00.000Z") : null,
+}));
 const departmentSchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(500).default(""),
@@ -500,7 +510,17 @@ const employeeUpdateSchema = z.object({
   jobTitle: z.string().trim().min(2).max(120).optional(),
   department: z.string().trim().min(1).max(100).optional(),
   status: z.enum(["ACTIVE", "ON_LEAVE", "INACTIVE", "TERMINATED"]).optional(),
-}).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
+  phone: z.string().trim().max(40).optional(),
+  workLocation: z.string().trim().max(120).optional(),
+  employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "TEMPORARY", "INTERN", "CASUAL"]).optional(),
+  employmentStartDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  contractEndDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+  probationEndDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+}).transform(data => ({ ...data,
+  ...(data.employmentStartDate !== undefined ? { employmentStartDate: data.employmentStartDate ? new Date(data.employmentStartDate + "T00:00:00.000Z") : null } : {}),
+  ...(data.contractEndDate !== undefined ? { contractEndDate: data.contractEndDate ? new Date(data.contractEndDate + "T00:00:00.000Z") : null } : {}),
+  ...(data.probationEndDate !== undefined ? { probationEndDate: data.probationEndDate ? new Date(data.probationEndDate + "T00:00:00.000Z") : null } : {}),
+})).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
 
 
