@@ -113,7 +113,6 @@ model Organization {
   workShifts WorkShift[]
   timesheets Timesheet[]
   employmentHistory EmployeeHistory[]
-  hiredFromApplication JobApplication? @relation("HiredApplication")
 }
 
 model User {
@@ -192,6 +191,7 @@ model Employee {
   workShifts WorkShift[]
   timesheets Timesheet[]
   employmentHistory EmployeeHistory[]
+  hiredFromApplication JobApplication? @relation("HiredApplication")
 
   @@unique([organizationId, email])
   @@unique([organizationId, userId])
