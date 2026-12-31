@@ -2493,10 +2493,10 @@ export default function App() {
       {promotionNotice && <div className="promotion-modal-backdrop" role="presentation">
         <section className="promotion-modal" role="dialog" aria-modal="true" aria-labelledby="promotion-modal-title">
           <div className="promotion-modal-icon"><Sparkles size={28}/></div>
-          <span className="promotion-modal-eyebrow">NEXORA APPOINTMENT</span>
+          <span className="promotion-modal-eyebrow">{promotionNotice.type === "DEPARTMENT_HEAD_APPOINTMENT" ? "LEADERSHIP APPOINTMENT" : "ROLE UPDATE"}</span>
           <h2 id="promotion-modal-title">{promotionNotice.title}</h2>
           <p>{promotionNotice.message}</p>
-          <div className="promotion-modal-details"><ShieldCheck size={17}/><span>Your updated responsibilities and workspace access are now active.</span></div>
+          <div className="promotion-modal-details"><ShieldCheck size={17}/><span>{promotionNotice.type === "DEPARTMENT_HEAD_APPOINTMENT" ? "You are now recognised as the department lead. Your department leadership permissions are active." : "Your new workspace role and its permissions are now active. Your access has been updated."}</span></div>
           <button type="button" className="btn primary promotion-modal-acknowledge" onClick={async () => {
             await markNotificationRead({ ...promotionNotice, href: "" });
             setPromotionNotice(null);
