@@ -327,7 +327,7 @@ const jobApplicationSchema = z.object({
   notes: z.string().trim().max(5000).default(""),
 });
 const jobApplicationUpdateSchema = z.object({
-  stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED", "WITHDRAWN"]).optional(),
+  stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"]).optional(),
   notes: z.string().trim().max(5000).optional(),
 }).refine(value => value.stage !== undefined || value.notes !== undefined, { message: "Provide a stage or notes update." });
 
@@ -4802,8 +4802,9 @@ app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOr
   if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to update applicants." });
   const parsed = jobApplicationUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid applicant stage or notes update." });
-  const existing = await prisma.jobApplication.findFirst({ where: { id: req.params.applicationId, organizationId: req.organizationId! }, select: { id: true, stage: true, jobId: true } });
+  const existing = await prisma.jobApplication.findFirst({ where: { id: req.params.applicationId, organizationId: req.organizationId! }, select: { id: true, stage: true, jobId: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Applicant not found in this workspace." });
+  if (existing.employeeId || existing.stage === "HIRED") return res.status(409).json({ success: false, message: "A hired applicant cannot be moved back through the recruitment pipeline." });
   const application = await prisma.jobApplication.update({
     where: { id: existing.id },
     data: { ...(parsed.data.stage !== undefined ? { stage: parsed.data.stage } : {}), ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}) },
