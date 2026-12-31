@@ -3438,36 +3438,45 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 
 
 
+const probationDecisionSchema = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("CONFIRMED"), reason: z.string().trim().max(1000).optional().default("") }),
+  z.object({ outcome: z.literal("EXTENDED"), probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date."), reason: z.string().trim().min(5).max(1000) }),
+  z.object({ outcome: z.literal("UNSUCCESSFUL"), reason: z.string().trim().min(10).max(1000) }),
+]);
+
 app.get("/api/employees/probation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) {
-    return res.status(403).json({ success: false, message: "You do not have permission to view probation reviews." });
-  }
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view probation reviews." });
   const managerEmployeeIds = req.role === "MANAGER" ? await getManagerEmployeeIds(req) : null;
   const employees = await prisma.employee.findMany({
-    where: {
-      organizationId: req.organizationId!,
-      status: { not: "TERMINATED" },
-      probationEndDate: { not: null },
-      ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}),
-    },
-    select: {
-      id: true, name: true, email: true, jobTitle: true, department: true,
-      employmentStartDate: true, probationEndDate: true, status: true,
-    },
-    orderBy: [{ probationEndDate: "asc" }, { name: "asc" }],
-    take: 200,
+    where: { organizationId: req.organizationId!, status: { not: "TERMINATED" }, probationEndDate: { not: null }, probationOutcome: { in: ["PENDING", "EXTENDED"] }, ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}) },
+    select: { id: true, name: true, email: true, jobTitle: true, department: true, employmentStartDate: true, probationEndDate: true, probationOutcome: true, status: true, manager: { select: { id: true, name: true } } },
+    orderBy: [{ probationEndDate: "asc" }, { name: "asc" }], take: 200,
   });
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   const reviews = employees.map(employee => {
     const daysUntilReview = Math.round((employee.probationEndDate!.getTime() - today.getTime()) / 86400000);
-    return {
-      ...employee,
-      daysUntilReview,
-      reviewStatus: daysUntilReview < 0 ? "OVERDUE" : daysUntilReview <= 30 ? "DUE_SOON" : "UPCOMING",
-    };
+    return { ...employee, daysUntilReview, reviewStatus: daysUntilReview < 0 ? "OVERDUE" : daysUntilReview <= 30 ? "DUE_SOON" : "UPCOMING" };
   });
   return res.json({ success: true, reviews });
+}));
+
+app.post("/api/employees/:employeeId/probation-review", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only HR and workspace administrators can record probation outcomes." });
+  const parsed = probationDecisionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please provide a valid probation decision and supporting reason.", errors: parsed.error.flatten() });
+  const employee = await prisma.employee.findFirst({ where: { id: req.params.employeeId, organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (!employee.probationEndDate || !["PENDING", "EXTENDED"].includes(employee.probationOutcome)) return res.status(409).json({ success: false, message: "This employee does not have an open probation review." });
+  const decision = parsed.data;
+  if (decision.outcome === "EXTENDED" && decision.probationEndDate <= new Date().toISOString().slice(0, 10)) return res.status(400).json({ success: false, message: "The extended probation date must be in the future." });
+  const effectiveDate = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const updated = await prisma.$transaction(async tx => {
+    const result = await tx.employee.update({ where: { id: employee.id }, data: { probationOutcome: decision.outcome, ...(decision.outcome === "EXTENDED" ? { probationEndDate: new Date(decision.probationEndDate + "T00:00:00.000Z") } : {}) } });
+    await tx.employeeHistory.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, changeType: "PROBATION_REVIEW", summary: decision.outcome === "CONFIRMED" ? "Employee confirmed after probation" : decision.outcome === "EXTENDED" ? "Probation period extended" : "Probation outcome unsuccessful", details: { previousOutcome: employee.probationOutcome, outcome: decision.outcome, previousEndDate: employee.probationEndDate!.toISOString().slice(0, 10), newEndDate: decision.outcome === "EXTENDED" ? decision.probationEndDate : null, reason: decision.reason }, effectiveDate, createdById: req.userId! } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_PROBATION_REVIEW_RECORDED", entityType: "Employee", entityId: employee.id, metadata: { outcome: decision.outcome, reason: decision.reason, previousEndDate: employee.probationEndDate!.toISOString().slice(0, 10), newEndDate: decision.outcome === "EXTENDED" ? decision.probationEndDate : null } } });
+    return result;
+  });
+  return res.json({ success: true, employee: updated });
 }));
 
 app.get("/api/employees/:employeeId/history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
