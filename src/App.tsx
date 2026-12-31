@@ -6,6 +6,9 @@ const BillingSection = lazy(() => import("./BillingSection"));
 const BillingProfileSettings = lazy(() => import("./BillingProfileSettings"));
 const RecruitmentSection = lazy(() => import("./RecruitmentSection"));
 const ShiftsSection = lazy(() => import("./ShiftsSection"));
+const ProbationSection = lazy(() => import("./ProbationSection"));
+const ContractRenewalsSection = lazy(() => import("./ContractRenewalsSection"));
+const EmployeeAccessSection = lazy(() => import("./EmployeeAccessSection"));
 const EmployeePortal = lazy(() => import("./EmployeePortal"));
 import { useAuth } from "./lib/auth";
 const SupportCenter = lazy(() => import("./SupportCenter"));
@@ -18,7 +21,7 @@ function urlBase64ToUint8Array(value: string): Uint8Array {
   return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
 }
 
-type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; profileImageData?: string | null; accountLinked?: boolean; accountRole?: string };
+type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; profileImageData?: string | null; accountLinked?: boolean; accountRole?: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null; managerEmployeeId?: string | null; managerName?: string | null };
 
 const DEPARTMENT_ALIASES: Record<string, string> = {
   hr: "Human Resources", "human resources": "Human Resources", "human resource": "Human Resources",
@@ -109,7 +112,8 @@ function AuditMetadata({ metadata }: { metadata: unknown }) {
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
 type WorkspaceNotificationPreferences = { inAppNotifications: boolean; notifyLeaveUpdates: boolean; notifyShiftUpdates: boolean; notifyDocumentUpdates: boolean; notifyPeopleUpdates: boolean; notifyPayrollUpdates: boolean };
 type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; statutoryBreakdown?: { deductions?: Record<string, number>; employerContributions?: Record<string, number>; tax?: Record<string, number>; taxableEmploymentIncome?: number; employerCost?: number; assumptions?: string[] } | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
-type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
+type PayrollPayment = { id: string; amount: string | number; method: string; reference: string; paidAt: string; note: string; createdAt: string };
+type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[]; payments: PayrollPayment[] };
 type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; user?: { profileImageData?: string | null } | null } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
 type PublicHoliday = { id: string; name: string; date: string };
@@ -147,6 +151,9 @@ function includedPlanFeatures(features: Record<string, unknown>) {
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Employees", icon: Users },
+  { name: "Employee access", icon: ShieldCheck },
+  { name: "Probation", icon: ClipboardCheck },
+  { name: "Contract renewals", icon: CalendarClock },
   { name: "Recruitment", icon: Briefcase },
   { name: "Shifts & Timesheets", icon: CalendarClock },
   { name: "Documents", icon: FileText },
@@ -174,6 +181,7 @@ export default function App() {
   const [pushEnabled, setPushEnabled] = useState(false);
   const pushSupported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [promotionNotice, setPromotionNotice] = useState<NotificationItem | null>(null);
   const [renewalAlertId, setRenewalAlertId] = useState<string | null>(null);
   const [dismissedRenewalIds, setDismissedRenewalIds] = useState<string[]>([]);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
@@ -191,6 +199,12 @@ export default function App() {
   const [platformSetupBusy, setPlatformSetupBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState("ALL");
+  const [employeeDepartmentFilter, setEmployeeDepartmentFilter] = useState("ALL");
+  const [employeeTypeFilter, setEmployeeTypeFilter] = useState("ALL");
+  const [employeeManagerFilter, setEmployeeManagerFilter] = useState("ALL");
+  const [employeeLeadershipFilter, setEmployeeLeadershipFilter] = useState("ALL");
+  const [directoryView, setDirectoryView] = useState<"TABLE" | "CARDS">("TABLE");
+  const [employeeImportBusy, setEmployeeImportBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -202,11 +216,21 @@ export default function App() {
   const [invitationBusyId, setInvitationBusyId] = useState("");
   const [editingEmployee, setEditingEmployee] = useState<Person | null>(null);
   const [viewingEmployee, setViewingEmployee] = useState<Person | null>(null);
+  const [employeeHistory, setEmployeeHistory] = useState<Array<{ id: string; summary: string; changeType: string; effectiveDate: string; details?: Record<string, unknown> | null }>>([]);
+  const [employeeHistoryLoading, setEmployeeHistoryLoading] = useState(false);
+  const [employeeHistoryError, setEmployeeHistoryError] = useState("");
   const [editName, setEditName] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState("");
   const [editTeam, setEditTeam] = useState("Unassigned");
   const [editStatus, setEditStatus] = useState("ACTIVE");
+  const [editPhone, setEditPhone] = useState("");
+  const [editLocation, setEditLocation] = useState("");
+  const [editEmploymentType, setEditEmploymentType] = useState("FULL_TIME");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editContractEndDate, setEditContractEndDate] = useState("");
+  const [editProbationEndDate, setEditProbationEndDate] = useState("");
+  const [editManagerId, setEditManagerId] = useState("");
   const [employeeSaving, setEmployeeSaving] = useState(false);
   const [managedDepartments, setManagedDepartments] = useState<Department[]>([]);
   const [departmentLoading, setDepartmentLoading] = useState(false);
@@ -283,6 +307,12 @@ export default function App() {
   const [payrollItemNotes, setPayrollItemNotes] = useState("");
   const [payrollItemSaving, setPayrollItemSaving] = useState(false);
   const [payrollGenerationBusy, setPayrollGenerationBusy] = useState(false);
+  const [payrollPaymentAmount, setPayrollPaymentAmount] = useState("");
+  const [payrollPaymentMethod, setPayrollPaymentMethod] = useState("MPESA");
+  const [payrollPaymentReference, setPayrollPaymentReference] = useState("");
+  const [payrollPaymentDate, setPayrollPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payrollPaymentNote, setPayrollPaymentNote] = useState("");
+  const [payrollPaymentSaving, setPayrollPaymentSaving] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leavePolicies, setLeavePolicies] = useState<LeavePolicy[]>([]);
@@ -320,6 +350,13 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
+  const [employeePhone, setEmployeePhone] = useState("");
+  const [employeeLocation, setEmployeeLocation] = useState("");
+  const [employeeType, setEmployeeType] = useState("FULL_TIME");
+  const [employmentStartDate, setEmploymentStartDate] = useState("");
+  const [contractEndDate, setContractEndDate] = useState("");
+  const [probationEndDate, setProbationEndDate] = useState("");
+  const [employeeManagerId, setEmployeeManagerId] = useState("");
   const [offboardingCases, setOffboardingCases] = useState<OffboardingCase[]>([]);
   const [offboardingLoading, setOffboardingLoading] = useState(false);
   const [offboardingSaving, setOffboardingSaving] = useState(false);
@@ -386,7 +423,16 @@ export default function App() {
   const [documentExpiryFilter, setDocumentExpiryFilter] = useState("ALL");
   const [customPeople, setCustomPeople] = useState<Person[]>([]);
   const [employeeLoading, setEmployeeLoading] = useState(true);
-  const allPeople = useMemo(() => customPeople.filter(p => (employeeStatusFilter === "ALL" || p.status.toUpperCase().replace(" ", "_") === employeeStatusFilter) && [p.name, p.email ?? "", p.role, p.department].some(v => v.toLowerCase().includes(search.toLowerCase()))), [customPeople, search, employeeStatusFilter]);
+  const allPeople = useMemo(() => customPeople.filter(p => {
+    const isDepartmentHead = managedDepartments.some(department => department.headEmployee?.id === p.id);
+    const isLeader = ["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(p.accountRole ?? "") || isDepartmentHead;
+    return (employeeStatusFilter === "ALL" || p.status.toUpperCase().replace(" ", "_") === employeeStatusFilter)
+      && (employeeDepartmentFilter === "ALL" || p.department === employeeDepartmentFilter)
+      && (employeeTypeFilter === "ALL" || p.employmentType === employeeTypeFilter)
+      && (employeeManagerFilter === "ALL" || (employeeManagerFilter === "UNASSIGNED" ? !p.managerEmployeeId : p.managerEmployeeId === employeeManagerFilter))
+      && (employeeLeadershipFilter === "ALL" || (employeeLeadershipFilter === "LEADERS" ? isLeader : employeeLeadershipFilter === "DEPARTMENT_HEADS" ? isDepartmentHead : ["OWNER", "ADMIN", "HR_MANAGER"].includes(p.accountRole ?? "")))
+      && [p.name, p.email ?? "", p.role, p.department, p.managerName ?? ""].some(v => v.toLowerCase().includes(search.toLowerCase()));
+  }), [customPeople, search, employeeStatusFilter, employeeDepartmentFilter, employeeTypeFilter, employeeManagerFilter, employeeLeadershipFilter, managedDepartments]);
   const activePeople = useMemo(() => customPeople.filter(person => person.status === "Active"), [customPeople]);
   const departments = useMemo(() => {
     const palette = ["#2563eb", "#16a36a", "#f59e0b", "#8b5cf6", "#0ea5e9", "#e879a8", "#64748b", "#14b8a6"];
@@ -444,6 +490,60 @@ export default function App() {
     link.remove();
     URL.revokeObjectURL(url);
     setNotice(`Exported ${allPeople.length} employee record(s) to CSV.`);
+  }
+
+
+  function parseEmployeeCsvLine(line: string): string[] {
+    const values: string[] = []; let value = ""; let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i];
+      if (char === '"' && quoted && line[i + 1] === '"') { value += '"'; i++; }
+      else if (char === '"') quoted = !quoted;
+      else if (char === "," && !quoted) { values.push(value.trim()); value = ""; }
+      else value += char;
+    }
+    values.push(value.trim());
+    return values;
+  }
+  async function importEmployeeCsv(file: File) {
+    if (!activeOrganization?.id) return;
+    setEmployeeImportBusy(true);
+    let created = 0; const failures: string[] = [];
+    try {
+      const lines = (await file.text()).replace(/^\uFEFF/, "").split(/\r?\n/).filter(line => line.trim());
+      if (lines.length < 2) throw new Error("The CSV must contain a header row and at least one employee.");
+      const headers = parseEmployeeCsvLine(lines[0]).map(value => value.toLowerCase().replace(/\\s+/g, ""));
+      const required = ["name", "email", "jobtitle", "department"];
+      const missing = required.filter(key => !headers.includes(key));
+      if (missing.length) throw new Error("Missing required CSV columns: " + missing.join(", "));
+      if (lines.length > 251) throw new Error("Import is limited to 250 employees per file.");
+      for (let rowIndex = 1; rowIndex < lines.length; rowIndex++) {
+        const cells = parseEmployeeCsvLine(lines[rowIndex]);
+        const row = Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? ""]));
+        if (!row.name || !row.email || !row.jobtitle || !row.department) { failures.push("Row " + (rowIndex + 1) + ": missing required values"); continue; }
+        try {
+          const result = await apiRequest<{ employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null } }>("/api/employees", {
+            method: "POST", body: JSON.stringify({
+              name: row.name, email: row.email, jobTitle: row.jobtitle, department: row.department,
+              phone: row.phone || "", workLocation: row.worklocation || "", employmentType: row.employmenttype || "FULL_TIME",
+              employmentStartDate: row.employmentstartdate || null, contractEndDate: row.contractenddate || null,
+              probationEndDate: row.probationenddate || null,
+            }),
+          }, activeOrganization.id);
+          const employee = result.employee;
+          setCustomPeople(current => [...current, {
+            id: employee.id, name: employee.name, email: employee.email, role: employee.jobTitle,
+            department: canonicalDepartment(employee.department), status: employee.status === "ON_LEAVE" ? "On leave" : employee.status === "INACTIVE" ? "Inactive" : employee.status === "TERMINATED" ? "Terminated" : "Active",
+            initials: employee.name.split(/\\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(), color: "blue",
+            accountLinked: false, phone: employee.phone, workLocation: employee.workLocation, employmentType: employee.employmentType,
+            employmentStartDate: employee.employmentStartDate, contractEndDate: employee.contractEndDate, probationEndDate: employee.probationEndDate,
+          }]);
+          created++;
+        } catch (error) { failures.push("Row " + (rowIndex + 1) + ": " + (error instanceof Error ? error.message : "Import failed")); }
+      }
+      setNotice(created + " employee(s) imported." + (failures.length ? " " + failures.length + " row(s) need attention: " + failures.slice(0, 3).join("; ") : ""));
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not import this CSV file."); }
+    finally { setEmployeeImportBusy(false); }
   }
 
   const closeNotice = () => setNotice("");
@@ -538,7 +638,7 @@ export default function App() {
       if (!activeOrganization?.id) { setCustomPeople([]); setEmployeeLoading(false); return; }
       setEmployeeLoading(true);
       try {
-        const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
+        const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null; managerEmployeeId?: string | null; manager?: { id: string; name: string; jobTitle: string } | null; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
         if (cancelled) return;
         const loaded: Person[] = result.employees.map((record) => {
           const classification = normalizeEmployeeClassification(record.jobTitle, record.department);
@@ -547,7 +647,7 @@ export default function App() {
           department: classification.department,
           status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
           initials: record.name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase(),
-          color: "blue", profileImageData: record.user?.profileImageData ?? null, accountLinked: !!record.user, accountRole: record.user?.memberships?.[0]?.role,
+          color: "blue", profileImageData: record.user?.profileImageData ?? null, accountLinked: !!record.user, accountRole: record.user?.memberships?.[0]?.role, phone: record.phone, workLocation: record.workLocation, employmentType: record.employmentType, employmentStartDate: record.employmentStartDate, contractEndDate: record.contractEndDate, probationEndDate: record.probationEndDate, managerEmployeeId: record.managerEmployeeId ?? null, managerName: record.manager?.name ?? null,
           };
         });
         setCustomPeople(loaded);
@@ -811,7 +911,7 @@ export default function App() {
     if (!activeOrganization?.id || !window.confirm(`Close the offboarding case for ${record.employee.name}? Every clearance task must be complete.`)) return;
     try {
       await apiRequest(`/api/offboarding-cases/${record.id}`, { method: "PATCH", body: JSON.stringify({ status: "COMPLETED" }) }, activeOrganization.id);
-      await loadOffboardingCases(); setNotice("Offboarding case closed. Update the employee status to Terminated on their final working day to revoke workspace access.");
+      await loadOffboardingCases(); setNotice("Clearance completed. Finalize the exit on or after the employee’s last working day to revoke workspace access.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not close the offboarding case."); }
   }
 
@@ -1226,6 +1326,14 @@ export default function App() {
     if (renewalAlertId && !notifications.some(item => item.id === renewalAlertId && !item.readAt)) setRenewalAlertId(null);
   }, [notifications, dismissedRenewalIds, renewalAlertId]);
 
+  useEffect(() => {
+    const pendingAppointment = notifications.find(item =>
+      !item.readAt && ["ROLE_PROMOTION", "DEPARTMENT_HEAD_APPOINTMENT"].includes(item.type)
+    );
+    if (!promotionNotice && pendingAppointment) setPromotionNotice(pendingAppointment);
+    if (promotionNotice && !notifications.some(item => item.id === promotionNotice.id && !item.readAt)) setPromotionNotice(null);
+  }, [notifications, promotionNotice]);
+
   async function markNotificationRead(notification: NotificationItem) {
     try {
       if (!notification.readAt) {
@@ -1467,6 +1575,26 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Payroll item could not be saved.");
     } finally { setPayrollItemSaving(false); }
+  }
+
+  async function recordPayrollPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id || !selectedPayrollRunId) return;
+    setPayrollPaymentSaving(true);
+    try {
+      const result = await apiRequest<{ reconciliation: { status: string; outstanding: number; paidTotal: number } }>(`/api/payroll-runs/${selectedPayrollRunId}/payments`, {
+        method: "POST",
+        body: JSON.stringify({
+          amount: Number(payrollPaymentAmount), method: payrollPaymentMethod,
+          reference: payrollPaymentReference.trim(), paidAt: payrollPaymentDate, note: payrollPaymentNote.trim(),
+        }),
+      }, activeOrganization.id);
+      setPayrollPaymentAmount(""); setPayrollPaymentReference(""); setPayrollPaymentNote("");
+      setNotice(`Payment reference recorded. Reconciliation: ${result.reconciliation.status.replace("_", " ").toLowerCase()}; outstanding ${selectedPayrollRun?.currency ?? "KES"} ${result.reconciliation.outstanding.toLocaleString()}.`);
+      await loadPayrollRuns();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Payment could not be reconciled.");
+    } finally { setPayrollPaymentSaving(false); }
   }
 
   async function removePayrollItem(runId: string, itemId: string) {
@@ -1766,11 +1894,11 @@ export default function App() {
     try {
       const result = await apiRequest<{ employee: { id: string } }>("/api/employees", {
         method: "POST",
-        body: JSON.stringify({ name: fullName, email: email.trim(), jobTitle: role.trim(), department: team }),
+        body: JSON.stringify({ name: fullName, email: email.trim(), jobTitle: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null, managerEmployeeId: employeeManagerId || null }),
       }, activeOrganization.id);
-      const employee: Person = { id: result.employee.id, name: fullName, email: email.trim(), role: role.trim(), department: team, status: "Active", initials: fullName.split(/\s+/).slice(0,2).map(v => v[0] ?? "").join("").toUpperCase(), color: "blue" };
+      const employee: Person = { id: result.employee.id, name: fullName, email: email.trim(), role: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null, managerEmployeeId: employeeManagerId || null, managerName: customPeople.find(person => person.id === employeeManagerId)?.name ?? null, status: "Active", initials: fullName.split(/\s+/).slice(0,2).map(v => v[0] ?? "").join("").toUpperCase(), color: "blue" };
       setCustomPeople(current => [employee, ...current]);
-      setName(""); setEmail(""); setRole(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
+      setName(""); setEmail(""); setRole(""); setTeam(""); setEmployeePhone(""); setEmployeeLocation(""); setEmployeeType("FULL_TIME"); setEmploymentStartDate(""); setContractEndDate(""); setProbationEndDate(""); setEmployeeManagerId(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
     } catch (error) {
       setAddEmployeeError(error instanceof Error ? error.message : "Employee could not be saved. Please try again.");
     } finally {
@@ -1845,7 +1973,7 @@ export default function App() {
     try {
       const result = await apiRequest<{ employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; userId: string | null } }>(
         `/api/employees/${editingEmployee.id}`,
-        { method: "PATCH", body: JSON.stringify({ name: editName.trim(), email: editEmail.trim(), jobTitle: editRole.trim(), department: editTeam, status: editStatus }) },
+        { method: "PATCH", body: JSON.stringify({ name: editName.trim(), email: editEmail.trim(), jobTitle: editRole.trim(), department: editTeam, status: editStatus, phone: editPhone.trim(), workLocation: editLocation.trim(), employmentType: editEmploymentType, employmentStartDate: editStartDate || null, contractEndDate: editContractEndDate || null, probationEndDate: editProbationEndDate || null, managerEmployeeId: editManagerId || null }) },
         activeOrganization.id,
       );
       const record = result.employee;
@@ -1853,7 +1981,7 @@ export default function App() {
         id: record.id, name: record.name, email: record.email, role: record.jobTitle, department: record.department,
         status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
         initials: record.name.split(/\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(), color: "blue",
-        accountLinked: !!record.userId, accountRole: record.userId ? editingEmployee.accountRole : undefined,
+        accountLinked: !!record.userId, accountRole: record.userId ? editingEmployee.accountRole : undefined, phone: editPhone, workLocation: editLocation, employmentType: editEmploymentType, employmentStartDate: editStartDate || null, contractEndDate: editContractEndDate || null, probationEndDate: editProbationEndDate || null, managerEmployeeId: editManagerId || null, managerName: customPeople.find(person => person.id === editManagerId)?.name ?? null,
       };
       setCustomPeople(current => current.map(person => person.id === updated.id ? updated : person));
       setEditingEmployee(null);
@@ -1864,6 +1992,21 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : "Employee could not be updated.");
     } finally { setEmployeeSaving(false); }
   }
+
+  useEffect(() => {
+    const role = activeOrganization?.role;
+    if (!viewingEmployee || !activeOrganization?.id || !["OWNER", "ADMIN", "HR_MANAGER"].includes(role ?? "")) {
+      setEmployeeHistory([]); setEmployeeHistoryError(""); return;
+    }
+    let cancelled = false;
+    setEmployeeHistoryLoading(true); setEmployeeHistoryError("");
+    apiRequest<{ history: Array<{ id: string; summary: string; changeType: string; effectiveDate: string; details?: Record<string, unknown> | null }> }>(
+      "/api/employees/" + viewingEmployee.id + "/history", {}, activeOrganization.id
+    ).then(data => { if (!cancelled) setEmployeeHistory(data.history || []); })
+      .catch(error => { if (!cancelled) setEmployeeHistoryError(error instanceof Error ? error.message : "Employment history could not be loaded."); })
+      .finally(() => { if (!cancelled) setEmployeeHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [viewingEmployee?.id, activeOrganization?.id, activeOrganization?.role]);
 
   function openEmployeeProfile(employee: { id: string; name: string; email: string; jobTitle?: string; department?: string; status?: string; user?: { profileImageData?: string | null } | null; profileImageData?: string | null }) {
     setViewingEmployee({
@@ -1883,6 +2026,11 @@ export default function App() {
     setEditRole(person.role);
     setEditTeam(person.department || "Unassigned");
     setEditStatus(person.status === "On leave" ? "ON_LEAVE" : person.status === "Inactive" ? "INACTIVE" : person.status === "Terminated" ? "TERMINATED" : "ACTIVE");
+    setEditPhone(person.phone ?? ""); setEditLocation(person.workLocation ?? ""); setEditEmploymentType(person.employmentType ?? "FULL_TIME");
+    setEditStartDate(person.employmentStartDate ? person.employmentStartDate.slice(0, 10) : "");
+    setEditContractEndDate(person.contractEndDate ? person.contractEndDate.slice(0, 10) : "");
+    setEditProbationEndDate(person.probationEndDate ? person.probationEndDate.slice(0, 10) : "");
+    setEditManagerId(person.managerEmployeeId ?? "");
   }
 
   function renderWorkspaceView() {
@@ -1953,10 +2101,10 @@ export default function App() {
             <div className="offboarding-case-heading"><div className="offboarding-person"><EmployeeIdentity employee={record.employee} onClick={() => openEmployeeProfile(record.employee)} subtitle={record.employee.jobTitle + " · " + record.employee.department} size="lg" /><small>Last working day: {new Date(record.lastWorkingDay).toLocaleDateString([],{day:"numeric",month:"short",year:"numeric"})} · {record.reason||"No reason recorded"}</small></div><span className={`offboarding-case-status offboarding-case-${record.status.toLowerCase().replace("_","-")}`}>{record.status.replace("_"," ")}</span></div>
             {record.notes&&<p className="offboarding-notes">{record.notes}</p>}
             <div className="offboarding-task-list">{record.tasks.map(task=><div className="offboarding-task" key={task.id}><div><strong>{task.title}</strong><small>{task.description}</small></div><select aria-label={`Clearance status: ${task.title}`} value={task.status} disabled={record.status==="COMPLETED"||offboardingTaskSavingId===task.id||Boolean(offboardingTaskSavingId)} onChange={event=>void updateOffboardingTask(task.id,event.target.value as "PENDING"|"IN_PROGRESS"|"COMPLETED")}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select></div>)}</div>
-            {record.status!=="COMPLETED"&&canStartOffboarding&&<div className="offboarding-case-footer"><span>{record.tasks.filter(task=>task.status==="COMPLETED").length} of {record.tasks.length} clearance tasks complete</span><button className="btn primary" disabled={record.tasks.length===0||record.tasks.some(task=>task.status!=="COMPLETED")} onClick={()=>void closeOffboardingCase(record)}>Close offboarding case</button></div>}
+            {record.status!=="COMPLETED"&&canStartOffboarding&&<div className="offboarding-case-footer"><span>{record.tasks.filter(task=>task.status==="COMPLETED").length} of {record.tasks.length} clearance tasks complete</span><button className="btn primary" disabled={record.tasks.length===0||record.tasks.some(task=>task.status!=="COMPLETED")} onClick={()=>void closeOffboardingCase(record)}>Close clearance</button></div>}{record.status==="COMPLETED"&&record.employee.status!=="TERMINATED"&&canStartOffboarding&&<div className="offboarding-case-footer"><span>Clearance complete · exit date {new Date(record.lastWorkingDay).toLocaleDateString()}</span><button className="btn primary" onClick={async()=>{if(!activeOrganization?.id||!window.confirm("Finalize "+record.employee.name+"’s exit and revoke their workspace access?"))return;try{const result=await apiRequest<{employee:{id:string}}>("/api/offboarding-cases/"+record.id+"/finalize",{method:"POST"},activeOrganization.id);setCustomPeople(current=>current.map(person=>person.id===result.employee.id?{...person,status:"Terminated"}:person));await loadOffboardingCases();setNotice("Employee exit finalized. Workspace access has been revoked.");}catch(error){setNotice(error instanceof Error?error.message:"Could not finalize this exit.");}}}>Finalize exit</button></div>}
           </article>)}</div>}
         </div>
-        <small className="demo-note"><ShieldCheck size={13}/> Closing a case does not itself terminate the employee account. Update the employee status to Terminated on the final working day; this revokes their workspace membership.</small>
+        <small className="demo-note"><ShieldCheck size={13}/> Complete every clearance task, close the case, then finalize the exit on or after the last working day. Nexora will terminate the employee record, revoke workspace membership and record the change in employment history.</small>
       </section>;
     }
     if (active === "Onboarding") {
@@ -2076,8 +2224,11 @@ export default function App() {
       </section>;
     }
     if (active === "Recruitment") return <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><RecruitmentSection organizationId={activeOrganization?.id}/></Suspense>;
+    if (active === "Probation") return <Suspense fallback={<div className="panel simple-panel">Loading probation reviews…</div>}><ProbationSection organizationId={activeOrganization?.id} role={activeOrganization?.role}/></Suspense>;
+    if (active === "Contract renewals") return <Suspense fallback={<div className="panel simple-panel">Loading contract renewals…</div>}><ContractRenewalsSection organizationId={activeOrganization?.id}/></Suspense>;
     if (active === "Shifts & Timesheets") return <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><ShiftsSection organizationId={activeOrganization?.id} role={activeOrganization?.role} timesheetsEnabled={entitlementInfo?.featureAccess.timesheets === true} onOpenEmployeeProfile={openEmployeeProfile}/></Suspense>;
-    if (active === "Employees") return <section className="panel workspace-view"><div className="panel-title"><div><h2>Employee directory</h2><p>Search and manage employee records for your organization.</p></div><div className="directory-actions"><select className="directory-filter" aria-label="Filter employees by status" value={employeeStatusFilter} onChange={e=>setEmployeeStatusFilter(e.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select><button className="btn secondary" onClick={exportEmployeeDirectory} disabled={allPeople.length===0}><Download size={15}/> Export CSV</button>{canManageAccounts && <button className="btn primary" onClick={() => setShowAdd(true)}><Plus size={15}/> Add employee</button>}</div></div><div className="view-summary"><div><span>Total shown</span><strong>{allPeople.length}</strong></div><div><span>Departments</span><strong>{new Set(allPeople.map(p => p.department)).size}</strong></div><div><span>Active employees</span><strong>{customPeople.filter(p => p.status === "Active").length}</strong></div></div><div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>STATUS</th><th>WORK EMAIL</th><th>ACCOUNT ACCESS</th><th/></tr></thead><tbody>{allPeople.map(p => <tr key={p.id ?? p.name}><td><div className="person"><EmployeeIdentity employee={p} onClick={() => setViewingEmployee(p)} subtitle={p.role + " · " + p.department} /></div></td><td>{p.department}</td><td><span className={"status " + p.status.toLowerCase().replace(" ", "-")}><i/>{p.status}</span></td><td>{p.email || "—"}</td><td>{p.accountLinked ? <div className="account-access"><span className="status active"><i/>Linked</span>{canManageAccounts && <select aria-label={`Role for ${p.name}`} value={p.accountRole ?? "EMPLOYEE"} onChange={e=>void changeEmployeeRole(p,e.target.value)}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option>{activeOrganization?.role === "OWNER" && <><option value="HR_MANAGER">HR manager</option><option value="ADMIN">Administrator</option></>}</select>}</div> : canManageAccounts ? <button className="btn secondary invite-btn" disabled={invitationBusyId === p.id} onClick={()=>void inviteEmployee(p)}>{invitationBusyId === p.id ? "Creating…" : "Invite to Nexora"}</button> : <span className="muted">Not linked</span>}</td><td>{canManageAccounts && <button className="icon-btn" aria-label={"Edit " + p.name} title="Edit employee" onClick={() => openEmployeeEditor(p)}><MoreHorizontal size={17}/></button>}</td></tr>)}</tbody></table>{allPeople.length === 0 && <div className="empty">No employees match “{search}”.</div>}</div><p className="demo-banner"><ShieldCheck size={15}/>{employeeLoading ? "Loading organization employee records…" : allPeople.length ? "Employee records are saved to this organization’s Nexora workspace." : "No employee records yet. Add your first employee to get started."}</p></section>;
+    if (active === "Employee access") return activeOrganization?.id ? <Suspense fallback={<div className="panel simple-panel">Loading employee access…</div>}><EmployeeAccessSection organizationId={activeOrganization.id}/></Suspense> : null;
+    if (active === "Employees") return <section className="panel workspace-view"><div className="panel-title"><div><h2>Employee directory</h2><p>Manage employee profiles, leadership assignments and employment lifecycle.</p></div><div className="directory-actions"><button className="btn secondary" onClick={()=>setDirectoryView(current=>current==="TABLE"?"CARDS":"TABLE")}>{directoryView==="TABLE"?"Card view":"Table view"}</button><button className="btn secondary" onClick={exportEmployeeDirectory} disabled={allPeople.length===0}><Download size={15}/> Export CSV</button>{canManageAccounts && <><label className="btn secondary" style={{cursor:"pointer"}}>{employeeImportBusy?"Importing…":"Import CSV"}<input type="file" accept=".csv,text/csv" disabled={employeeImportBusy} style={{display:"none"}} onChange={event=>{const file=event.target.files?.[0];if(file)void importEmployeeCsv(file);event.currentTarget.value="";}}/></label><button className="btn primary" onClick={() => setShowAdd(true)}><Plus size={15}/> Add employee</button></>}</div></div><div className="view-summary"><div><span>Employees shown</span><strong>{allPeople.length}</strong></div><div><span>Departments</span><strong>{new Set(allPeople.map(p => p.department)).size}</strong></div><div><span>Active workforce</span><strong>{customPeople.filter(p => p.status === "Active").length}</strong></div></div><div className="employee-directory-filters"><input aria-label="Search employees" placeholder="Search name, email, title or manager…" value={search} onChange={event=>setSearch(event.target.value)}/><select aria-label="Filter by status" value={employeeStatusFilter} onChange={event=>setEmployeeStatusFilter(event.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select><select aria-label="Filter by department" value={employeeDepartmentFilter} onChange={event=>setEmployeeDepartmentFilter(event.target.value)}><option value="ALL">All departments</option>{[...new Set(customPeople.map(person=>person.department))].sort().map(department=><option key={department} value={department}>{department}</option>)}</select><select aria-label="Filter by employment type" value={employeeTypeFilter} onChange={event=>setEmployeeTypeFilter(event.target.value)}><option value="ALL">All employment types</option>{["FULL_TIME","PART_TIME","CONTRACT","TEMPORARY","INTERN","CASUAL"].map(type=><option key={type} value={type}>{type.replace("_"," ")}</option>)}</select><select aria-label="Filter by manager" value={employeeManagerFilter} onChange={event=>setEmployeeManagerFilter(event.target.value)}><option value="ALL">All reporting lines</option><option value="UNASSIGNED">No manager assigned</option>{customPeople.filter(person=>customPeople.some(candidate=>candidate.managerEmployeeId===person.id)).map(manager=><option key={manager.id} value={manager.id}>{manager.name}</option>)}</select><select aria-label="Filter by leadership" value={employeeLeadershipFilter} onChange={event=>setEmployeeLeadershipFilter(event.target.value)}><option value="ALL">All roles</option><option value="LEADERS">All leaders</option><option value="DEPARTMENT_HEADS">Department heads</option><option value="WORKSPACE_ADMINS">Workspace administrators</option></select><button className="btn secondary" onClick={()=>{setSearch("");setEmployeeStatusFilter("ALL");setEmployeeDepartmentFilter("ALL");setEmployeeTypeFilter("ALL");setEmployeeManagerFilter("ALL");setEmployeeLeadershipFilter("ALL");}}>Clear filters</button></div>{directoryView==="TABLE"?<div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>EMPLOYMENT</th><th>LIFECYCLE</th><th>ACCOUNT ACCESS</th><th/></tr></thead><tbody>{allPeople.map(p=>{const isHead=managedDepartments.some(department=>department.headEmployee?.id===p.id);const leadership=[p.accountRole&&p.accountRole!=="EMPLOYEE"?p.accountRole.replace("_"," "):"",isHead?"Department head":""].filter(Boolean);const lifecycle=p.status==="Terminated"?"Exited":p.status==="On leave"?"On leave":p.probationEndDate&&new Date(p.probationEndDate)>=new Date()?"On probation":p.contractEndDate&&new Date(p.contractEndDate)<new Date()?"Contract overdue":p.contractEndDate&&new Date(p.contractEndDate).getTime()-Date.now()<30*86400000?"Contract ending soon":"Active employment";return <tr key={p.id??p.name}><td><div className="person"><EmployeeIdentity employee={p} onClick={()=>setViewingEmployee(p)} subtitle={p.role+" · "+p.department}/>{leadership.length>0&&<div className="employee-leadership-tags">{leadership.map(tag=><span key={tag}>{tag}</span>)}</div>}</div></td><td>{p.department}<small>{p.managerName?"Reports to "+p.managerName:"No reporting manager"}</small></td><td>{(p.employmentType??"FULL_TIME").replace("_"," ")}<small>{p.employmentStartDate?"Started "+new Date(p.employmentStartDate).toLocaleDateString():"Start date not set"}</small></td><td><span className="employee-lifecycle-tag">{lifecycle}</span><small>{p.contractEndDate?"Contract: "+new Date(p.contractEndDate).toLocaleDateString():p.probationEndDate?"Probation: "+new Date(p.probationEndDate).toLocaleDateString():""}</small></td><td>{p.accountLinked?<div className="account-access"><span className="status active"><i/>Linked</span>{canManageAccounts&&<select aria-label={`Role for ${p.name}`} value={p.accountRole??"EMPLOYEE"} onChange={e=>void changeEmployeeRole(p,e.target.value)}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option>{["OWNER","ADMIN"].includes(activeOrganization?.role??"")&&<option value="HR_MANAGER">HR manager</option>}{activeOrganization?.role==="OWNER"&&<option value="ADMIN">Administrator</option>}</select>}</div>:canManageAccounts?<button className="btn secondary invite-btn" disabled={invitationBusyId===p.id} onClick={()=>void inviteEmployee(p)}>{invitationBusyId===p.id?"Creating…":"Invite to Nexora"}</button>:<span className="muted">Not linked</span>}</td><td>{canManageAccounts&&<button className="icon-btn" aria-label={"Edit "+p.name} title="Edit employee" onClick={()=>openEmployeeEditor(p)}><MoreHorizontal size={17}/></button>}</td></tr>})}</tbody></table>{allPeople.length===0&&<div className="empty">No employees match the selected filters.</div>}</div>:<div className="employee-profile-card-grid">{allPeople.map(p=>{const isHead=managedDepartments.some(department=>department.headEmployee?.id===p.id);return <article className="employee-directory-card" key={p.id??p.name}><div className="employee-directory-card-top"><EmployeeIdentity employee={p} onClick={()=>setViewingEmployee(p)} subtitle={p.role}/><span className={"status "+p.status.toLowerCase().replace(" ","-")}>{p.status}</span></div><p>{p.department} · {(p.employmentType??"FULL_TIME").replace("_"," ")}</p><div className="employee-card-tags">{p.accountRole&&p.accountRole!=="EMPLOYEE"&&<span>{p.accountRole.replace("_"," ")}</span>}{isHead&&<span>Department head</span>}<span>{p.managerName?"Manager: "+p.managerName:"No manager"}</span></div><small>{p.employmentStartDate?"Started "+new Date(p.employmentStartDate).toLocaleDateString():"Start date not set"}{p.contractEndDate?" · Contract ends "+new Date(p.contractEndDate).toLocaleDateString():""}</small><button className="btn secondary" onClick={()=>setViewingEmployee(p)}>View employee profile</button></article>})}{allPeople.length===0&&<div className="empty">No employees match the selected filters.</div>}</div>}<p className="demo-banner"><ShieldCheck size={15}/>{employeeLoading?"Loading organization employee records…":allPeople.length?"Directory filters, leadership indicators and employment dates are based on saved employee records.":"No employee records match your filters. Clear filters or add an employee."}</p><p className="muted">CSV import columns: name, email, jobTitle, department. Optional: phone, workLocation, employmentType, employmentStartDate, contractEndDate, probationEndDate. Maximum 250 rows per import.</p></section>;
     if (active === "Departments") { const canEditDepartment = (department: Department) => canManageDepartments || (!!user?.email && department.headEmployee?.email?.toLowerCase() === user.email.toLowerCase()); return <section className="workspace-view">
       <div className="view-intro"><div><h2>Department management</h2><p>Create departments, assign department heads, and manage team membership.</p></div>{canManageDepartments && <button className="btn primary" onClick={() => openDepartmentEditor()}><Plus size={15}/> Create department</button>}</div>
       <div className="view-summary"><div><span>Total departments</span><strong>{managedDepartments.length}</strong></div><div><span>Employees assigned</span><strong>{customPeople.filter(person => person.department && person.department !== "Unassigned").length}</strong></div><div><span>Without a department head</span><strong>{managedDepartments.filter(department => !department.headEmployee).length}</strong></div></div>
@@ -2244,7 +2395,28 @@ export default function App() {
           {selectedPayrollRun.status==="DRAFT" && selectedPayrollRun.currency==="KES" && <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><KenyaPayrollEstimator organizationId={activeOrganization?.id ?? ""} runId={selectedPayrollRun.id} periodStart={selectedPayrollRun.periodStart} periodEnd={selectedPayrollRun.periodEnd} employees={customPeople.filter(person=>person.id&&person.status==="Active").map(person=>({id:person.id!,name:person.name,department:person.department}))} onSaved={loadPayrollRuns}/></Suspense>}{selectedPayrollRun.status==="DRAFT" && <form className="leave-form" onSubmit={savePayrollItem}><div><h3>Add or update employee pay item</h3><p>Enter manually verified amounts. Net pay is gross pay less deductions.</p></div><label>Employee<select required value={payrollEmployeeId} onChange={event=>setPayrollEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status==="Active").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label><label>Gross pay<input type="number" min="0" max="999999999.99" step="0.01" required value={payrollGrossPay} onChange={event=>setPayrollGrossPay(event.target.value)}/></label><label>Total deductions<input type="number" min="0" max="999999999.99" step="0.01" required value={payrollDeductions} onChange={event=>setPayrollDeductions(event.target.value)}/></label><label className="leave-reason">Notes (optional)<textarea maxLength={500} value={payrollItemNotes} onChange={event=>setPayrollItemNotes(event.target.value)} placeholder="Manual deduction breakdown or approval reference"/></label><button className="btn primary" type="submit" disabled={payrollItemSaving||!payrollEmployeeId||!payrollGrossPay||Number(payrollDeductions)>Number(payrollGrossPay)}>{payrollItemSaving?"Saving…":"Save pay item"}</button></form>}
           <div className="table-scroll payroll-table-scroll payroll-run-table-scroll"><table className="payroll-table payroll-run-table"><thead><tr><th>EMPLOYEE</th><th>GROSS</th><th>DEDUCTIONS</th><th>NET</th><th>NOTES</th>{selectedPayrollRun.status==="DRAFT"&&<th>ACTION</th>}{selectedPayrollRun.status==="APPROVED"&&<th>STATEMENT</th>}</tr></thead><tbody>{selectedPayrollRun.items.map(item=><tr key={item.id}><td><EmployeeIdentity employee={item.employee} onClick={() => openEmployeeProfile(item.employee)} subtitle={item.employee.jobTitle + " · " + item.employee.department} size="sm" /></td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.grossPay))}</td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.deductions))}</td><td><strong>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.netPay))}</strong></td><td>{item.notes||"—"}</td>{selectedPayrollRun.status==="DRAFT"&&<td><button className="btn secondary" onClick={()=>void removePayrollItem(selectedPayrollRun.id,item.id)}>Remove</button></td>}{selectedPayrollRun.status==="APPROVED"&&<td><button className="btn secondary" onClick={()=>printPayrollStatement(selectedPayrollRun,item)}>Print statement</button></td>}</tr>)}</tbody></table>{selectedPayrollRun.items.length===0&&<div className="empty">Add at least one employee pay item before approval.</div>}</div>
           {selectedPayrollRun.status==="DRAFT" && <div className="leave-actions"><span className="muted">Approval locks this run. It does not make payments.</span>{["OWNER","ADMIN"].includes(activeOrganization?.role??"")&&<button className="btn primary" disabled={!selectedPayrollRun.items.length} onClick={()=>void approvePayrollRun(selectedPayrollRun.id)}>Approve & lock run</button>}</div>}
-          {selectedPayrollRun.status==="APPROVED"&&<p className="demo-note"><ShieldCheck size={13}/> Approved by an authorized workspace administrator. No payment has been initiated.</p>}
+          {selectedPayrollRun.status==="APPROVED"&&<div className="payroll-reconciliation">
+            {(() => {
+              const due = selectedPayrollRun.items.reduce((sum,item)=>sum+Number(item.netPay),0);
+              const paid = selectedPayrollRun.payments.reduce((sum,payment)=>sum+Number(payment.amount),0);
+              const outstanding = Math.max(0,Math.round((due-paid)*100)/100);
+              const formatMoney = (amount:number) => new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(amount);
+              const status = outstanding===0?"PAID":paid>0?"PARTIALLY PAID":"UNPAID";
+              return <><div className="panel-title"><div><h3>Payment reconciliation</h3><p>Record external M-Pesa, bank or other payment references. Nexora does not transfer money.</p></div><span className={"status "+(outstanding===0?"active":"on-leave")}><i/>{status}</span></div>
+                <div className="payroll-reconciliation-totals"><div><span>Net payroll due</span><strong>{formatMoney(due)}</strong></div><div><span>Recorded as paid</span><strong>{formatMoney(paid)}</strong></div><div><span>Outstanding</span><strong>{formatMoney(outstanding)}</strong></div></div>
+                {outstanding>0&&<form className="payroll-payment-form" onSubmit={recordPayrollPayment}>
+                  <label>Amount paid<input required type="number" min="0.01" max={outstanding} step="0.01" value={payrollPaymentAmount} onChange={event=>setPayrollPaymentAmount(event.target.value)}/></label>
+                  <label>Payment method<select value={payrollPaymentMethod} onChange={event=>setPayrollPaymentMethod(event.target.value)}><option value="MPESA">M-Pesa</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></select></label>
+                  <label>Transaction / batch reference<input required minLength={3} maxLength={100} value={payrollPaymentReference} onChange={event=>setPayrollPaymentReference(event.target.value)} placeholder="e.g. QWE123ABC"/></label>
+                  <label>Payment date<input required type="date" value={payrollPaymentDate} onChange={event=>setPayrollPaymentDate(event.target.value)}/></label>
+                  <label className="full">Notes (optional)<input maxLength={1000} value={payrollPaymentNote} onChange={event=>setPayrollPaymentNote(event.target.value)} placeholder="Bank batch, M-Pesa batch or reconciliation note"/></label>
+                  <button className="btn primary" type="submit" disabled={payrollPaymentSaving||!payrollPaymentAmount||Number(payrollPaymentAmount)>outstanding}>{payrollPaymentSaving?"Recording…":"Record payment reference"}</button>
+                </form>}
+                <div className="table-scroll payroll-table-scroll"><table className="payroll-table"><thead><tr><th>DATE</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>NOTES</th></tr></thead><tbody>{selectedPayrollRun.payments.map(payment=><tr key={payment.id}><td>{dateLabel(payment.paidAt)}</td><td>{payment.method.replace("_"," ")}</td><td>{payment.reference}</td><td><strong>{formatMoney(Number(payment.amount))}</strong></td><td>{payment.note||"—"}</td></tr>)}</tbody></table>{selectedPayrollRun.payments.length===0&&<div className="empty">No payment references recorded yet.</div>}</div>
+              </>;
+            })()}
+            <p className="demo-note"><ShieldCheck size={13}/> Approval does not initiate a transfer. This ledger records references supplied after payment outside Nexora.</p>
+          </div>}
         </div>}
         <div className="panel simple-panel"><h2>Payroll compliance boundary</h2><p>Nexora now provides a Kenya 2026 statutory estimate for complete monthly KES payroll runs from February to December 2026. The estimate can be added to a draft payroll and its employee deductions are retained in the payroll item notes. It is not a statutory filing, tax certificate, final payslip compliance certification or salary payment. Arrears, special exemptions, benefits-in-kind, annualization, pension-specific treatment, remittance and statutory returns still require verification before live payroll use.</p></div>
       </section>;
@@ -2362,6 +2534,7 @@ export default function App() {
       <p className="nav-caption">WORKSPACE</p>
       <nav aria-label="Workspace navigation">{navigation.filter(({name}) => {
         if (activeOrganization?.role === "EMPLOYEE") return name === "Overview";
+        if (name === "Employee access" && !canManageAccounts) return false;
         if (["Documents", "Payroll", "Audit log"].includes(name) && !canManageAccounts) return false;
         if (name === "Subscription" && !["OWNER", "ADMIN"].includes(activeOrganization?.role ?? "")) return false;
         return true;
@@ -2390,6 +2563,19 @@ export default function App() {
     {mobileMenu&&<button className="scrim" aria-label="Close menu" onClick={()=>setMobileMenu(false)}/>}
     <main className="main-area">
       <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className={`search ${searchOpen ? "search-open" : ""}`} onClick={() => setSearchOpen(true)}><Search size={16}/><input ref={searchInput} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd>{searchOpen&&<button type="button" className="search-clear" aria-label="Close search" onClick={e=>{e.preventDefault();e.stopPropagation();setSearchOpen(false);setSearch("")}}><X size={14}/></button>}</label><div className="notification-wrap"><button type="button" className="icon-btn notification" aria-label="Notifications" aria-expanded={notificationOpen} onClick={()=>{setNotificationOpen(open=>!open);setWorkspaceMenuOpen(false);if(!notificationOpen)void loadNotifications()}}><Bell size={18}/>{notificationUnreadCount>0&&<i/>}</button>{notificationOpen&&<><button type="button" className="notification-dismiss" aria-label="Close notifications" onClick={()=>setNotificationOpen(false)}/><div className="notification-menu"><div className="notification-menu-head"><div><strong>Notifications</strong><small>{notificationUnreadCount?`${notificationUnreadCount} unread update${notificationUnreadCount===1?"":"s"}`:"Your latest workspace activity"}</small></div><div className="notification-head-actions">{notificationUnreadCount>0&&<button type="button" onClick={()=>void markAllNotificationsRead()}>Mark all read</button>}<button type="button" className="notification-close" onClick={()=>setNotificationOpen(false)} aria-label="Close"><X size={16}/></button></div></div><div className="push-notification-controls">{!pushSupported?<small>Browser push is not supported on this device.</small>:<><span><strong>Browser alerts</strong><small>{pushEnabled?"Enabled on this device":"Get alerts when Nexora is not open"}</small></span>{pushEnabled?<><button type="button" disabled={pushBusy} onClick={()=>void sendBrowserPushTest()}>{pushBusy?"Working…":"Send test"}</button><button type="button" disabled={pushBusy} onClick={()=>void disableBrowserPush()}>Disable</button></>:<button type="button" disabled={pushBusy} onClick={()=>void enableBrowserPush()}>{pushBusy?"Enabling…":"Enable"}</button>}</>}</div>{notificationLoading?<div className="notification-empty">Loading notifications…</div>:notifications.length===0?<div className="notification-empty"><span className="notification-empty-icon"><Bell size={20}/></span><strong>You’re all caught up</strong><small>New workspace updates will appear here.</small></div>:<div className="notification-list">{notifications.map(notification=><button type="button" key={notification.id} className={"notification-item "+(!notification.readAt?"unread":"")} onClick={()=>void markNotificationRead(notification)}><span className="notification-dot"/><span className="notification-copy"><strong>{notification.title}</strong><small>{notification.message}</small><time>{new Date(notification.createdAt).toLocaleString([], {dateStyle:"short",timeStyle:"short"})}</time></span></button>)}</div>}</div></>}</div><span className="top-divider"/><button type="button" className="top-profile-trigger" onClick={openProfileEditor} aria-label="Edit your profile" title="Edit your profile">{user?.profileImageData?<img src={user.profileImageData} alt="" />:<span>{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span>}</button></div></header>
+      {promotionNotice && <div className="promotion-modal-backdrop" role="presentation">
+        <section className="promotion-modal" role="dialog" aria-modal="true" aria-labelledby="promotion-modal-title">
+          <div className="promotion-modal-icon"><Sparkles size={28}/></div>
+          <span className="promotion-modal-eyebrow">{promotionNotice.type === "DEPARTMENT_HEAD_APPOINTMENT" ? "LEADERSHIP APPOINTMENT" : "ROLE UPDATE"}</span>
+          <h2 id="promotion-modal-title">{promotionNotice.title}</h2>
+          <p>{promotionNotice.message}</p>
+          <div className="promotion-modal-details"><ShieldCheck size={17}/><span>{promotionNotice.type === "DEPARTMENT_HEAD_APPOINTMENT" ? "You are now recognised as the department lead. Your department leadership permissions are active." : "Your new workspace role and its permissions are now active. Your access has been updated."}</span></div>
+          <button type="button" className="btn primary promotion-modal-acknowledge" onClick={async () => {
+            await markNotificationRead({ ...promotionNotice, href: "" });
+            setPromotionNotice(null);
+          }}>Got it</button>
+        </section>
+      </div>}
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> {active==="Super Admin"?"NEXORA PLATFORM CONTROL":active==="Platform setup"?"SECURE PLATFORM INITIALIZATION":"YOUR PEOPLE, AT A GLANCE"}</div><h1>{active==="Overview"?`Welcome back, ${user?.name?.split(" ")[0] ?? "there"}!`:active==="Super Admin"?"Platform administration":active}<span className="wave">✳</span></h1><p>{active==="Super Admin"?"Manage customer workspaces, platform adoption and subscription health.":pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons">{active!=="Super Admin"&&active!=="Platform setup"&&<button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>}{active!=="Super Admin"&&active!=="Platform setup"&&canManageAccounts&&<button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
@@ -2413,11 +2599,16 @@ export default function App() {
     {helpOpen && <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><SupportCenter onClose={()=>setHelpOpen(false)} userName={user?.name ?? ""} userEmail={user?.email ?? ""} organizationName={activeOrganization?.name ?? ""} isPlatformAdmin={!!platformAccess?.isPlatformAdmin}/></Suspense>}
     {editingAttendance && <div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget&&!attendanceSaving)setEditingAttendance(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="attendance-correction-title"><button className="modal-close icon-btn" onClick={()=>setEditingAttendance(null)} aria-label="Close" disabled={attendanceSaving}><X size={18}/></button><span className="modal-kicker">ATTENDANCE REGISTER</span><h2 id="attendance-correction-title">Correct attendance</h2><p>Update the recorded times for {editingAttendance.employee.name}. This correction will be saved in the workspace audit log.</p><form onSubmit={saveAttendanceCorrection}><label>Check-in time<input type="datetime-local" value={editAttendanceCheckIn} onChange={event=>setEditAttendanceCheckIn(event.target.value)}/></label><label>Check-out time<input type="datetime-local" value={editAttendanceCheckOut} onChange={event=>setEditAttendanceCheckOut(event.target.value)}/></label><label>Correction note<input maxLength={500} value={editAttendanceNote} onChange={event=>setEditAttendanceNote(event.target.value)} placeholder="Reason for adjustment"/></label><div className="modal-actions"><button type="button" className="btn secondary" onClick={()=>setEditingAttendance(null)} disabled={attendanceSaving}>Cancel</button><button type="submit" className="btn primary" disabled={attendanceSaving}>{attendanceSaving?"Saving…":"Save correction"}</button></div></form><small className="demo-note"><ShieldCheck size={13}/> Only HR and managers can correct records. All changes are auditable.</small></section></div>}
     {showDepartmentForm ? <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!departmentSaving){setEditingDepartment(null);setShowDepartmentForm(false);setDepartmentName("");setDepartmentDescription("");setDepartmentHeadId("")}}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="department-form-title"><button className="modal-close icon-btn" onClick={()=>{setEditingDepartment(null);setShowDepartmentForm(false);setDepartmentName("");setDepartmentDescription("");setDepartmentHeadId("")}} aria-label="Close" disabled={departmentSaving}><X size={18}/></button><span className="modal-kicker">WORKSPACE STRUCTURE</span><h2 id="department-form-title">{editingDepartment ? "Edit department" : "Create department"}</h2><p>Department records belong to the current organization workspace.</p><form onSubmit={saveDepartment}><label>Department name<input required minLength={2} maxLength={100} value={departmentName} onChange={e=>setDepartmentName(e.target.value)} placeholder="e.g. Engineering"/></label><label>Department profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{const file=event.target.files?.[0];if(!file)return;if(file.size>1024*1024){setNotice("Department image must be under 1 MB.");return;}const reader=new FileReader();reader.onload=()=>setDepartmentProfileImageData(typeof reader.result==="string"?reader.result:null);reader.readAsDataURL(file);}}/></label>{departmentProfileImageData&&<div className="department-photo-preview"><img src={departmentProfileImageData} alt="Department profile preview"/><button type="button" className="btn secondary" onClick={()=>setDepartmentProfileImageData(null)}>Remove photo</button></div>}<label>Description<textarea maxLength={500} value={departmentDescription} onChange={e=>setDepartmentDescription(e.target.value)} placeholder="What does this department do?"/></label>{canManageDepartments && <label>Department head<select value={departmentHeadId} onChange={e=>setDepartmentHeadId(e.target.value)}><option value="">No department head</option>{customPeople.filter(person => person.id && person.department.toLowerCase() === (editingDepartment?.name ?? departmentName).toLowerCase()).map(person=><option key={person.id} value={person.id}>{person.name} — {person.role}</option>)}</select></label>}<button className="btn primary submit" type="submit" disabled={departmentSaving}>{departmentSaving ? "Saving…" : editingDepartment ? "Save changes" : "Create department"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Department changes are recorded in the audit log.</small></section></div> : null}
-    {viewingEmployee&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setViewingEmployee(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="employee-profile-title"><button className="modal-close icon-btn" onClick={()=>setViewingEmployee(null)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">EMPLOYEE PROFILE</span><div className="employee-profile-heading"><span className="avatar avatar-blue">{viewingEmployee.profileImageData?<img src={viewingEmployee.profileImageData} alt=""/>:viewingEmployee.initials}</span><h2 id="employee-profile-title">{viewingEmployee.name}</h2></div><p>Employee information saved in this organization workspace.</p><div className="employee-profile-details"><div><small>Job title</small><strong>{viewingEmployee.role}</strong></div><div><small>Work email</small><strong>{viewingEmployee.email || "Not provided"}</strong></div><div><small>Department</small><strong>{viewingEmployee.department}</strong></div><div><small>Employment status</small><strong>{viewingEmployee.status}</strong></div></div><button className="btn primary submit" onClick={()=>{const person=viewingEmployee;setViewingEmployee(null);openEmployeeEditor(person)}}>Edit employee details</button></section></div>}
-    {editingEmployee&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!employeeSaving)setEditingEmployee(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-employee-title"><button className="modal-close icon-btn" onClick={()=>setEditingEmployee(null)} aria-label="Close" disabled={employeeSaving}><X size={18}/></button><span className="modal-kicker">EMPLOYEE DIRECTORY</span><h2 id="edit-employee-title">Edit employee</h2><p>Update this employee's details and employment status in the current workspace.</p><form onSubmit={saveEmployee}><label>Full name<input required minLength={2} maxLength={120} value={editName} onChange={e=>setEditName(e.target.value)}/></label><label>Work email<input required type="email" maxLength={254} value={editEmail} onChange={e=>setEditEmail(e.target.value)}/></label><label>Job title<input required minLength={2} maxLength={120} value={editRole} onChange={e=>setEditRole(e.target.value)}/></label><label>Department<input required maxLength={100} value={editTeam} onChange={e=>setEditTeam(e.target.value)}/></label><label>Employment status<select value={editStatus} onChange={e=>setEditStatus(e.target.value)}><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select></label><button className="btn primary submit" type="submit" disabled={employeeSaving}>{employeeSaving?"Saving…":"Save changes"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Changes are recorded in the organization audit log.</small></section></div>}
+    {viewingEmployee&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setViewingEmployee(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="employee-profile-title"><button className="modal-close icon-btn" onClick={()=>setViewingEmployee(null)} aria-label="Close"><X size={18}/></button><span className="modal-kicker">EMPLOYEE PROFILE</span><div className="employee-profile-heading"><span className="avatar avatar-blue">{viewingEmployee.profileImageData?<img src={viewingEmployee.profileImageData} alt=""/>:viewingEmployee.initials}</span><h2 id="employee-profile-title">{viewingEmployee.name}</h2></div><p>Employee information saved in this organization workspace.</p><div className="employee-profile-details"><div><small>Job title</small><strong>{viewingEmployee.role}</strong></div><div><small>Work email</small><strong>{viewingEmployee.email || "Not provided"}</strong></div><div><small>Department</small><strong>{viewingEmployee.department}</strong></div><div><small>Employment status</small><strong>{viewingEmployee.status}</strong></div><div><small>Phone</small><strong>{viewingEmployee.phone || "Not provided"}</strong></div><div><small>Work location</small><strong>{viewingEmployee.workLocation || "Not provided"}</strong></div><div><small>Employment type</small><strong>{(viewingEmployee.employmentType || "FULL_TIME").replaceAll("_"," ")}</strong></div><div><small>Start date</small><strong>{viewingEmployee.employmentStartDate ? new Date(viewingEmployee.employmentStartDate).toLocaleDateString() : "Not set"}</strong></div><div><small>Contract end</small><strong>{viewingEmployee.contractEndDate ? new Date(viewingEmployee.contractEndDate).toLocaleDateString() : "Not set"}</strong></div><div><small>Probation end</small><strong>{viewingEmployee.probationEndDate ? new Date(viewingEmployee.probationEndDate).toLocaleDateString() : "Not set"}</strong></div><div><small>Reports to</small><strong>{viewingEmployee.managerName || "No direct manager"}</strong></div></div>
+      <section className="employee-history-section"><div className="panel-title"><div><h3>Employment history</h3><p>Recorded changes and HR decisions for this employee.</p></div></div>
+        {employeeHistoryLoading ? <p>Loading employment history…</p> : employeeHistoryError ? <p className="form-error">{employeeHistoryError}</p> : !["OWNER","ADMIN","HR_MANAGER"].includes(activeOrganization?.role ?? "") ? <p>Employment history is available to HR and workspace administrators.</p> : employeeHistory.length === 0 ? <p>No employment history has been recorded yet.</p> :
+          <ol className="employee-history-list">{employeeHistory.map(item => <li key={item.id}><strong>{item.summary}</strong><small>{new Date(item.effectiveDate).toLocaleDateString()} · {item.changeType.replaceAll("_"," ").toLowerCase()}</small>{typeof item.details?.reason === "string" && item.details.reason ? <p>{item.details.reason}</p> : null}</li>)}</ol>}
+      </section>
+      <button className="btn primary submit" onClick={()=>{const person=viewingEmployee;setViewingEmployee(null);openEmployeeEditor(person)}}>Edit employee details</button></section></div>}
+    {editingEmployee&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!employeeSaving)setEditingEmployee(null)}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-employee-title"><button className="modal-close icon-btn" onClick={()=>setEditingEmployee(null)} aria-label="Close" disabled={employeeSaving}><X size={18}/></button><span className="modal-kicker">EMPLOYEE DIRECTORY</span><h2 id="edit-employee-title">Edit employee</h2><p>Update this employee's details and employment status in the current workspace.</p><form onSubmit={saveEmployee}><label>Full name<input required minLength={2} maxLength={120} value={editName} onChange={e=>setEditName(e.target.value)}/></label><label>Work email<input required type="email" maxLength={254} value={editEmail} onChange={e=>setEditEmail(e.target.value)}/></label><label>Job title<input required minLength={2} maxLength={120} value={editRole} onChange={e=>setEditRole(e.target.value)}/></label><label>Department<input required maxLength={100} value={editTeam} onChange={e=>setEditTeam(e.target.value)}/></label><label>Reports to<select value={editManagerId} onChange={e=>setEditManagerId(e.target.value)}><option value="">No direct manager</option>{customPeople.filter(person=>person.id&&person.id!==editingEmployee?.id&&person.status!=="Terminated").map(person=><option key={person.id} value={person.id}>{person.name} — {person.role}</option>)}</select></label><label>Phone number<input type="tel" maxLength={40} value={editPhone} onChange={e=>setEditPhone(e.target.value)}/></label><label>Work location<input maxLength={120} value={editLocation} onChange={e=>setEditLocation(e.target.value)}/></label><label>Employment type<select value={editEmploymentType} onChange={e=>setEditEmploymentType(e.target.value)}><option value="FULL_TIME">Full-time</option><option value="PART_TIME">Part-time</option><option value="CONTRACT">Contract</option><option value="TEMPORARY">Temporary</option><option value="INTERN">Intern</option><option value="CASUAL">Casual</option></select></label><label>Employment start date<input type="date" value={editStartDate} onChange={e=>setEditStartDate(e.target.value)}/></label><label>Contract end date<input type="date" value={editContractEndDate} onChange={e=>setEditContractEndDate(e.target.value)}/></label><label>Probation end date<input type="date" value={editProbationEndDate} onChange={e=>setEditProbationEndDate(e.target.value)}/></label><label>Employment status<select value={editStatus} onChange={e=>setEditStatus(e.target.value)}><option value="ACTIVE">Active</option><option value="ON_LEAVE">On leave</option><option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option></select></label><button className="btn primary submit" type="submit" disabled={employeeSaving}>{employeeSaving?"Saving…":"Save changes"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Changes are recorded in the organization audit log.</small></section></div>}
     {showProfile&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!profileSaving)setShowProfile(false)}}><section className="modal profile-editor-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" aria-describedby="profile-description"><button className="modal-close icon-btn" onClick={()=>setShowProfile(false)} aria-label="Close" disabled={profileSaving}><X size={18}/></button><span className="modal-kicker">YOUR NEXORA ACCOUNT</span><h2 id="profile-title">Your profile</h2><p id="profile-description">Keep your account details and profile photo up to date.</p><div className="profile-photo-editor"><div className="profile-photo-preview">{profileImageData?<img src={profileImageData} alt="Profile preview"/>:<span>{profileName.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]??"").join("").toUpperCase()||"NX"}</span>}</div><div className="profile-photo-actions"><strong>Profile photo</strong><small>Square image · JPG, PNG or WebP · up to 8 MB</small><label className="profile-photo-upload"><Camera size={14}/> {profileImageData?"Change photo":"Upload photo"}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={profileSaving} onChange={event=>{const file=event.target.files?.[0];event.target.value="";void handleProfilePhoto(file)}}/></label>{profileImageData&&<button type="button" className="profile-photo-remove" onClick={()=>setProfileImageData(null)} disabled={profileSaving}>Remove photo</button>}</div></div><form onSubmit={saveProfile}><label>Full name<input required minLength={2} maxLength={100} value={profileName} onChange={e=>setProfileName(e.target.value)} placeholder="Your full name"/></label><label>Email address<input required type="email" maxLength={254} value={profileEmail} onChange={e=>setProfileEmail(e.target.value)} placeholder="you@company.com"/></label><button className="btn primary submit" type="submit" disabled={profileSaving}>{profileSaving?"Saving…":"Save profile"}</button></form><small className="demo-note"><ShieldCheck size={13}/> Your photo and account details are securely saved to your Nexora account.</small><div className="modal-divider"/><h3>Change password</h3><p>Use at least 10 characters. Other active sessions will be revoked.</p><form onSubmit={savePassword}><label>Current password<input type="password" autoComplete="current-password" required value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)}/></label><label>New password<input type="password" autoComplete="new-password" minLength={10} maxLength={128} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={10} maxLength={128} required value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label><button className="btn secondary submit" type="submit" disabled={passwordSaving}>{passwordSaving?"Updating…":"Update password"}</button></form></section></div>}
     {invitationLink && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setInvitationLink("")}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="invite-link-title"><button className="modal-close icon-btn" onClick={()=>setInvitationLink("")} aria-label="Close"><X size={18}/></button><span className="modal-kicker">EMPLOYEE ACCOUNT INVITATION</span><h2 id="invite-link-title">Share the secure invite</h2><p>This one-time link expires in 7 days. The employee must use the email address on their employee record.</p><label>Invitation link<input readOnly value={invitationLink} onFocus={e=>e.currentTarget.select()}/></label><button className="btn primary submit" onClick={()=>{void navigator.clipboard?.writeText(invitationLink).then(()=>setNotice("Invitation link copied."),()=>setNotice("Select the link above and copy it manually."))}}>Copy invitation link</button><small className="demo-note"><ShieldCheck size={13}/> The invitation token is single-use and stored as a hash.</small></section></div>}
-    {showAdd&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!addEmployeeSaving){setShowAdd(false);setAddEmployeeError("")}}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title" aria-describedby="add-description"><button className="modal-close icon-btn" onClick={()=>{setShowAdd(false);setAddEmployeeError("")}} aria-label="Close" disabled={addEmployeeSaving}><X size={18}/></button><span className="modal-kicker">YOUR PEOPLE, IN ONE PLACE</span><h2 id="add-title">Add a team member</h2><p id="add-description">This employee will be saved to your organization’s secure workspace.</p>{addEmployeeError&&<div className="platform-error" role="alert" aria-live="polite">{addEmployeeError}</div>}<form onSubmit={addPerson}><label>Full name<input required minLength={2} value={name} onChange={e=>{setName(e.target.value);setAddEmployeeError("")}} placeholder="e.g. Maya Chen"/></label><label>Work email<input required type="email" maxLength={254} value={email} onChange={e=>{setEmail(e.target.value);setAddEmployeeError("")}} placeholder="maya@company.com"/></label><label>Job title<input required minLength={2} value={role} onChange={e=>{setRole(e.target.value);setAddEmployeeError("")}} placeholder="e.g. Product Designer"/></label><label>Department<input required maxLength={100} value={team} onChange={e=>{setTeam(e.target.value);setAddEmployeeError("")}} placeholder="e.g. Engineering"/></label><button className="btn primary submit" type="submit" disabled={addEmployeeSaving}>{addEmployeeSaving?"Saving…":<>Add employee <Plus size={16}/></>}</button></form><small className="demo-note"><ShieldCheck size={13}/> Saved securely to your organization.</small></section></div>}
+    {showAdd&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!addEmployeeSaving){setShowAdd(false);setAddEmployeeError("")}}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title" aria-describedby="add-description"><button className="modal-close icon-btn" onClick={()=>{setShowAdd(false);setAddEmployeeError("")}} aria-label="Close" disabled={addEmployeeSaving}><X size={18}/></button><span className="modal-kicker">YOUR PEOPLE, IN ONE PLACE</span><h2 id="add-title">Add a team member</h2><p id="add-description">This employee will be saved to your organization’s secure workspace.</p>{addEmployeeError&&<div className="platform-error" role="alert" aria-live="polite">{addEmployeeError}</div>}<form onSubmit={addPerson}><label>Full name<input required minLength={2} value={name} onChange={e=>{setName(e.target.value);setAddEmployeeError("")}} placeholder="e.g. Maya Chen"/></label><label>Work email<input required type="email" maxLength={254} value={email} onChange={e=>{setEmail(e.target.value);setAddEmployeeError("")}} placeholder="maya@company.com"/></label><label>Job title<input required minLength={2} value={role} onChange={e=>{setRole(e.target.value);setAddEmployeeError("")}} placeholder="e.g. Product Designer"/></label><label>Department<input required maxLength={100} value={team} onChange={e=>{setTeam(e.target.value);setAddEmployeeError("")}} placeholder="e.g. Engineering"/></label><label>Reports to <span className="muted">(optional)</span><select value={employeeManagerId} onChange={e=>setEmployeeManagerId(e.target.value)}><option value="">No direct manager</option>{customPeople.filter(person=>person.id&&person.status!=="Terminated").map(person=><option key={person.id} value={person.id}>{person.name} — {person.role}</option>)}</select></label><label>Phone number <span className="muted">(optional)</span><input type="tel" maxLength={40} value={employeePhone} onChange={e=>setEmployeePhone(e.target.value)} placeholder="+254 7xx xxx xxx"/></label><label>Work location <span className="muted">(optional)</span><input maxLength={120} value={employeeLocation} onChange={e=>setEmployeeLocation(e.target.value)} placeholder="e.g. Nairobi office / Remote"/></label><label>Employment type<select value={employeeType} onChange={e=>setEmployeeType(e.target.value)}><option value="FULL_TIME">Full-time</option><option value="PART_TIME">Part-time</option><option value="CONTRACT">Contract</option><option value="TEMPORARY">Temporary</option><option value="INTERN">Intern</option><option value="CASUAL">Casual</option></select></label><label>Employment start date <span className="muted">(optional)</span><input type="date" value={employmentStartDate} onChange={e=>setEmploymentStartDate(e.target.value)}/></label><label>Contract end date <span className="muted">(optional)</span><input type="date" value={contractEndDate} onChange={e=>setContractEndDate(e.target.value)}/></label><label>Probation end date <span className="muted">(optional)</span><input type="date" value={probationEndDate} onChange={e=>setProbationEndDate(e.target.value)}/></label><button className="btn primary submit" type="submit" disabled={addEmployeeSaving}>{addEmployeeSaving?"Saving…":<>Add employee <Plus size={16}/></>}</button></form><small className="demo-note"><ShieldCheck size={13}/> Saved securely to your organization.</small></section></div>}
     {renewalAlertId && (() => { const notification = notifications.find(item => item.id === renewalAlertId); if (!notification) return null; return <div className="modal-backdrop renewal-reminder-backdrop"><section className="modal renewal-reminder-card" role="dialog" aria-modal="true" aria-labelledby="renewal-reminder-title"><button className="modal-close icon-btn" onClick={() => { setDismissedRenewalIds(ids => [...ids, notification.id]); setRenewalAlertId(null); }} aria-label="Dismiss renewal reminder"><X size={18}/></button><span className="modal-kicker">SUBSCRIPTION REMINDER</span><h2 id="renewal-reminder-title">{notification.title}</h2><p>{notification.message}</p><div className="modal-actions"><button type="button" className="btn secondary" onClick={() => { setDismissedRenewalIds(ids => [...ids, notification.id]); setRenewalAlertId(null); }}>Remind me later</button><button type="button" className="btn primary" onClick={() => { setRenewalAlertId(null); void markNotificationRead(notification); setActive("Subscription"); }}>Review subscription</button></div></section></div>; })()}
   </div>;
 }

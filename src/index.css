@@ -3287,3 +3287,62 @@ table thead th,
 .nx-admin-page .nx-admin-section-label>div>p{margin:7px 0 0;color:#8d95a8;font-size:11px;line-height:1.6}
 .nx-admin-page .nx-admin-live{flex:none}
 @media(max-width:620px){.nx-admin-page .nx-admin-section-label{align-items:flex-start;flex-wrap:wrap;gap:10px}.nx-admin-page .nx-admin-live{margin-left:0}}
+
+
+/* Payroll payment reconciliation */
+.payroll-reconciliation{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe;display:grid;gap:16px}
+.payroll-reconciliation .panel-title h3{margin:0;color:#26304a;font:700 13px Manrope,sans-serif}
+.payroll-reconciliation .panel-title p{margin:6px 0 0;color:#8993a5;font-size:10px;line-height:1.55}
+.payroll-reconciliation-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.payroll-reconciliation-totals>div{min-width:0;padding:12px;border:1px solid #e9edf3;border-radius:9px;background:#fff;display:grid;gap:7px}
+.payroll-reconciliation-totals span{color:#8793a5;font-size:9px;font-weight:700}
+.payroll-reconciliation-totals strong{color:#26304a;font:800 15px Manrope,sans-serif;overflow-wrap:anywhere}
+.payroll-payment-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.payroll-payment-form label{display:grid;gap:6px;color:#69758b;font-size:10px;font-weight:700;min-width:0}
+.payroll-payment-form input,.payroll-payment-form select{width:100%;min-width:0;min-height:39px;padding:9px 10px;border:1px solid #dfe5ee;border-radius:7px;background:#fff;color:#344158;font-size:11px;font-weight:500;font-family:inherit;outline:none}
+.payroll-payment-form input:focus,.payroll-payment-form select:focus{border-color:#7da9e8;box-shadow:0 0 0 3px #dceafe}
+.payroll-payment-form .full{grid-column:1/-1}
+.payroll-payment-form button{justify-self:start}
+.payroll-reconciliation .demo-note{margin:0;display:flex;align-items:flex-start;gap:7px;color:#8993a5;font-size:9px;line-height:1.5}
+.payroll-reconciliation .demo-note svg{flex:none;margin-top:1px}
+@media(max-width:640px){
+  .payroll-reconciliation{padding:13px;gap:13px}
+  .payroll-reconciliation-totals{grid-template-columns:1fr}
+  .payroll-reconciliation-totals>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .payroll-reconciliation-totals strong{text-align:right;font-size:13px}
+  .payroll-payment-form{grid-template-columns:1fr}
+  .payroll-payment-form .full{grid-column:auto}
+  .payroll-reconciliation .panel-title{align-items:flex-start}
+}
+
+
+/* One-time role and department appointment welcome */
+.promotion-modal-backdrop{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;padding:20px;background:rgba(5,12,25,.72);backdrop-filter:blur(9px)}
+.promotion-modal{width:min(100%,460px);padding:34px 30px 28px;border:1px solid rgba(148,163,184,.24);border-radius:24px;background:var(--panel, #101b2d);box-shadow:0 28px 90px rgba(0,0,0,.38);text-align:center;color:var(--text, #f8fafc)}
+.promotion-modal-icon{width:62px;height:62px;margin:0 auto 18px;display:grid;place-items:center;border-radius:20px;background:rgba(16,185,129,.14);color:#34d399}
+.promotion-modal-eyebrow{font-size:10px;font-weight:800;letter-spacing:.18em;color:#34d399}
+.promotion-modal h2{margin:10px 0 12px;font-size:25px;line-height:1.2}
+.promotion-modal p{margin:0;color:var(--muted, #a7b3c5);font-size:14px;line-height:1.7}
+.promotion-modal-details{display:flex;align-items:center;justify-content:center;gap:9px;margin:22px 0;padding:13px;border-radius:13px;background:rgba(148,163,184,.08);color:var(--muted, #a7b3c5);font-size:12px;line-height:1.5}
+.promotion-modal-details svg{flex:none;color:#34d399}
+.promotion-modal-acknowledge{width:100%;justify-content:center;min-height:46px}
+@media(max-width:480px){.promotion-modal{padding:28px 20px 22px;border-radius:20px}.promotion-modal h2{font-size:22px}}
+
+.join-link-card{margin-top:18px;padding:16px;border:1px solid var(--border,#dbe3ed);border-radius:14px;background:var(--surface,#fff)}
+.join-link-card>div{display:flex;gap:10px;margin:8px 0;align-items:center}.join-link-card input{flex:1;min-width:0}.join-link-card small{display:block;color:var(--muted,#64748b)}
+@media(max-width:640px){.join-link-card>div{flex-direction:column;align-items:stretch}}
+
+/* Employee directory: advanced filters, leadership cues, lifecycle and profile cards. */
+.employee-directory-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:16px 0;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff)}
+.employee-directory-filters input,.employee-directory-filters select{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:500 11px inherit}
+.employee-directory-filters input:focus,.employee-directory-filters select:focus{outline:2px solid rgba(37,99,235,.18);border-color:#7da9e8}
+.employee-leadership-tags,.employee-card-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.employee-leadership-tags span,.employee-card-tags span{display:inline-flex;padding:4px 7px;border-radius:999px;background:rgba(37,99,235,.09);color:#2563eb;font-size:9px;font-weight:750}
+.employee-lifecycle-tag{display:inline-flex;padding:5px 8px;border-radius:7px;background:#edf5ff;color:#285d9b;font-size:10px;font-weight:750}
+.employee-profile-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+.employee-directory-card{min-width:0;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:flex;flex-direction:column;gap:10px}
+.employee-directory-card>p,.employee-directory-card>small{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.employee-directory-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.employee-directory-card .btn{align-self:flex-start;margin-top:auto}
+@media(max-width:900px){.employee-directory-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.employee-profile-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.employee-directory-filters,.employee-profile-card-grid{grid-template-columns:1fr}.employee-directory-filters{padding:10px}.employee-directory-card{padding:13px}}

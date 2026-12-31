@@ -594,6 +594,117 @@ test("health check, request protections, tenant isolation, asset custody and rol
     body: { name: "Employee A", email: "employee-a@nexora.test", jobTitle: "Engineer", department: "Engineering" },
   });
   assert.equal(employeeA.response.status, 201, JSON.stringify(employeeA.data));
+
+  const joinEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Self Join Employee", email: "ci-self-join@nexora.test", jobTitle: "Analyst", department: "Finance" },
+  });
+  assert.equal(joinEmployee.response.status, 201, JSON.stringify(joinEmployee.data));
+  const rotatedJoinCode = await api("/api/employee-join/settings/rotate-code", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(rotatedJoinCode.response.status, 200, JSON.stringify(rotatedJoinCode.data));
+  assert.match(rotatedJoinCode.data.url, /\/join\?code=/);
+  const joinInfo = await api("/api/employee-join/info?code=" + encodeURIComponent(rotatedJoinCode.data.code));
+  assert.equal(joinInfo.response.status, 200);
+  assert.equal(joinInfo.data.organization.name, "CI Workspace tenant-a");
+  const joinRequest = await api("/api/employee-join/request", {
+    method: "POST",
+    body: { code: rotatedJoinCode.data.code, name: "Self Join Employee", email: "ci-self-join@nexora.test", password: "Nexora-Self-Join-123!" },
+  });
+  assert.equal(joinRequest.response.status, 201, JSON.stringify(joinRequest.data));
+  const savedJoinRequest = await prisma.employeeJoinRequest.findUnique({ where: { id: joinRequest.data.requestId } });
+  assert.equal(savedJoinRequest.status, "PENDING_VERIFICATION");
+  assert.ok(savedJoinRequest.passwordHash);
+  assert.notEqual(savedJoinRequest.passwordHash, "Nexora-Self-Join-123!");
+  assert.ok(joinRequest.data.verificationUrl, "Non-production responses expose the verification link for automated tests and local development only.");
+  const verificationToken = new URL(joinRequest.data.verificationUrl).searchParams.get("token");
+  const verifyJoinEmail = await api("/api/employee-join/verify?token=" + encodeURIComponent(verificationToken));
+  assert.equal(verifyJoinEmail.response.status, 200, JSON.stringify(verifyJoinEmail.data));
+  assert.match(verifyJoinEmail.data.message, /awaiting approval/i);
+  const reusedVerification = await api("/api/employee-join/verify?token=" + encodeURIComponent(verificationToken));
+  assert.equal(reusedVerification.response.status, 400);
+  const joinQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(joinQueue.response.status, 200);
+  assert.ok(joinQueue.data.requests.some(item => item.id === savedJoinRequest.id));
+  const approveJoin = await api("/api/employee-join/requests/" + savedJoinRequest.id, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { decision: "APPROVE" },
+  });
+  assert.equal(approveJoin.response.status, 200, JSON.stringify(approveJoin.data));
+  const linkedJoinEmployee = await prisma.employee.findUnique({ where: { id: joinEmployee.data.employee.id }, include: { user: true } });
+  assert.ok(linkedJoinEmployee.userId);
+  assert.equal(linkedJoinEmployee.user.email, "ci-self-join@nexora.test");
+  const joinedLogin = await api("/api/auth/login", { method: "POST", body: { email: "ci-self-join@nexora.test", password: "Nexora-Self-Join-123!" } });
+  assert.equal(joinedLogin.response.status, 200, JSON.stringify(joinedLogin.data));
+  assert.equal(joinedLogin.data.organizations[0].role, "EMPLOYEE");
+  const employeeJoinAccess = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(employeeJoinAccess.response.status, 200);
+  assert.equal(employeeJoinAccess.data.enabled, true);
+  const pauseJoin = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { enabled: false } });
+  assert.equal(pauseJoin.response.status, 200);
+  const pausedJoinInfo = await api("/api/employee-join/info?code=" + encodeURIComponent(rotatedJoinCode.data.code));
+  assert.equal(pausedJoinInfo.response.status, 404);
+
+
+  const reopenJoin = await api("/api/employee-join/settings", { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { enabled: true } });
+  assert.equal(reopenJoin.response.status, 200);
+
+  // Unverified applicants must never enter the HR approval queue, and another
+  // tenant must not be able to inspect or decide this organization's requests.
+  const pendingEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Unverified Join Applicant", email: "ci-unverified-join@nexora.test", jobTitle: "Coordinator", department: "People" },
+  });
+  assert.equal(pendingEmployee.response.status, 201);
+  const pendingJoin = await api("/api/employee-join/request", {
+    method: "POST",
+    body: { code: rotatedJoinCode.data.code, name: "Unverified Join Applicant", email: "ci-unverified-join@nexora.test", password: "Nexora-Unverified-123!" },
+  });
+  assert.equal(pendingJoin.response.status, 201);
+  const pendingJoinRecord = await prisma.employeeJoinRequest.findUnique({ where: { id: pendingJoin.data.requestId } });
+  assert.equal(pendingJoinRecord.status, "PENDING_VERIFICATION");
+  const unverifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(unverifiedQueue.response.status, 200);
+  assert.ok(!unverifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id), "Unverified applicants must not enter the HR queue.");
+  const pendingVerificationToken = new URL(pendingJoin.data.verificationUrl).searchParams.get("token");
+  const concurrentVerifications = await Promise.all([
+    api("/api/employee-join/verify?token=" + encodeURIComponent(pendingVerificationToken)),
+    api("/api/employee-join/verify?token=" + encodeURIComponent(pendingVerificationToken)),
+  ]);
+  assert.deepEqual(concurrentVerifications.map(result => result.response.status).sort(), [200, 409], "Only one concurrent email verification can consume a one-time token.");
+  const verifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.ok(verifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id), "A verified applicant becomes visible for HR approval.");
+  const crossTenantJoinDecision = await api("/api/employee-join/requests/" + pendingJoinRecord.id, {
+    token: tenantB.token, organizationId: tenantB.organizationId, method: "PATCH", body: { decision: "APPROVE" },
+  });
+  assert.equal(crossTenantJoinDecision.response.status, 404);
+
+  // Rejected requests must discard the stored password hash and never create
+  // an account or link the employee record.
+  const rejectedEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Rejected Join Applicant", email: "ci-rejected-join@nexora.test", jobTitle: "Assistant", department: "Operations" },
+  });
+  assert.equal(rejectedEmployee.response.status, 201);
+  const rejectedJoin = await api("/api/employee-join/request", {
+    method: "POST",
+    body: { code: rotatedJoinCode.data.code, name: "Rejected Join Applicant", email: "ci-rejected-join@nexora.test", password: "Nexora-Rejected-123!" },
+  });
+  assert.equal(rejectedJoin.response.status, 201);
+  const rejectedToken = new URL(rejectedJoin.data.verificationUrl).searchParams.get("token");
+  const rejectedVerified = await api("/api/employee-join/verify?token=" + encodeURIComponent(rejectedToken));
+  assert.equal(rejectedVerified.response.status, 200);
+  const rejectedRecord = await prisma.employeeJoinRequest.findUnique({ where: { id: rejectedJoin.data.requestId } });
+  const rejectDecision = await api("/api/employee-join/requests/" + rejectedRecord.id, {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { decision: "REJECT" },
+  });
+  assert.equal(rejectDecision.response.status, 200);
+  const rejectedPersisted = await prisma.employeeJoinRequest.findUnique({ where: { id: rejectedRecord.id } });
+  assert.equal(rejectedPersisted.status, "REJECTED");
+  assert.equal(rejectedPersisted.passwordHash, null);
+  const rejectedUser = await prisma.user.findUnique({ where: { email: "ci-rejected-join@nexora.test" } });
+  assert.equal(rejectedUser, null);
+  const rejectedEmployeePersisted = await prisma.employee.findUnique({ where: { id: rejectedEmployee.data.employee.id } });
+  assert.equal(rejectedEmployeePersisted.userId, null);
+
   const employeeCountBeforeDuplicate = await prisma.employee.count({ where: { organizationId: tenantA.organizationId } });
   const duplicateEmployee = await api("/api/employees", {
     token: tenantA.token,
@@ -715,7 +826,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     data: { planId: "plan_free" },
   });
   const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(updatedUsage.data.usage.employees, 1, "Subscription usage must reflect newly added employees.");
+  assert.equal(updatedUsage.data.usage.employees, 4, "Subscription usage must include all manually added and self-joined employee records, including pending and rejected applicants.");
 
   const employeeB = await api("/api/employees", {
     token: tenantB.token,
@@ -745,6 +856,19 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(suspendedWorkspaceAcceptance.response.status, 403, "Invitations cannot create employee accounts in suspended workspaces.");
   assert.equal(suspendedWorkspaceAcceptance.data.code, "ORGANIZATION_SUSPENDED");
   await prisma.organization.update({ where: { id: tenantB.organizationId }, data: { isSuspended: false } });
+  await prisma.employee.update({ where: { id: employeeBEmployeeId }, data: { status: "TERMINATED" } });
+  const terminatedEmployeeInvite = await api(`/api/employees/${employeeBEmployeeId}/invite`, {
+    token: tenantB.token,
+    organizationId: tenantB.organizationId,
+    method: "POST",
+  });
+  assert.equal(terminatedEmployeeInvite.response.status, 409, "Terminated employees cannot receive new portal invitations.");
+  const terminatedEmployeeAcceptance = await api("/api/auth/accept-invitation", {
+    method: "POST",
+    body: { token: suspendedInviteToken, name: "Former Employee", password: "Nexora-Former-Employee-123!" },
+  });
+  assert.equal(terminatedEmployeeAcceptance.response.status, 409, "An outstanding invitation cannot create an account after the employee is terminated.");
+  assert.equal(await prisma.user.findUnique({ where: { email: "employee-b@nexora.test" } }), null, "A terminated employee must not receive a Nexora user account.");
   await assert.rejects(
     prisma.attendance.create({
       data: { organizationId: tenantA.organizationId, employeeId: employeeBEmployeeId, date: new Date("2026-11-29") },
@@ -950,6 +1074,52 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(hrCannotPromoteToHrManager.response.status, 403, "HR managers cannot grant privileged HR roles.");
 
+  const admin = await register("department-admin-appoint-hr");
+  await prisma.membership.create({
+    data: { userId: admin.userId, organizationId: tenantA.organizationId, role: "ADMIN" },
+  });
+  const adminAppointsHrManager = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: admin.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "HR_MANAGER" },
+  });
+  assert.equal(adminAppointsHrManager.response.status, 200, "Administrators may appoint HR managers.");
+  assert.equal(adminAppointsHrManager.data.role, "HR_MANAGER");
+  const adminCannotAppointAdmin = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: admin.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "ADMIN" },
+  });
+  assert.equal(adminCannotAppointAdmin.response.status, 403, "Administrators cannot appoint other administrators.");
+  const adminCanReassignHrManager = await api(`/api/employees/${employeeA.data.employee.id}/access`, {
+    token: admin.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { role: "EMPLOYEE" },
+  });
+  assert.equal(adminCanReassignHrManager.response.status, 200, "Administrators may remove HR manager access.");
+
+  const managerReviewer = await register("leave-manager-reviewer");
+  await prisma.membership.create({
+    data: { userId: managerReviewer.userId, organizationId: tenantA.organizationId, role: "MANAGER" },
+  });
+  const managerReviewerEmployee = await prisma.employee.create({
+    data: { organizationId: tenantA.organizationId, name: "Leave Manager Reviewer", email: "leave-manager-reviewer@nexora.test", jobTitle: "Team Manager", department: "Operations", userId: managerReviewer.userId },
+  });
+  const managersOwnLeave = await prisma.leaveRequest.create({
+    data: { organizationId: tenantA.organizationId, employeeId: managerReviewerEmployee.id, type: "PERSONAL", startDate: new Date("2026-12-15"), endDate: new Date("2026-12-16"), reason: "Manager personal leave" },
+  });
+  const managerSelfReview = await api(`/api/leave-requests/${managersOwnLeave.id}/review`, {
+    token: managerReviewer.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "Self approval attempt" },
+  });
+  assert.equal(managerSelfReview.response.status, 403, "Managers must not approve their own leave requests.");
+  assert.equal((await prisma.leaveRequest.findUnique({ where: { id: managersOwnLeave.id } })).status, "PENDING");
+
   const leaveForReviewRace = await prisma.leaveRequest.create({
     data: {
       organizationId: tenantA.organizationId,
@@ -1089,7 +1259,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
     method: "PATCH",
     body: { role: "EMPLOYEE" },
   });
-  assert.equal(adminCannotDemoteHr.response.status, 403, "Administrators cannot change HR manager memberships.");
+  assert.equal(adminCannotDemoteHr.response.status, 200, "Administrators may appoint or remove HR manager access.");
+  assert.equal(adminCannotDemoteHr.data.role, "EMPLOYEE");
 
   const starterAssets = await api("/api/assets", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterAssets.response.status, 403, "Starter does not include asset management.");
@@ -1281,11 +1452,14 @@ test("health check, request protections, tenant isolation, asset custody and rol
     },
   });
   const attendanceDate = new Date().toISOString().slice(0, 10);
-  const checkIn = await api("/api/attendance/check-in", {
+  const concurrentCheckIns = await Promise.all([1, 2].map(() => api("/api/attendance/check-in", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { employeeId: attendanceEmployee.id, note: "CI attendance check-in" },
-  });
-  assert.equal(checkIn.response.status, 201, JSON.stringify(checkIn.data));
+  })));
+  assert.deepEqual(concurrentCheckIns.map(item => item.response.status).sort(), [201, 409],
+    "Only one concurrent check-in may create the day's attendance record.");
+  const checkIn = concurrentCheckIns.find(item => item.response.status === 201);
+  assert.ok(checkIn);
   assert.ok(checkIn.data.record.checkInAt, "Check-in must record a timestamp.");
   const duplicateCheckIn = await api("/api/attendance/check-in", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
@@ -1308,11 +1482,14 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(crossTenantCheckIn.response.status, 404,
     "A workspace cannot record attendance for another organization's employee.");
 
-  const checkOut = await api("/api/attendance/check-out", {
+  const concurrentCheckOuts = await Promise.all([1, 2].map(() => api("/api/attendance/check-out", {
     token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
     body: { employeeId: attendanceEmployee.id, note: "CI attendance check-out" },
-  });
-  assert.equal(checkOut.response.status, 200, JSON.stringify(checkOut.data));
+  })));
+  assert.deepEqual(concurrentCheckOuts.map(item => item.response.status).sort(), [200, 409],
+    "Only one concurrent check-out may close the attendance record.");
+  const checkOut = concurrentCheckOuts.find(item => item.response.status === 200);
+  assert.ok(checkOut);
   assert.ok(checkOut.data.record.checkOutAt, "Check-out must record a timestamp.");
   assert.ok(new Date(checkOut.data.record.checkOutAt) >= new Date(checkIn.data.record.checkInAt),
     "Check-out must not precede check-in.");
@@ -1453,10 +1630,25 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const applicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "CI Applicant", email: "CI.APPLICANT@NEXORA.TEST" } });
   assert.equal(applicant.response.status, 201, JSON.stringify(applicant.data));
   assert.equal(applicant.data.application.email, "ci.applicant@nexora.test");
+  const bypassHire = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "HIRED" } });
+  assert.equal(bypassHire.response.status, 400);
   const duplicateApplicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "Duplicate Applicant", email: "ci.applicant@nexora.test" } });
   assert.equal(duplicateApplicant.response.status, 409);
   const applicationUpdate = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "INTERVIEW", notes: "Interview scheduled" } });
   assert.equal(applicationUpdate.data.application.stage, "INTERVIEW");
+  const offerUpdate = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "OFFER" } });
+  assert.equal(offerUpdate.data.application.stage, "OFFER");
+  const hiredApplicant = await api(`/api/recruitment/applications/${applicant.data.application.id}/hire`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(hiredApplicant.response.status, 201, JSON.stringify(hiredApplicant.data));
+  assert.equal(hiredApplicant.data.employee.email, "ci.applicant@nexora.test");
+  const hiredEmployeeTasks = await prisma.onboardingTask.findMany({ where: { employeeId: hiredApplicant.data.employee.id } });
+  assert.equal(hiredEmployeeTasks.length, 4);
+  const hireHistory = await prisma.employeeHistory.findFirst({ where: { employeeId: hiredApplicant.data.employee.id, changeType: "HIRED_FROM_RECRUITMENT" } });
+  assert.ok(hireHistory);
+  const repeatedHire = await api(`/api/recruitment/applications/${applicant.data.application.id}/hire`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(repeatedHire.response.status, 409);
+  const reverseHire = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "INTERVIEW" } });
+  assert.equal(reverseHire.response.status, 409);
   const foreignJobApplications = await api(`/api/recruitment/applications?jobId=${job.data.job.id}`, { token: tenantB.token, organizationId: tenantB.organizationId });
   assert.equal(foreignJobApplications.response.status, 404);
   const closeJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "CLOSED" } });
@@ -1486,8 +1678,46 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const ownerCompletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
   assert.equal(ownerCompletesTask.response.status, 200);
   assert.ok(ownerCompletesTask.data.task.completedAt);
+  const onboardingCompletion = await prisma.employeeHistory.findFirst({ where: { organizationId: tenantA.organizationId, employeeId: employeeA.data.employee.id, changeType: "ONBOARDING_COMPLETED" } });
+  assert.ok(onboardingCompletion, "Completing the final onboarding task records the lifecycle milestone in employee history.");
+  const onboardingCompletionAudit = await prisma.auditLog.findFirst({ where: { organizationId: tenantA.organizationId, entityType: "Employee", entityId: employeeA.data.employee.id, action: "EMPLOYEE_ONBOARDING_COMPLETED" } });
+  assert.ok(onboardingCompletionAudit);
   const ownerDeletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
   assert.equal(ownerDeletesTask.response.status, 200);
+
+  const lifecycleEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Lifecycle Exit Employee", email: "lifecycle-exit@nexora.test", jobTitle: "Coordinator", department: "Operations" },
+  });
+  assert.equal(lifecycleEmployee.response.status, 201, JSON.stringify(lifecycleEmployee.data));
+  const futureLastDay = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const lifecycleCase = await api("/api/offboarding-cases", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: lifecycleEmployee.data.employee.id, lastWorkingDay: futureLastDay, reason: "Lifecycle integration test", tasks: [{ title: "Return equipment", description: "Return assigned company equipment." }] },
+  });
+  assert.equal(lifecycleCase.response.status, 201, JSON.stringify(lifecycleCase.data));
+  const lifecycleCaseId = lifecycleCase.data.offboardingCase.id;
+  const lifecycleTaskId = lifecycleCase.data.offboardingCase.tasks[0].id;
+  const finalizeBeforeClearance = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(finalizeBeforeClearance.response.status, 409);
+  const completeLifecycleTask = await api(`/api/offboarding-tasks/${lifecycleTaskId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
+  assert.equal(completeLifecycleTask.response.status, 200);
+  const closeLifecycleCase = await api(`/api/offboarding-cases/${lifecycleCaseId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
+  assert.equal(closeLifecycleCase.response.status, 200);
+  const earlyFinalize = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(earlyFinalize.response.status, 409, "A future-dated employee must retain workspace access until their last working day.");
+  const pastLastDay = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const adjustLastDay = await api(`/api/offboarding-cases/${lifecycleCaseId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { lastWorkingDay: pastLastDay } });
+  assert.equal(adjustLastDay.response.status, 200);
+  const finalizeLifecycle = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(finalizeLifecycle.response.status, 200, JSON.stringify(finalizeLifecycle.data));
+  assert.equal(finalizeLifecycle.data.employee.status, "TERMINATED");
+  const lifecycleHistory = await prisma.employeeHistory.findFirst({ where: { organizationId: tenantA.organizationId, employeeId: lifecycleEmployee.data.employee.id, changeType: "OFFBOARDING" } });
+  assert.ok(lifecycleHistory);
+  const lifecycleAudit = await prisma.auditLog.findFirst({ where: { organizationId: tenantA.organizationId, entityType: "Employee", entityId: lifecycleEmployee.data.employee.id, action: "EMPLOYEE_OFFBOARDED" } });
+  assert.ok(lifecycleAudit);
+  const duplicateFinalize = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(duplicateFinalize.response.status, 409);
 
   const documentId = documentA.data.document.id;
   const ownerDocumentDownload = await api(`/api/documents/${documentId}/download`, { token: tenantA.token, organizationId: tenantA.organizationId });
@@ -2114,6 +2344,10 @@ test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", 
   const payrollRun = await prisma.payrollRun.create({
     data: { organizationId: payrollOwner.organizationId, periodStart: new Date("2026-02-01T00:00:00.000Z"), periodEnd: new Date("2026-02-28T00:00:00.000Z"), createdById: payrollOwner.userId },
   });
+  const payrollApprover = await register("payroll-independent-approver");
+  await prisma.membership.create({
+    data: { userId: payrollApprover.userId, organizationId: payrollOwner.organizationId, role: "ADMIN" },
+  });
   const statutoryBreakdown = { tax: { paye: 1200 }, deductions: { employeeNssf: 6000, shif: 2750, employeeAhl: 1500 }, netPay: 68550 };
   const savedPayrollItem = await api("/api/payroll-runs/" + payrollRun.id + "/items", {
     token: payrollOwner.token,
@@ -2124,6 +2358,19 @@ test("Kenya statutory estimate is workspace-scoped and restricted to HR roles", 
   assert.equal(savedPayrollItem.response.status, 201, JSON.stringify(savedPayrollItem.data));
   const persistedPayrollItem = await prisma.payrollItem.findUnique({ where: { id: savedPayrollItem.data.item.id }, select: { statutoryBreakdown: true } });
   assert.deepEqual(persistedPayrollItem.statutoryBreakdown, statutoryBreakdown, "Itemized statutory breakdown must persist as structured JSON, not only free-text notes.");
+
+  const creatorApprovalDenied = await api(`/api/payroll-runs/${payrollRun.id}/approve`, {
+    token: payrollOwner.token, organizationId: payrollOwner.organizationId, method: "PATCH",
+  });
+  assert.equal(creatorApprovalDenied.response.status, 403, "The payroll preparer must not approve their own payroll run.");
+  assert.equal((await prisma.payrollRun.findUnique({ where: { id: payrollRun.id } })).status, "DRAFT");
+  const independentApproval = await api(`/api/payroll-runs/${payrollRun.id}/approve`, {
+    token: payrollApprover.token, organizationId: payrollOwner.organizationId, method: "PATCH",
+  });
+  assert.equal(independentApproval.response.status, 200, JSON.stringify(independentApproval.data));
+  assert.equal(independentApproval.data.run.status, "APPROVED");
+  assert.equal(independentApproval.data.run.approvedById, payrollApprover.userId);
+
 
   const excessiveDeductions = await api("/api/payroll/kenya/estimate", {
     token: payrollOwner.token,
@@ -2202,4 +2449,606 @@ test("department managers are restricted to employees in departments they lead",
     body: { employeeId: outsideEmployee.id, note: "Out-of-scope attendance attempt" },
   });
   assert.equal(checkOutOutsideDepartment.response.status, 403, "Managers must not check out employees outside departments they lead.");
+});
+
+
+test("employee profile captures and updates employment details", async () => {
+  const owner = await register("employee-profile");
+  const created = await api("/api/employees", {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "POST",
+    body: {
+      name: "Amina Njeri",
+      email: "amina.njeri@example.test",
+      jobTitle: "People Operations Officer",
+      department: "Human Resources",
+      phone: "+254700000123",
+      workLocation: "Nairobi office",
+      employmentType: "FULL_TIME",
+      employmentStartDate: "2026-01-15",
+      probationEndDate: "2026-04-15",
+    },
+  });
+  assert.equal(created.response.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.employee.phone, "+254700000123");
+  assert.equal(created.data.employee.workLocation, "Nairobi office");
+  assert.equal(created.data.employee.employmentType, "FULL_TIME");
+  assert.equal(new Date(created.data.employee.employmentStartDate).toISOString().slice(0, 10), "2026-01-15");
+  assert.equal(new Date(created.data.employee.probationEndDate).toISOString().slice(0, 10), "2026-04-15");
+
+  const updated = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: {
+      phone: "+254711111222",
+      workLocation: "Remote",
+      employmentType: "CONTRACT",
+      contractEndDate: "2027-01-14",
+    },
+  });
+  assert.equal(updated.response.status, 200, JSON.stringify(updated.data));
+  assert.equal(updated.data.employee.phone, "+254711111222");
+  assert.equal(updated.data.employee.workLocation, "Remote");
+  assert.equal(updated.data.employee.employmentType, "CONTRACT");
+  assert.equal(new Date(updated.data.employee.contractEndDate).toISOString().slice(0, 10), "2027-01-14");
+
+  const invalidDate = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: { employmentStartDate: "15-01-2026" },
+  });
+  assert.equal(invalidDate.response.status, 400, "Employment dates must use YYYY-MM-DD.");
+  const impossibleDate = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: { employmentStartDate: "2026-02-30" },
+  });
+  assert.equal(impossibleDate.response.status, 400, "Employment dates must be real calendar dates.");
+});
+
+
+
+test("employee reporting lines are tenant-scoped, cycle-safe, and grant managers direct-report access", async () => {
+  const manager = await register("reporting-manager");
+  const otherWorkspace = await register("reporting-other-workspace");
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "OWNER" },
+  });
+  const managerEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, userId: manager.userId, name: "Reporting Manager", email: "reporting-manager@example.test", jobTitle: "Team Lead", department: "Engineering" },
+  });
+  const directReport = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Direct Report", email: "direct-report@example.test", jobTitle: "Engineer", department: "Product", managerEmployeeId: managerEmployee.id },
+  });
+  const foreignManager = await prisma.employee.create({
+    data: { organizationId: otherWorkspace.organizationId, name: "Foreign Manager", email: "foreign-manager@example.test", jobTitle: "Lead" },
+  });
+
+  const crossTenantAssignment = await api("/api/employees/" + directReport.id, {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+    body: { managerEmployeeId: foreignManager.id },
+  });
+  assert.equal(crossTenantAssignment.response.status, 400, "A manager from another workspace must not be assignable.");
+
+  const cycleAttempt = await api("/api/employees/" + managerEmployee.id, {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+    body: { managerEmployeeId: directReport.id },
+  });
+  assert.equal(cycleAttempt.response.status, 400, "Reporting assignments must not create circular manager chains.");
+
+  const history = await api("/api/employees/" + directReport.id + "/history", {
+    token: manager.token, organizationId: manager.organizationId,
+  });
+  assert.equal(history.response.status, 200);
+  assert.equal(history.data.history.length, 0, "Direct database fixture creation should not create application history.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "MANAGER" },
+  });
+  const scopedEmployees = await api("/api/employees", { token: manager.token, organizationId: manager.organizationId });
+  assert.equal(scopedEmployees.response.status, 200, JSON.stringify(scopedEmployees.data));
+  assert.ok(scopedEmployees.data.employees.some(item => item.id === directReport.id),
+    "Managers must see direct reports even when they lead a different department.");
+
+  const unrelatedEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Unrelated Finance Employee", email: "unrelated-finance@example.test", jobTitle: "Accountant", department: "Finance" },
+  });
+  const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlan);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: manager.organizationId },
+    data: { planId: professionalPlan.id },
+  });
+  const managerLeaveBalances = await api("/api/leave-balances?year=2026", {
+    token: manager.token, organizationId: manager.organizationId,
+  });
+  assert.equal(managerLeaveBalances.response.status, 200, JSON.stringify(managerLeaveBalances.data));
+  const managerBalanceEmployeeIds = managerLeaveBalances.data.balances.map(item => item.employee.id);
+  assert.ok(managerBalanceEmployeeIds.includes(directReport.id),
+    "Managers must be able to view leave balances for direct reports.");
+  assert.ok(!managerBalanceEmployeeIds.includes(unrelatedEmployee.id),
+    "Managers must not see leave balances for employees outside their reporting scope.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "HR_MANAGER" },
+  });
+  const terminateManager = await api("/api/employees/" + managerEmployee.id, {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH", body: { status: "TERMINATED" },
+  });
+  assert.equal(terminateManager.response.status, 200, JSON.stringify(terminateManager.data));
+  const detachedReport = await prisma.employee.findUnique({ where: { id: directReport.id }, select: { managerEmployeeId: true } });
+  assert.equal(detachedReport.managerEmployeeId, null, "Terminating a manager must detach direct reports from the inactive manager.");
+  const detachedHistory = await prisma.employeeHistory.findMany({ where: { organizationId: manager.organizationId, employeeId: directReport.id } });
+  assert.equal(detachedHistory.length, 1, "Detaching a direct report must be recorded in that employee's history.");
+  assert.equal(detachedHistory[0].changeType, "REPORTING_LINE_UPDATE");
+});
+
+test("employee profile updates are retained in tenant-scoped employment history", async () => {
+  const owner = await register("employment-history");
+  const created = await api("/api/employees", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { name: "History Test Employee", email: "history.employee@example.test", jobTitle: "Assistant", department: "Operations" },
+  });
+  assert.equal(created.response.status, 201, JSON.stringify(created.data));
+
+  const update = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token, organizationId: owner.organizationId, method: "PATCH",
+    body: { jobTitle: "Senior Assistant", department: "People Operations", employmentType: "CONTRACT" },
+  });
+  assert.equal(update.response.status, 200, JSON.stringify(update.data));
+
+  const history = await api("/api/employees/" + created.data.employee.id + "/history", {
+    token: owner.token, organizationId: owner.organizationId,
+  });
+  assert.equal(history.response.status, 200, JSON.stringify(history.data));
+  assert.equal(history.data.history.length, 1);
+  assert.equal(history.data.history[0].changeType, "PROFILE_UPDATE");
+  assert.match(history.data.history[0].summary, /Job title updated/);
+  assert.deepEqual(history.data.history[0].details, {
+    jobTitle: "Senior Assistant", department: "People Operations", employmentType: "CONTRACT",
+  });
+
+  const outsider = await register("employment-history-outsider");
+  const crossTenant = await api("/api/employees/" + created.data.employee.id + "/history", {
+    token: outsider.token, organizationId: outsider.organizationId,
+  });
+  assert.equal(crossTenant.response.status, 404, "Employment history must not disclose another workspace's employees.");
+});
+
+
+test("probation review queue is tenant-scoped and excludes terminated employees", async () => {
+  const owner = await register("probation-queue");
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const date = offset => {
+    const value = new Date(today);
+    value.setUTCDate(value.getUTCDate() + offset);
+    return value;
+  };
+  const [overdue, dueSoon, terminated] = await Promise.all([
+    prisma.employee.create({ data: {
+      organizationId: owner.organizationId, name: "Overdue Review", email: "overdue-review@example.test",
+      jobTitle: "Assistant", probationEndDate: date(-5),
+    } }),
+    prisma.employee.create({ data: {
+      organizationId: owner.organizationId, name: "Upcoming Review", email: "upcoming-review@example.test",
+      jobTitle: "Analyst", probationEndDate: date(10),
+    } }),
+    prisma.employee.create({ data: {
+      organizationId: owner.organizationId, name: "Terminated Review", email: "terminated-review@example.test",
+      jobTitle: "Clerk", status: "TERMINATED", probationEndDate: date(2),
+    } }),
+  ]);
+  const result = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(result.response.status, 200, JSON.stringify(result.data));
+  assert.deepEqual(result.data.reviews.map(item => item.id), [overdue.id, dueSoon.id]);
+  assert.equal(result.data.reviews[0].reviewStatus, "OVERDUE");
+  assert.equal(result.data.reviews[0].daysUntilReview, -5);
+  assert.equal(result.data.reviews[1].reviewStatus, "DUE_SOON");
+  assert.equal(result.data.reviews[1].daysUntilReview, 10);
+
+  const outsider = await register("probation-outsider");
+  const isolated = await api("/api/employees/probation", { token: outsider.token, organizationId: outsider.organizationId });
+  assert.equal(isolated.response.status, 200);
+  assert.equal(isolated.data.reviews.length, 0, "Probation data must never cross workspace boundaries.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: owner.userId, organizationId: owner.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeDenied = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(employeeDenied.response.status, 403, "Employees cannot view the organization-wide probation queue.");
+});
+
+
+
+test("probation outcomes require authorization and record auditable decisions", async () => {
+  const owner = await register("probation-decisions-owner");
+  const outsider = await register("probation-decisions-outsider");
+  const hr = await register("probation-decisions-hr");
+  await prisma.membership.create({ data: { userId: hr.userId, organizationId: owner.organizationId, role: "HR_MANAGER" } });
+  const employee = await prisma.employee.create({ data: {
+    organizationId: owner.organizationId, name: "Probation Candidate", email: "probation-candidate@example.test",
+    jobTitle: "Coordinator", probationEndDate: new Date("2026-12-20T00:00:00.000Z"),
+  } });
+  const foreignEmployee = await prisma.employee.create({ data: {
+    organizationId: outsider.organizationId, name: "Foreign Candidate", email: "foreign-candidate@example.test",
+    jobTitle: "Assistant", probationEndDate: new Date("2026-12-20T00:00:00.000Z"),
+  } });
+
+  const denied = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: outsider.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "CONFIRMED" },
+  });
+  assert.equal(denied.response.status, 403, "A user without an authorized HR role must not record decisions.");
+
+  const crossTenant = await api("/api/employees/" + foreignEmployee.id + "/probation-review", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "CONFIRMED" },
+  });
+  assert.equal(crossTenant.response.status, 404, "Employees in another workspace must not be addressable.");
+
+  const invalidExtension = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "EXTENDED", probationEndDate: "2026-02-30", reason: "Needs more time" },
+  });
+  assert.equal(invalidExtension.response.status, 400, "Impossible extension dates must be rejected.");
+  const missingReason = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "UNSUCCESSFUL", reason: "No" },
+  });
+  assert.equal(missingReason.response.status, 400, "Unsuccessful outcomes require a meaningful documented reason.");
+
+  const extended = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "EXTENDED", probationEndDate: "2027-02-15", reason: "Additional time is required to complete role training." },
+  });
+  assert.equal(extended.response.status, 200, JSON.stringify(extended.data));
+  assert.equal(extended.data.employee.probationOutcome, "EXTENDED");
+  assert.equal(new Date(extended.data.employee.probationEndDate).toISOString().slice(0, 10), "2027-02-15");
+
+  const history = await prisma.employeeHistory.findMany({ where: { organizationId: owner.organizationId, employeeId: employee.id } });
+  assert.equal(history.length, 1, "A decision must create one employment history entry.");
+  assert.equal(history[0].changeType, "PROBATION_REVIEW");
+  assert.equal(history[0].details.outcome, "EXTENDED");
+  const audit = await prisma.auditLog.count({ where: { organizationId: owner.organizationId, entityType: "Employee", entityId: employee.id, action: "EMPLOYEE_PROBATION_REVIEW_RECORDED" } });
+  assert.equal(audit, 1, "A decision must create an audit record.");
+
+  const secondDecision = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: hr.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "CONFIRMED" },
+  });
+  assert.equal(secondDecision.response.status, 200, "An extended case may later be confirmed.");
+  const queue = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.ok(!queue.data.reviews.some(item => item.id === employee.id), "Confirmed employees must leave the open review queue.");
+  assert.equal(await prisma.employeeHistory.count({ where: { organizationId: owner.organizationId, employeeId: employee.id, changeType: "PROBATION_REVIEW" } }), 2);
+});
+
+test("probation unsuccessful outcome requires a reason and closes the review queue item", async () => {
+  const owner = await register("probation-unsuccessful");
+  const employee = await prisma.employee.create({ data: {
+    organizationId: owner.organizationId, name: "Unsuccessful Candidate", email: "unsuccessful-candidate@example.test",
+    jobTitle: "Trainee", probationEndDate: new Date("2026-12-01T00:00:00.000Z"),
+  } });
+  const result = await api("/api/employees/" + employee.id + "/probation-review", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { outcome: "UNSUCCESSFUL", reason: "Required performance standards were not met after documented support." },
+  });
+  assert.equal(result.response.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.employee.probationOutcome, "UNSUCCESSFUL");
+  const queue = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
+  assert.ok(!queue.data.reviews.some(item => item.id === employee.id));
+});
+
+
+test("managers cannot approve their own timesheets and concurrent reviews are single-winner", async () => {
+  const manager = await register("timesheet-segregation-manager");
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "MANAGER" },
+  });
+  const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlan);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: manager.organizationId },
+    data: { planId: professionalPlan.id },
+  });
+  const managerEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, userId: manager.userId, name: "Timesheet Manager", email: "timesheet-manager@example.test", jobTitle: "Team Lead", department: "Operations" },
+  });
+  const directReport = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Timesheet Direct Report", email: "timesheet-report@example.test", jobTitle: "Officer", department: "Operations", managerEmployeeId: managerEmployee.id },
+  });
+  const ownTimesheet = await prisma.timesheet.create({
+    data: { organizationId: manager.organizationId, employeeId: managerEmployee.id, periodStart: new Date("2026-12-07T00:00:00.000Z"), periodEnd: new Date("2026-12-13T00:00:00.000Z"), status: "SUBMITTED", submittedAt: new Date() },
+  });
+  const selfReview = await api(`/api/timesheets/${ownTimesheet.id}/review`, {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "" },
+  });
+  assert.equal(selfReview.response.status, 403, "Managers must not approve their own timesheets.");
+  const ownAfterAttempt = await prisma.timesheet.findUnique({ where: { id: ownTimesheet.id }, select: { status: true } });
+  assert.equal(ownAfterAttempt.status, "SUBMITTED", "A rejected self-review must leave the timesheet pending review.");
+
+  const reportTimesheet = await prisma.timesheet.create({
+    data: { organizationId: manager.organizationId, employeeId: directReport.id, periodStart: new Date("2026-12-14T00:00:00.000Z"), periodEnd: new Date("2026-12-20T00:00:00.000Z"), status: "SUBMITTED", submittedAt: new Date() },
+  });
+  const reviewAttempts = await Promise.all([
+    api(`/api/timesheets/${reportTimesheet.id}/review`, {
+      token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+      body: { status: "APPROVED", reviewNote: "" },
+    }),
+    api(`/api/timesheets/${reportTimesheet.id}/review`, {
+      token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+      body: { status: "REJECTED", reviewNote: "Please correct the recorded hours." },
+    }),
+  ]);
+  assert.deepEqual(reviewAttempts.map(item => item.response.status).sort(), [200, 409],
+    "Only one concurrent review may claim a submitted timesheet.");
+});
+
+
+test("payroll payment reconciliation is approved-run-only, tenant-scoped, reference-unique and balance-safe", async () => {
+  const owner = await register("payroll-reconcile-owner");
+  const starterPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" } });
+  assert.ok(starterPlan, "Starter plan must exist for payroll reconciliation tests.");
+  await prisma.organizationSubscription.update({ where: { organizationId: owner.organizationId }, data: { planId: starterPlan.id } });
+  const approver = await register("payroll-reconcile-approver");
+  const employeeUser = await register("payroll-reconcile-employee");
+  const outsider = await register("payroll-reconcile-outsider");
+  await prisma.organizationSubscription.update({ where: { organizationId: outsider.organizationId }, data: { planId: starterPlan.id } });
+  await prisma.membership.createMany({ data: [
+    { userId: approver.userId, organizationId: owner.organizationId, role: "ADMIN" },
+    { userId: employeeUser.userId, organizationId: owner.organizationId, role: "EMPLOYEE" },
+  ] });
+  const employee = await prisma.employee.create({ data: {
+    organizationId: owner.organizationId, name: "Payroll Reconcile Employee",
+    email: "payroll-reconcile@example.test", jobTitle: "Officer",
+  } });
+  const draft = await api("/api/payroll-runs", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { periodStart: "2026-12-01", periodEnd: "2026-12-31", currency: "KES" },
+  });
+  assert.equal(draft.response.status, 201, JSON.stringify(draft.data));
+  const item = await api("/api/payroll-runs/" + draft.data.run.id + "/items", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { employeeId: employee.id, grossPay: 50000, deductions: 5000, notes: "Test payroll" },
+  });
+  assert.equal(item.response.status, 201, JSON.stringify(item.data));
+
+  const beforeApproval = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 20000, method: "MPESA", reference: "NXR-PREAPPROVAL-1", paidAt: "2026-12-31" },
+  });
+  assert.equal(beforeApproval.response.status, 409, "Draft runs must not accept payment reconciliation.");
+
+  const approved = await api("/api/payroll-runs/" + draft.data.run.id + "/approve", {
+    token: approver.token, organizationId: owner.organizationId, method: "PATCH",
+  });
+  assert.equal(approved.response.status, 200, JSON.stringify(approved.data));
+
+  const employeeForbidden = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: employeeUser.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-EMPLOYEE-1", paidAt: "2026-12-31" },
+  });
+  assert.equal(employeeForbidden.response.status, 403);
+
+  const invalidDate = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-INVALID-DATE", paidAt: "2026-02-30" },
+  });
+  assert.equal(invalidDate.response.status, 400);
+
+  const partial = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 20000, method: "MPESA", reference: "NXR-MPESA-001", paidAt: "2026-12-31", note: "First payroll batch" },
+  });
+  assert.equal(partial.response.status, 201, JSON.stringify(partial.data));
+  assert.equal(partial.data.reconciliation.totalDue, 45000);
+  assert.equal(partial.data.reconciliation.paidTotal, 20000);
+  assert.equal(partial.data.reconciliation.outstanding, 25000);
+  assert.equal(partial.data.reconciliation.status, "PARTIALLY_PAID");
+
+  const concurrentPayments = await Promise.all(["NXR-RACE-A", "NXR-RACE-B"].map(reference =>
+    api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+      token: owner.token, organizationId: owner.organizationId, method: "POST",
+      body: { amount: 20000, method: "BANK_TRANSFER", reference, paidAt: "2026-12-31" },
+    })
+  ));
+  assert.deepEqual(concurrentPayments.map(result => result.response.status).sort(), [201, 422],
+    "Concurrent payment entries must serialize and cannot overpay the payroll run.");
+
+  const duplicateReference = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1000, method: "BANK_TRANSFER", reference: "NXR-MPESA-001", paidAt: "2026-12-31" },
+  });
+  assert.equal(duplicateReference.response.status, 409);
+
+  const overpayment = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 5001, method: "BANK_TRANSFER", reference: "NXR-BANK-OVER", paidAt: "2026-12-31" },
+  });
+  assert.equal(overpayment.response.status, 422);
+
+  const finalPayment = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 5000, method: "BANK_TRANSFER", reference: "NXR-BANK-002", paidAt: "2026-12-31" },
+  });
+  assert.equal(finalPayment.response.status, 201);
+  assert.equal(finalPayment.data.reconciliation.status, "PAID");
+  assert.equal(finalPayment.data.reconciliation.outstanding, 0);
+  const afterFullyPaid = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: owner.token, organizationId: owner.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-AFTER-PAID", paidAt: "2026-12-31" },
+  });
+  assert.equal(afterFullyPaid.response.status, 409);
+
+  const refreshedRuns = await api("/api/payroll-runs", {
+    token: owner.token, organizationId: owner.organizationId,
+  });
+  assert.equal(refreshedRuns.response.status, 200);
+  const refreshedRun = refreshedRuns.data.runs.find(run => run.id === draft.data.run.id);
+  assert.equal(refreshedRun.payments.length, 3, "Payroll run reads must include the reconciliation ledger.");
+
+  const foreignWorkspace = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
+    token: outsider.token, organizationId: outsider.organizationId, method: "POST",
+    body: { amount: 1, method: "CASH", reference: "NXR-FOREIGN-1", paidAt: "2026-12-31" },
+  });
+  assert.equal(foreignWorkspace.response.status, 404);
+  assert.equal(await prisma.payrollPayment.count({ where: { organizationId: owner.organizationId, payrollRunId: draft.data.run.id } }), 3);
+  assert.equal(await prisma.auditLog.count({ where: { organizationId: owner.organizationId, entityType: "PayrollRun", entityId: draft.data.run.id, action: "PAYROLL_PAYMENT_RECORDED" } }), 3);
+});
+
+
+test("contract renewal queue is tenant-scoped, date-bounded, and manager-scoped", async () => {
+  const owner = await register("contract-renewals-owner");
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const date = offset => {
+    const value = new Date(today);
+    value.setUTCDate(value.getUTCDate() + offset);
+    return value;
+  };
+  const [overdue, dueSoon, upcoming, outsideHorizon, terminated] = await Promise.all([
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Expired Contract", email: "expired-contract@example.test", jobTitle: "Officer", employmentType: "CONTRACT", contractEndDate: date(-4) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Renewal Due Soon", email: "renewal-soon@example.test", jobTitle: "Analyst", employmentType: "CONTRACT", contractEndDate: date(15) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Renewal Upcoming", email: "renewal-upcoming@example.test", jobTitle: "Assistant", employmentType: "TEMPORARY", contractEndDate: date(60) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Renewal Later", email: "renewal-later@example.test", jobTitle: "Clerk", employmentType: "CONTRACT", contractEndDate: date(120) } }),
+    prisma.employee.create({ data: { organizationId: owner.organizationId, name: "Terminated Contract", email: "terminated-contract@example.test", jobTitle: "Clerk", status: "TERMINATED", contractEndDate: date(5) } }),
+  ]);
+  const result = await api("/api/employees/contract-renewals", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(result.response.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.horizonDays, 90);
+  assert.deepEqual(result.data.renewals.map(item => item.id), [overdue.id, dueSoon.id, upcoming.id]);
+  assert.equal(result.data.renewals[0].renewalStatus, "OVERDUE");
+  assert.equal(result.data.renewals[0].daysUntilExpiry, -4);
+  assert.equal(result.data.renewals[1].renewalStatus, "DUE_SOON");
+  assert.equal(result.data.renewals[2].renewalStatus, "UPCOMING");
+
+  const outsider = await register("contract-renewals-outsider");
+  const isolated = await api("/api/employees/contract-renewals", { token: outsider.token, organizationId: outsider.organizationId });
+  assert.equal(isolated.response.status, 200);
+  assert.equal(isolated.data.renewals.length, 0, "Contract data must never cross workspace boundaries.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: owner.userId, organizationId: owner.organizationId } },
+    data: { role: "EMPLOYEE" },
+  });
+  const employeeDenied = await api("/api/employees/contract-renewals", { token: owner.token, organizationId: owner.organizationId });
+  assert.equal(employeeDenied.response.status, 403, "Employees cannot view the organization-wide contract renewal queue.");
+});
+
+
+test("role promotions and department-head appointments create persistent sign-in acknowledgements", async () => {
+  const owner = await register("appointment-notification-owner");
+  const appointee = await register("appointment-notification-user");
+  await prisma.membership.create({
+    data: { userId: appointee.userId, organizationId: owner.organizationId, role: "EMPLOYEE" },
+  });
+  const employee = await prisma.employee.create({
+    data: {
+      organizationId: owner.organizationId,
+      userId: appointee.userId,
+      name: "Appointment Recipient",
+      email: "appointment-recipient@example.test",
+      jobTitle: "People Officer",
+      department: "People",
+    },
+  });
+
+  const promoted = await api(`/api/employees/${employee.id}/access`, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: { role: "HR_MANAGER" },
+  });
+  assert.equal(promoted.response.status, 200, JSON.stringify(promoted.data));
+
+  const department = await api("/api/departments", {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "POST",
+    body: { name: "People", description: "People operations", headEmployeeId: employee.id },
+  });
+  assert.equal(department.response.status, 201, JSON.stringify(department.data));
+
+  const inbox = await api("/api/notifications", {
+    token: appointee.token,
+    organizationId: owner.organizationId,
+  });
+  assert.equal(inbox.response.status, 200, JSON.stringify(inbox.data));
+  const roleNotice = inbox.data.notifications.find(item => item.type === "ROLE_PROMOTION");
+  const headNotice = inbox.data.notifications.find(item => item.type === "DEPARTMENT_HEAD_APPOINTMENT");
+  assert.ok(roleNotice, "A role promotion must create a notification that survives until sign-in.");
+  assert.match(roleNotice.message, /HR Manager/);
+  assert.ok(headNotice, "A department-head appointment must create its own notification.");
+  assert.match(headNotice.message, /Head of People/);
+  assert.equal(inbox.data.unreadCount, 2);
+
+  const acknowledged = await api(`/api/notifications/${roleNotice.id}/read`, {
+    token: appointee.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+  });
+  assert.equal(acknowledged.response.status, 200, JSON.stringify(acknowledged.data));
+  const refreshedInbox = await api("/api/notifications", {
+    token: appointee.token,
+    organizationId: owner.organizationId,
+  });
+  assert.equal(refreshedInbox.response.status, 200);
+  assert.equal(refreshedInbox.data.notifications.find(item => item.id === roleNotice.id).readAt !== null, true,
+    "Acknowledgement must persist across sessions.");
+  assert.equal(refreshedInbox.data.notifications.find(item => item.id === headNotice.id).readAt, null,
+    "Acknowledging one appointment must not dismiss another.");
+  assert.equal(refreshedInbox.data.unreadCount, 1);
+});
+
+
+
+test("password recovery is non-enumerating, single-use and revokes existing refresh sessions", async () => {
+  const owner = await register("password-reset-owner");
+  const unknown = await api("/api/auth/password-reset/request", {
+    method: "POST",
+    body: { email: "missing-password-reset@nexora.test" },
+  });
+  const requested = await api("/api/auth/password-reset/request", {
+    method: "POST",
+    body: { email: "ci-password-reset-owner@nexora.test" },
+  });
+  assert.equal(unknown.response.status, 200);
+  assert.equal(requested.response.status, 200);
+  assert.equal(unknown.data.message, requested.data.message, "The response must not disclose whether an email is registered.");
+  assert.ok(requested.data.resetUrl, "Test mode exposes the reset URL so the flow can be exercised.");
+  const resetToken = new URL(requested.data.resetUrl).searchParams.get("token");
+  const oldSessions = await prisma.refreshSession.count({ where: { userId: owner.userId, revokedAt: null } });
+  assert.ok(oldSessions > 0);
+  const changed = await api("/api/auth/password-reset/confirm", {
+    method: "POST",
+    body: { token: resetToken, password: "Nexora-New-Password-456!" },
+  });
+  assert.equal(changed.response.status, 200, JSON.stringify(changed.data));
+  assert.equal(await prisma.refreshSession.count({ where: { userId: owner.userId, revokedAt: null } }), 0,
+    "Password recovery must revoke every active refresh session.");
+  const reused = await api("/api/auth/password-reset/confirm", {
+    method: "POST",
+    body: { token: resetToken, password: "Nexora-Another-Password-789!" },
+  });
+  assert.equal(reused.response.status, 400);
+  const oldPasswordLogin = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "ci-password-reset-owner@nexora.test", password: "Nexora-CI-Password-123!" },
+  });
+  assert.equal(oldPasswordLogin.response.status, 401);
+  const newPasswordLogin = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "ci-password-reset-owner@nexora.test", password: "Nexora-New-Password-456!" },
+  });
+  assert.equal(newPasswordLogin.response.status, 200, JSON.stringify(newPasswordLogin.data));
 });

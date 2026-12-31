@@ -30,7 +30,7 @@ const allowedOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || 
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 300,
+  limit: process.env.NODE_ENV === "test" ? 1000 : 300,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -48,7 +48,7 @@ app.use("/api", apiLimiter);
 app.use(express.json({ limit: "6mb", verify: (req, _res, buffer) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
 app.use(cookieParser());
 
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: process.env.NODE_ENV === "test" ? 100 : 20, standardHeaders: true, legacyHeaders: false });
 const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false });
 const platformSetupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const refreshCookie = "nexora_refresh";
@@ -304,6 +304,13 @@ const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1).max(128),
 });
+const passwordResetRequestSchema = z.object({
+  email: z.string().trim().email().max(254),
+});
+const passwordResetConfirmSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  password: z.string().min(10).max(128),
+});
 
 const jobOpeningSchema = z.object({
   title: z.string().trim().min(3).max(140),
@@ -312,7 +319,7 @@ const jobOpeningSchema = z.object({
   location: z.string().trim().max(140).default(""),
   description: z.string().trim().min(20).max(8000),
   requirements: z.string().trim().max(8000).default(""),
-  closingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  closingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
 });
 const jobOpeningStatusSchema = z.object({
   status: z.enum(["DRAFT", "OPEN", "ON_HOLD", "CLOSED"]),
@@ -327,7 +334,7 @@ const jobApplicationSchema = z.object({
   notes: z.string().trim().max(5000).default(""),
 });
 const jobApplicationUpdateSchema = z.object({
-  stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED", "WITHDRAWN"]).optional(),
+  stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"]).optional(),
   notes: z.string().trim().max(5000).optional(),
 }).refine(value => value.stage !== undefined || value.notes !== undefined, { message: "Provide a stage or notes update." });
 
@@ -428,7 +435,18 @@ const employeeSchema = z.object({
   email: z.string().trim().email().max(254),
   jobTitle: z.string().trim().min(2).max(120),
   department: z.string().trim().min(1).max(100).default("Unassigned"),
-});
+  phone: z.string().trim().max(40).default(""),
+  workLocation: z.string().trim().max(120).default(""),
+  employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "TEMPORARY", "INTERN", "CASUAL"]).default("FULL_TIME"),
+  employmentStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  contractEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  managerEmployeeId: z.string().trim().min(1).nullable().optional(),
+}).transform(data => ({ ...data,
+  employmentStartDate: data.employmentStartDate ? new Date(data.employmentStartDate + "T00:00:00.000Z") : null,
+  contractEndDate: data.contractEndDate ? new Date(data.contractEndDate + "T00:00:00.000Z") : null,
+  probationEndDate: data.probationEndDate ? new Date(data.probationEndDate + "T00:00:00.000Z") : null,
+}));
 const departmentSchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(500).default(""),
@@ -449,6 +467,13 @@ const leaveRequestSchema = z.object({
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.string().trim().max(1000).default(""),
 });
+const employeeJoinRequestSchema = z.object({
+  code: z.string().trim().min(16).max(64),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(10).max(128).optional(),
+});
+const employeeJoinDecisionSchema = z.object({ decision: z.enum(["APPROVE", "REJECT"]) });
 const invitationAcceptSchema = z.object({
   token: z.string().trim().min(32).max(200),
   name: z.string().trim().min(2).max(100),
@@ -460,6 +485,16 @@ const payrollRunSchema = z.object({
   periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   currency: z.string().trim().regex(/^[A-Z]{3}$/),
+});
+const payrollPaymentSchema = z.object({
+  amount: z.number().positive().max(999999999.99),
+  method: z.enum(["MPESA", "BANK_TRANSFER", "CASH", "CHEQUE", "OTHER"]),
+  reference: z.string().trim().min(3).max(100),
+  paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
+    const date = new Date(value + "T00:00:00.000Z");
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, "Enter a real payment date."),
+  note: z.string().trim().max(1000).default(""),
 });
 const payrollItemSchema = z.object({
   employeeId: z.string().trim().min(1),
@@ -500,7 +535,18 @@ const employeeUpdateSchema = z.object({
   jobTitle: z.string().trim().min(2).max(120).optional(),
   department: z.string().trim().min(1).max(100).optional(),
   status: z.enum(["ACTIVE", "ON_LEAVE", "INACTIVE", "TERMINATED"]).optional(),
-}).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
+  phone: z.string().trim().max(40).optional(),
+  workLocation: z.string().trim().max(120).optional(),
+  employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "TEMPORARY", "INTERN", "CASUAL"]).optional(),
+  employmentStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  contractEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  managerEmployeeId: z.string().trim().min(1).nullable().optional(),
+}).transform(data => ({ ...data,
+  ...(data.employmentStartDate !== undefined ? { employmentStartDate: data.employmentStartDate ? new Date(data.employmentStartDate + "T00:00:00.000Z") : null } : {}),
+  ...(data.contractEndDate !== undefined ? { contractEndDate: data.contractEndDate ? new Date(data.contractEndDate + "T00:00:00.000Z") : null } : {}),
+  ...(data.probationEndDate !== undefined ? { probationEndDate: data.probationEndDate ? new Date(data.probationEndDate + "T00:00:00.000Z") : null } : {}),
+})).refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
 
 
 
@@ -2206,6 +2252,7 @@ app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async
     ...(preferences.inAppNotifications && preferences.notifyDocumentUpdates ? ["EMPLOYEE_DOCUMENT"] : []),
     ...(preferences.inAppNotifications && preferences.notifyPeopleUpdates ? ["PERFORMANCE_REVIEW", "ONBOARDING_TASK"] : []),
     ...(preferences.inAppNotifications && preferences.notifyPayrollUpdates ? ["PAYROLL_STATEMENT"] : []),
+    "ROLE_PROMOTION", "DEPARTMENT_HEAD_APPOINTMENT",
   ];
   if (!enabledTypes.length) return res.json({ success: true, notifications: [], unreadCount: 0 });
   const where = { organizationId: req.organizationId!, userId: req.userId!, type: { in: enabledTypes } };
@@ -2449,6 +2496,61 @@ app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
     user: { id: result.user.id, name: result.user.name, email: result.user.email, profileImageData: result.user.profileImageData },
     organization: { id: result.organization.id, name: result.organization.name, slug: result.organization.slug, role: "OWNER" },
   });
+}));
+
+app.post("/api/auth/password-reset/request", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = passwordResetRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  const genericMessage = "If an account exists for that email, a password reset link will be sent shortly.";
+  const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() }, select: { id: true, name: true, email: true, isSuspended: true } });
+  if (!user || user.isSuspended) return res.json({ success: true, message: genericMessage });
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date();
+  await prisma.$transaction(async tx => {
+    await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+    await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + 60 * 60 * 1000) } });
+  });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  const resetUrl = frontend ? `${frontend}/reset-password?token=${token}` : null;
+  if (resetUrl) {
+    const delivery = await sendNotificationEmail({
+      to: user.email,
+      recipientName: user.name,
+      organizationName: "Nexora",
+      title: "Reset your Nexora password",
+      message: "A password reset was requested for your account. This secure link expires in one hour and can only be used once. If you did not request this, you can ignore this email.",
+      actionUrl: resetUrl,
+    });
+    if (delivery.status !== "sent") console.error("Password reset email delivery failed:", delivery.reason ?? delivery.status);
+  }
+  return res.json({
+    success: true,
+    message: genericMessage,
+    ...(process.env.NODE_ENV !== "production" && resetUrl ? { resetUrl } : {}),
+  });
+}));
+
+app.post("/api/auth/password-reset/confirm", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = passwordResetConfirmSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 10 characters." });
+  const tokenHash = hashToken(parsed.data.token);
+  const reset = await prisma.passwordResetToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, usedAt: true } });
+  if (!reset || reset.usedAt || reset.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This password reset link is invalid, expired or already used. Request a new link." });
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const now = new Date();
+  const completed = await prisma.$transaction(async tx => {
+    const claimed = await tx.passwordResetToken.updateMany({
+      where: { id: reset.id, tokenHash, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (claimed.count !== 1) return false;
+    await tx.user.update({ where: { id: reset.userId }, data: { passwordHash } });
+    await tx.refreshSession.updateMany({ where: { userId: reset.userId, revokedAt: null }, data: { revokedAt: now } });
+    await tx.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { usedAt: now } });
+    return true;
+  });
+  if (!completed) return res.status(409).json({ success: false, message: "This password reset link has already been used. Request a new link." });
+  return res.json({ success: true, message: "Your password has been changed. Sign in again using your new password." });
 }));
 
 app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
@@ -2848,6 +2950,56 @@ app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, re
   return res.json({ success: true, offboardingCase: outcome.record });
 }));
 
+app.post("/api/offboarding-cases/:caseId/finalize", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can finalize an employee exit." });
+  const outcome = await prisma.$transaction(async tx => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "OffboardingCase" WHERE "id" = ${req.params.caseId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const record = await tx.offboardingCase.findFirst({
+      where: { id: req.params.caseId, organizationId: req.organizationId! },
+      include: { employee: { select: { id: true, name: true, status: true, userId: true } }, tasks: { select: { status: true } } },
+    });
+    if (!record) return { kind: "missing" as const };
+    if (record.status !== "COMPLETED" || record.tasks.some(task => task.status !== "COMPLETED")) return { kind: "clearance" as const };
+    const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+    if (record.lastWorkingDay > today) return { kind: "early" as const, lastWorkingDay: record.lastWorkingDay };
+    if (record.employee.status === "TERMINATED") return { kind: "already" as const };
+    if (record.employee.userId) {
+      const membership = await tx.membership.findUnique({ where: { userId_organizationId: { userId: record.employee.userId, organizationId: req.organizationId! } }, select: { role: true } });
+      if (membership?.role === "OWNER") return { kind: "owner" as const };
+    }
+    const terminated = await tx.employee.update({ where: { id: record.employee.id }, data: { status: "TERMINATED", ...(record.employee.userId ? { userId: null } : {}) } });
+    const reports = await tx.employee.findMany({ where: { organizationId: req.organizationId!, managerEmployeeId: record.employee.id }, select: { id: true } });
+    if (reports.length) {
+      await tx.employee.updateMany({ where: { organizationId: req.organizationId!, managerEmployeeId: record.employee.id }, data: { managerEmployeeId: null } });
+      await tx.employeeHistory.createMany({ data: reports.map(report => ({
+        organizationId: req.organizationId!, employeeId: report.id, changeType: "REPORTING_LINE_UPDATE",
+        summary: "Reporting manager removed because the manager was offboarded",
+        details: { previousManagerEmployeeId: record.employee.id, managerEmployeeId: null },
+        effectiveDate: record.lastWorkingDay, createdById: req.userId!,
+      })) });
+    }
+    if (record.employee.userId) await tx.membership.deleteMany({ where: { userId: record.employee.userId, organizationId: req.organizationId! } });
+    await tx.employeeHistory.create({ data: {
+      organizationId: req.organizationId!, employeeId: record.employee.id, changeType: "OFFBOARDING",
+      summary: "Employee exit finalized and workspace access revoked",
+      details: { offboardingCaseId: record.id, lastWorkingDay: record.lastWorkingDay.toISOString().slice(0, 10), reason: record.reason },
+      effectiveDate: record.lastWorkingDay, createdById: req.userId!,
+    } });
+    await tx.auditLog.create({ data: {
+      organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_OFFBOARDED",
+      entityType: "Employee", entityId: record.employee.id,
+      metadata: { offboardingCaseId: record.id, workspaceAccessRevoked: Boolean(record.employee.userId), lastWorkingDay: record.lastWorkingDay.toISOString().slice(0, 10) },
+    } });
+    return { kind: "finalized" as const, employee: terminated };
+  });
+  if (outcome.kind === "missing") return res.status(404).json({ success: false, message: "Offboarding case not found." });
+  if (outcome.kind === "clearance") return res.status(409).json({ success: false, message: "Complete and close every clearance task before finalizing this exit." });
+  if (outcome.kind === "early") return res.status(409).json({ success: false, message: "The employee's last working day has not arrived yet.", lastWorkingDay: outcome.lastWorkingDay.toISOString().slice(0, 10) });
+  if (outcome.kind === "already") return res.status(409).json({ success: false, message: "This employee has already been terminated." });
+  if (outcome.kind === "owner") return res.status(409).json({ success: false, message: "Transfer workspace ownership before finalizing this employee's exit." });
+  return res.json({ success: true, employee: outcome.employee, message: "Employee exit finalized and workspace access revoked." });
+}));
+
 app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
   const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
@@ -2939,6 +3091,21 @@ app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, req
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ONBOARDING_TASK_UPDATED", entityType: "OnboardingTask", entityId: task.id, metadata: { previousStatus: existing.status, status: task.status } } });
+    const progress = await tx.onboardingTask.groupBy({ by: ["status"], where: { organizationId: req.organizationId!, employeeId: task.employeeId }, _count: { _all: true } });
+    const totalTasks = progress.reduce((sum, row) => sum + row._count._all, 0);
+    const incompleteTasks = progress.filter(row => row.status !== "COMPLETED").reduce((sum, row) => sum + row._count._all, 0);
+    if (totalTasks > 0 && incompleteTasks === 0) {
+      const priorCompletion = await tx.employeeHistory.findFirst({ where: { organizationId: req.organizationId!, employeeId: task.employeeId, changeType: "ONBOARDING_COMPLETED" }, select: { id: true } });
+      if (!priorCompletion) {
+        await tx.employeeHistory.create({ data: {
+          organizationId: req.organizationId!, employeeId: task.employeeId, changeType: "ONBOARDING_COMPLETED",
+          summary: "Employee completed all assigned onboarding tasks",
+          details: { completedTaskCount: totalTasks },
+          effectiveDate: new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z"), createdById: req.userId!,
+        } });
+        await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_ONBOARDING_COMPLETED", entityType: "Employee", entityId: task.employeeId, metadata: { completedTaskCount: totalTasks } } });
+      }
+    }
     return task;
   });
   return res.json({ success: true, task: updated });
@@ -3201,7 +3368,7 @@ app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (re
   const managerEmployeeIds = await getManagerEmployeeIds(req);
   const employees = await prisma.employee.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}), ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}) },
-    include: { user: { select: { id: true, profileImageData: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
+    include: { manager: { select: { id: true, name: true, jobTitle: true } }, user: { select: { id: true, profileImageData: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
     orderBy: { name: "asc" },
   });
   return res.json({ success: true, employees });
@@ -3213,6 +3380,8 @@ app.post("/api/employees", requireAuth, requireOrganization, asyncRoute(async (r
   }
   const parsed = employeeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the employee details.", errors: parsed.error.flatten() });
+  const managerError = await validateReportingManager(req.organizationId!, parsed.data.managerEmployeeId);
+  if (managerError) return res.status(400).json({ success: false, message: managerError });
   const normalizedEmail = parsed.data.email.toLowerCase();
   const existingEmployee = await prisma.employee.findUnique({
     where: { organizationId_email: { organizationId: req.organizationId!, email: normalizedEmail } },
@@ -3282,6 +3451,8 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
     select: { id: true, userId: true, status: true },
   });
   if (!existing) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const managerError = await validateReportingManager(req.organizationId!, parsed.data.managerEmployeeId, existing.id);
+  if (managerError) return res.status(400).json({ success: false, message: managerError });
   if (existing.status === "TERMINATED" && parsed.data.status && parsed.data.status !== "TERMINATED") {
     const subscription = await prisma.organizationSubscription.findUnique({
       where: { organizationId: req.organizationId! },
@@ -3319,7 +3490,8 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           if (used >= lockedSubscription.plan.maxEmployees) return { employee: null, capacity: { limit: lockedSubscription.plan.maxEmployees, used }, unverified: false };
         }
       }
-      const offboarding = parsed.data.status === "TERMINATED" && !!existing.userId;
+      const terminating = parsed.data.status === "TERMINATED";
+      const offboarding = terminating && !!existing.userId;
       const updated = await tx.employee.update({
         where: { id: existing.id },
         data: {
@@ -3328,6 +3500,51 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           ...(offboarding ? { userId: null } : {}),
         },
       });
+      if (terminating) {
+        const detachedReports = await tx.employee.findMany({
+          where: { organizationId: req.organizationId!, managerEmployeeId: existing.id },
+          select: { id: true },
+        });
+        if (detachedReports.length) {
+          await tx.employee.updateMany({
+            where: { organizationId: req.organizationId!, managerEmployeeId: existing.id },
+            data: { managerEmployeeId: null },
+          });
+          const effectiveDate = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+          await tx.employeeHistory.createMany({
+            data: detachedReports.map(report => ({
+              organizationId: req.organizationId!, employeeId: report.id,
+              changeType: "REPORTING_LINE_UPDATE",
+              summary: "Reporting manager removed because the manager was terminated",
+              details: { previousManagerEmployeeId: existing.id, managerEmployeeId: null },
+              effectiveDate, createdById: req.userId!,
+            })),
+          });
+        }
+      }
+      const historyFields = Object.keys(parsed.data);
+      if (historyFields.length > 0) {
+        const labels: Record<string, string> = {
+          jobTitle: "Job title updated", department: "Department updated",
+          status: "Employment status updated", employmentType: "Employment type updated",
+          employmentStartDate: "Employment start date updated", contractEndDate: "Contract end date updated",
+          probationEndDate: "Probation date updated", workLocation: "Work location updated",
+          managerEmployeeId: "Reporting manager updated",
+          name: "Employee name updated", email: "Employee email updated", phone: "Phone number updated",
+        };
+        await tx.employeeHistory.create({
+          data: {
+            organizationId: req.organizationId!,
+            employeeId: updated.id,
+            changeType: offboarding ? "OFFBOARDING" : "PROFILE_UPDATE",
+            summary: offboarding ? "Employee offboarded and workspace access revoked" :
+              historyFields.map(field => labels[field] ?? "Employment details updated").join("; "),
+            details: JSON.parse(JSON.stringify(parsed.data)),
+            effectiveDate: new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z"),
+            createdById: req.userId!,
+          },
+        });
+      }
       if (offboarding) {
         await tx.membership.deleteMany({
           where: { userId: existing.userId!, organizationId: req.organizationId! },
@@ -3365,6 +3582,106 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 
 
 
+
+// Contract lifecycle queue: expose upcoming and overdue end dates without
+// allowing managers to inspect employees outside their reporting scope.
+app.get("/api/employees/contract-renewals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view contract renewals." });
+  }
+  const managerEmployeeIds = req.role === "MANAGER" ? await getManagerEmployeeIds(req) : null;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const horizon = new Date(today);
+  horizon.setUTCDate(horizon.getUTCDate() + 90);
+  const employees = await prisma.employee.findMany({
+    where: {
+      organizationId: req.organizationId!,
+      status: { not: "TERMINATED" },
+      contractEndDate: { not: null, lte: horizon },
+      ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}),
+    },
+    select: {
+      id: true, name: true, email: true, jobTitle: true, department: true,
+      employmentType: true, employmentStartDate: true, contractEndDate: true,
+      manager: { select: { id: true, name: true } },
+    },
+    orderBy: [{ contractEndDate: "asc" }, { name: "asc" }],
+    take: 200,
+  });
+  const renewals = employees.map(employee => {
+    const daysUntilExpiry = Math.round((employee.contractEndDate!.getTime() - today.getTime()) / 86400000);
+    return {
+      ...employee,
+      daysUntilExpiry,
+      renewalStatus: daysUntilExpiry < 0 ? "OVERDUE" : daysUntilExpiry <= 30 ? "DUE_SOON" : "UPCOMING",
+    };
+  });
+  return res.json({ success: true, renewals, horizonDays: 90 });
+}));
+
+const probationDecisionSchema = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("CONFIRMED"), reason: z.string().trim().max(1000).optional().default("") }),
+  z.object({ outcome: z.literal("EXTENDED"), probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date."), reason: z.string().trim().min(5).max(1000) }),
+  z.object({ outcome: z.literal("UNSUCCESSFUL"), reason: z.string().trim().min(10).max(1000) }),
+]);
+
+app.get("/api/employees/probation", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view probation reviews." });
+  const managerEmployeeIds = req.role === "MANAGER" ? await getManagerEmployeeIds(req) : null;
+  const employees = await prisma.employee.findMany({
+    where: { organizationId: req.organizationId!, status: { not: "TERMINATED" }, probationEndDate: { not: null }, probationOutcome: { in: ["PENDING", "EXTENDED"] }, ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}) },
+    select: { id: true, name: true, email: true, jobTitle: true, department: true, employmentStartDate: true, probationEndDate: true, probationOutcome: true, status: true, manager: { select: { id: true, name: true } } },
+    orderBy: [{ probationEndDate: "asc" }, { name: "asc" }], take: 200,
+  });
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  const reviews = employees.map(employee => {
+    const daysUntilReview = Math.round((employee.probationEndDate!.getTime() - today.getTime()) / 86400000);
+    return { ...employee, daysUntilReview, reviewStatus: daysUntilReview < 0 ? "OVERDUE" : daysUntilReview <= 30 ? "DUE_SOON" : "UPCOMING" };
+  });
+  return res.json({ success: true, reviews });
+}));
+
+app.post("/api/employees/:employeeId/probation-review", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "Only HR and workspace administrators can record probation outcomes." });
+  const parsed = probationDecisionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Please provide a valid probation decision and supporting reason.", errors: parsed.error.flatten() });
+  const employee = await prisma.employee.findFirst({ where: { id: req.params.employeeId, organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (!employee.probationEndDate || !["PENDING", "EXTENDED"].includes(employee.probationOutcome)) return res.status(409).json({ success: false, message: "This employee does not have an open probation review." });
+  const decision = parsed.data;
+  if (decision.outcome === "EXTENDED" && decision.probationEndDate <= new Date().toISOString().slice(0, 10)) return res.status(400).json({ success: false, message: "The extended probation date must be in the future." });
+  const effectiveDate = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const updated = await prisma.$transaction(async tx => {
+    const claimed = await tx.employee.updateMany({
+      where: { id: employee.id, organizationId: req.organizationId!, status: { not: "TERMINATED" }, probationOutcome: { in: ["PENDING", "EXTENDED"] } },
+      data: { probationOutcome: decision.outcome, ...(decision.outcome === "EXTENDED" ? { probationEndDate: new Date(decision.probationEndDate + "T00:00:00.000Z") } : {}) },
+    });
+    if (claimed.count !== 1) return null;
+    await tx.employeeHistory.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, changeType: "PROBATION_REVIEW", summary: decision.outcome === "CONFIRMED" ? "Employee confirmed after probation" : decision.outcome === "EXTENDED" ? "Probation period extended" : "Probation outcome unsuccessful", details: { previousOutcome: employee.probationOutcome, outcome: decision.outcome, previousEndDate: employee.probationEndDate!.toISOString().slice(0, 10), newEndDate: decision.outcome === "EXTENDED" ? decision.probationEndDate : null, reason: decision.reason }, effectiveDate, createdById: req.userId! } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_PROBATION_REVIEW_RECORDED", entityType: "Employee", entityId: employee.id, metadata: { outcome: decision.outcome, reason: decision.reason, previousEndDate: employee.probationEndDate!.toISOString().slice(0, 10), newEndDate: decision.outcome === "EXTENDED" ? decision.probationEndDate : null } } });
+    return tx.employee.findUnique({ where: { id: employee.id } });
+  });
+  if (!updated) return res.status(409).json({ success: false, message: "This probation review has already been processed. Refresh the queue." });
+  return res.json({ success: true, employee: updated });
+}));
+
+app.get("/api/employees/:employeeId/history", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view employment history." });
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: req.params.employeeId, organizationId: req.organizationId! },
+    select: { id: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  const history = await prisma.employeeHistory.findMany({
+    where: { organizationId: req.organizationId!, employeeId: employee.id },
+    orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }],
+  });
+  return res.json({ success: true, history });
+}));
+
 const attendanceActionSchema = z.object({
   employeeId: z.string().trim().min(1).optional(),
   note: z.string().trim().max(500).optional().default(""),
@@ -3387,22 +3704,41 @@ const canManageAttendance = (role?: MembershipRole) =>
 
 async function getManagerEmployeeIds(req: AuthRequest): Promise<string[] | null> {
   if (req.role !== "MANAGER") return null;
+  const ownEmployee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+  const directReports = ownEmployee ? await prisma.employee.findMany({ where: { organizationId: req.organizationId!, managerEmployeeId: ownEmployee.id }, select: { id: true } }) : [];
   const departments = await prisma.department.findMany({
     where: { organizationId: req.organizationId!, headEmployee: { userId: req.userId! } },
     select: { name: true },
   });
-  if (!departments.length) return [];
-  const employees = await prisma.employee.findMany({
+  const employees = departments.length ? await prisma.employee.findMany({
     where: { organizationId: req.organizationId!, department: { in: departments.map(item => item.name) } },
     select: { id: true },
-  });
-  return employees.map(employee => employee.id);
+  }) : [];
+  return [...new Set([...(ownEmployee ? [ownEmployee.id] : []), ...directReports.map(employee => employee.id), ...employees.map(employee => employee.id)])];
 }
 
 async function managerCanAccessEmployee(req: AuthRequest, employeeId: string) {
   if (req.role !== "MANAGER") return true;
   const scopedIds = await getManagerEmployeeIds(req);
   return !!scopedIds?.includes(employeeId);
+}
+
+async function validateReportingManager(organizationId: string, managerEmployeeId: string | null | undefined, employeeId?: string): Promise<string | null> {
+  if (managerEmployeeId === undefined || managerEmployeeId === null) return null;
+  let currentId: string | null = managerEmployeeId;
+  const visited = new Set<string>();
+  while (currentId) {
+    if (currentId === employeeId) return "An employee cannot report to themselves or to one of their own reports.";
+    if (visited.has(currentId)) return "The reporting structure contains a cycle. Correct the existing reporting chain first.";
+    visited.add(currentId);
+    const managerRecord: { id: string; managerEmployeeId: string | null } | null = await prisma.employee.findFirst({
+      where: { id: currentId, organizationId, status: { not: "TERMINATED" } },
+      select: { id: true, managerEmployeeId: true },
+    });
+    if (!managerRecord) return "Select an active manager from this organization.";
+    currentId = managerRecord.managerEmployeeId;
+  }
+  return null;
 }
 
 
@@ -3495,6 +3831,7 @@ app.patch("/api/leave-requests/:requestId/review", requireAuth, requireOrganizat
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject and check the review note." });
   const existing = await prisma.leaveRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true, employee: { select: { userId: true , user: { select: { profileImageData: true } } } } } });
   if (!existing) return res.status(404).json({ success: false, message: "Leave request not found in this workspace." });
+  if (req.role === "MANAGER" && existing.employee.userId === req.userId) return res.status(403).json({ success: false, message: "Managers cannot approve or reject their own leave requests." });
   if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only review leave requests for employees in your department." });
   if (existing.status !== "PENDING") return res.status(409).json({ success: false, message: "Only pending leave requests can be reviewed." });
   const outcome = await prisma.$transaction(async (tx) => {
@@ -3598,13 +3935,18 @@ app.post("/api/attendance/check-in", requireAuth, requireOrganization, asyncRout
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
   const assignedShift = await prisma.workShift.findFirst({ where: { organizationId: req.organizationId!, employeeId: employee.id, shiftDate: date, status: "SCHEDULED" }, orderBy: { startAt: "asc" }, select: { id: true, startAt: true } });
-  const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
-  if (existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
-  const record = existing
-    ? await prisma.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } })
-    : await prisma.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id, workShiftId: assignedShift?.id ?? null } } });
-  return res.status(201).json({ success: true, record, assignedShiftId: assignedShift?.id ?? null, scheduledStartAt: assignedShift?.startAt ?? null });
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const existing = await tx.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+    if (existing?.checkInAt) return { kind: "already_checked_in" as const };
+    const record = existing
+      ? await tx.attendance.update({ where: { id: existing.id }, data: { checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } })
+      : await tx.attendance.create({ data: { organizationId: req.organizationId!, employeeId: employee.id, date, checkInAt: now, note: parsed.data.note, workShiftId: assignedShift?.id ?? null } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_IN", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id, workShiftId: assignedShift?.id ?? null } } });
+    return { kind: "checked_in" as const, record };
+  });
+  if (outcome.kind === "already_checked_in") return res.status(409).json({ success: false, message: "This employee has already been checked in today." });
+  return res.status(201).json({ success: true, record: outcome.record, assignedShiftId: assignedShift?.id ?? null, scheduledStartAt: assignedShift?.startAt ?? null });
 }));
 
 app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
@@ -3621,14 +3963,25 @@ app.post("/api/attendance/check-out", requireAuth, requireOrganization, asyncRou
   if (!(await managerCanAccessEmployee(req, employee.id))) return res.status(403).json({ success: false, message: "You can only record attendance for employees in your department." });
   const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { timezone: true } });
   const date = currentDateInTimezone(organization?.timezone ?? "UTC");
-  const existing = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
-  if (!existing?.checkInAt) return res.status(409).json({ success: false, message: "This employee has not been checked in today." });
-  if (existing.checkOutAt) return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
   const now = new Date();
-  const record = await prisma.attendance.update({ where: { id: existing.id }, data: { checkOutAt: now, ...(parsed.data.note ? { note: parsed.data.note } : {}) } });
-  if (existing.workShiftId) await prisma.workShift.updateMany({ where: { id: existing.workShiftId, organizationId: req.organizationId!, status: "SCHEDULED" }, data: { status: "COMPLETED" } });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_OUT", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
-  return res.json({ success: true, record });
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Employee" WHERE "id" = ${employee.id} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const existing = await tx.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+    if (!existing?.checkInAt) return { kind: "not_checked_in" as const };
+    if (existing.checkOutAt) return { kind: "already_checked_out" as const };
+    const claimed = await tx.attendance.updateMany({
+      where: { id: existing.id, organizationId: req.organizationId!, employeeId: employee.id, checkOutAt: null },
+      data: { checkOutAt: now, ...(parsed.data.note ? { note: parsed.data.note } : {}) },
+    });
+    if (claimed.count !== 1) return { kind: "already_checked_out" as const };
+    const record = await tx.attendance.findUniqueOrThrow({ where: { id: existing.id } });
+    if (existing.workShiftId) await tx.workShift.updateMany({ where: { id: existing.workShiftId, organizationId: req.organizationId!, status: "SCHEDULED" }, data: { status: "COMPLETED" } });
+    await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ATTENDANCE_CHECKED_OUT", entityType: "Attendance", entityId: record.id, metadata: { employeeId: employee.id } } });
+    return { kind: "checked_out" as const, record };
+  });
+  if (outcome.kind === "not_checked_in") return res.status(409).json({ success: false, message: "This employee has not been checked in today." });
+  if (outcome.kind === "already_checked_out") return res.status(409).json({ success: false, message: "This employee has already been checked out today." });
+  return res.json({ success: true, record: outcome.record });
 }));
 
 app.patch("/api/attendance/:attendanceId", requireAuth, requireOrganization, requireFeature("advancedAttendance"), asyncRoute(async (req, res) => {
@@ -3715,6 +4068,18 @@ app.post("/api/departments", requireAuth, requireOrganization, asyncRoute(async 
       const created = archived
         ? await tx.department.update({ where: { id: archived.id }, data: { ...parsed.data, archivedAt: null, headEmployeeId: parsed.data.headEmployeeId ?? null } })
         : await tx.department.create({ data: { ...parsed.data, organizationId: req.organizationId!, headEmployeeId: parsed.data.headEmployeeId ?? null } });
+      if (created.headEmployeeId) {
+        const [appointedHead, actor] = await Promise.all([
+          tx.employee.findFirst({ where: { id: created.headEmployeeId, organizationId: req.organizationId! }, select: { userId: true } }),
+          tx.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+        ]);
+        if (appointedHead?.userId) await tx.notification.create({ data: {
+          organizationId: req.organizationId!, userId: appointedHead.userId, type: "DEPARTMENT_HEAD_APPOINTMENT",
+          title: "Congratulations on your appointment!",
+          message: `You have been appointed Head of ${created.name} by ${actor?.name ?? "your workspace administrator"}.`,
+          href: "Departments",
+        } });
+      }
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: archived ? "DEPARTMENT_RESTORED" : "DEPARTMENT_CREATED", entityType: "Department", entityId: created.id } });
       return created;
     });
@@ -3746,6 +4111,20 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
         await tx.employee.updateMany({ where: { organizationId: req.organizationId!, department: existing.name }, data: { department: nextName } });
       }
       const updated = await tx.department.update({ where: { id: existing.id }, data: parsed.data });
+      if (parsed.data.headEmployeeId !== undefined && parsed.data.headEmployeeId !== existing.headEmployeeId && parsed.data.headEmployeeId) {
+        const [appointedHead, actor] = await Promise.all([
+          tx.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { userId: true, name: true } }),
+          tx.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+        ]);
+        if (appointedHead?.userId) {
+          await tx.notification.create({ data: {
+            organizationId: req.organizationId!, userId: appointedHead.userId, type: "DEPARTMENT_HEAD_APPOINTMENT",
+            title: "Congratulations on your appointment!",
+            message: `You have been appointed Head of ${updated.name} by ${actor?.name ?? "your workspace administrator"}.`,
+            href: "Departments",
+          } });
+        }
+      }
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: updated.id, metadata: { name: parsed.data.name, description: parsed.data.description, profileImageUpdated: parsed.data.profileImageData !== undefined, headEmployeeId: parsed.data.headEmployeeId } } });
       return updated;
     });
@@ -3821,6 +4200,146 @@ app.patch("/api/departments/:departmentId/employees/:employeeId", requireAuth, r
   return res.json({ success: true, employee: updated });
 }));
 
+app.get("/api/employee-join/info", asyncRoute(async (req, res) => {
+  const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+  if (code.length < 16 || code.length > 64) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
+  const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(code) }, select: { id: true, name: true, logoData: true, employeeJoinEnabled: true, isSuspended: true } });
+  if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
+  return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData } });
+}));
+
+app.post("/api/employee-join/request", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = employeeJoinRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter your full name, work email, join code and a password of at least 10 characters if you are creating a new Nexora account." });
+  const email = parsed.data.email.toLowerCase();
+  const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(parsed.data.code) }, select: { id: true, name: true, employeeJoinEnabled: true, isSuspended: true } });
+  if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
+  const employee = await prisma.employee.findFirst({ where: { organizationId: organization.id, email, status: { in: ["ACTIVE", "ON_LEAVE"] } }, select: { id: true, userId: true, name: true } });
+  if (!employee || employee.userId) return res.status(400).json({ success: false, message: "We could not match this email to an available employee record. Please contact your HR team." });
+  const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (!existingUser && !parsed.data.password) return res.status(400).json({ success: false, message: "Create a password for your new Nexora account." });
+  const passwordHash = !existingUser && parsed.data.password ? await bcrypt.hash(parsed.data.password, 12) : null;
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date();
+  const prior = await prisma.employeeJoinRequest.findUnique({ where: { organizationId_email: { organizationId: organization.id, email } } });
+  if (prior?.status === "APPROVED") return res.status(409).json({ success: false, message: "An access request for this employee has already been approved. Please sign in." });
+  if (prior?.status === "PENDING_APPROVAL" && prior.emailVerifiedAt) return res.status(409).json({ success: false, message: "Your email is verified and your request is already awaiting HR approval." });
+  const joinRequest = await prisma.employeeJoinRequest.upsert({
+    where: { organizationId_email: { organizationId: organization.id, email } },
+    create: { organizationId: organization.id, employeeId: employee.id, name: parsed.data.name, email, passwordHash, verificationTokenHash: hashToken(token), verificationExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000), status: "PENDING_VERIFICATION" },
+    update: { employeeId: employee.id, name: parsed.data.name, passwordHash, verificationTokenHash: hashToken(token), verificationExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000), emailVerifiedAt: null, status: "PENDING_VERIFICATION", reviewedAt: null, reviewedById: null },
+  });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  const verificationUrl = frontend ? `${frontend}/join/verify?token=${token}` : null;
+  const delivery = verificationUrl ? await sendNotificationEmail({ to: email, recipientName: parsed.data.name, organizationName: organization.name, title: "Verify your Nexora employee access", message: "Verify your work email to submit your employee portal access request. HR must approve the request before your account is activated.", actionUrl: verificationUrl }) : { status: "not_configured" as const };
+  if (delivery.status === "failed") console.error("Employee join verification email failed:", delivery.reason);
+  if (isProduction && delivery.status !== "sent") {
+    await prisma.employeeJoinRequest.delete({ where: { id: joinRequest.id } });
+    return res.status(503).json({ success: false, message: "Nexora could not send the verification email. Please contact HR or try again later." });
+  }
+  return res.status(201).json({
+    success: true,
+    message: "Check your work email for a verification link. HR approval is required before you can sign in.",
+    emailDelivery: delivery.status,
+    requestId: joinRequest.id,
+    ...(process.env.NODE_ENV !== "production" && verificationUrl ? { verificationUrl } : {}),
+  });
+}));
+
+app.get("/api/employee-join/verify", asyncRoute(async (req, res) => {
+  const token = typeof req.query.token === "string" ? req.query.token : "";
+  if (token.length < 32 || token.length > 200) return res.status(400).json({ success: false, message: "This verification link is invalid or expired." });
+  const request = await prisma.employeeJoinRequest.findUnique({ where: { verificationTokenHash: hashToken(token) }, include: { organization: { select: { name: true, isSuspended: true } } } });
+  if (!request || request.verificationExpiresAt <= new Date() || request.organization.isSuspended || request.status !== "PENDING_VERIFICATION") return res.status(400).json({ success: false, message: "This verification link is invalid, expired or already used." });
+  const verified = await prisma.employeeJoinRequest.updateMany({
+    where: {
+      id: request.id,
+      verificationTokenHash: hashToken(token),
+      status: "PENDING_VERIFICATION",
+      emailVerifiedAt: null,
+      verificationExpiresAt: { gt: new Date() },
+    },
+    data: {
+      emailVerifiedAt: new Date(),
+      status: "PENDING_APPROVAL",
+      verificationTokenHash: hashToken(randomBytes(32).toString("hex")),
+    },
+  });
+  if (verified.count !== 1) return res.status(409).json({ success: false, message: "This verification link has already been used. Check your request status or contact HR." });
+  return res.json({ success: true, message: `Your email is verified. Your request is now awaiting approval from ${request.organization.name} HR.` });
+}));
+
+app.get("/api/employee-join/requests", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const requests = await prisma.employeeJoinRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, include: { employee: { select: { id: true, name: true, jobTitle: true, department: true, email: true } } }, orderBy: { createdAt: "asc" } });
+  return res.json({ success: true, requests });
+}));
+
+app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const parsed = employeeJoinDecisionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose approve or reject." });
+  const request = await prisma.employeeJoinRequest.findFirst({ where: { id: req.params.requestId, organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, include: { employee: true } });
+  if (!request) return res.status(404).json({ success: false, message: "Verified pending request not found." });
+  if (parsed.data.decision === "REJECT") {
+    const rejected = await prisma.$transaction(async tx => {
+      const claimed = await tx.employeeJoinRequest.updateMany({
+        where: { id: request.id, organizationId: req.organizationId!, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } },
+        data: { status: "REJECTED", passwordHash: null, reviewedAt: new Date(), reviewedById: req.userId },
+      });
+      if (claimed.count !== 1) return false;
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_REJECTED", entityType: "EmployeeJoinRequest", entityId: request.id } });
+      return true;
+    });
+    if (!rejected) return res.status(409).json({ success: false, message: "This request was already processed. Refresh the approval queue." });
+    return res.json({ success: true, status: "REJECTED" });
+  }
+  if (request.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
+  if (request.employee.email.toLowerCase() !== request.email.toLowerCase() || ["TERMINATED", "INACTIVE"].includes(request.employee.status)) return res.status(409).json({ success: false, message: "The employee record has changed since this request was submitted. Ask HR to review the employee record and try again." });
+  const existingUser = await prisma.user.findUnique({ where: { email: request.email }, select: { id: true, name: true } });
+  if (!existingUser && !request.passwordHash) return res.status(409).json({ success: false, message: "No account credentials were supplied. Ask the employee to submit a new request." });
+  try {
+    await prisma.$transaction(async tx => {
+      const claimed = await tx.employeeJoinRequest.updateMany({ where: { id: request.id, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, data: { status: "APPROVED", reviewedAt: new Date(), reviewedById: req.userId } });
+      if (claimed.count !== 1) throw new Error("JOIN_REQUEST_CLAIM_FAILED");
+      const user = existingUser ?? await tx.user.create({ data: { name: request.employee.name, email: request.email, passwordHash: request.passwordHash!, emailVerified: request.emailVerifiedAt } });
+      const linked = await tx.employee.updateMany({ where: { id: request.employeeId, organizationId: req.organizationId!, email: request.email, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } }, data: { userId: user.id } });
+      if (linked.count !== 1) throw new Error("JOIN_EMPLOYEE_LINK_FAILED");
+      await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { passwordHash: null } });
+      await tx.membership.upsert({ where: { userId_organizationId: { userId: user.id, organizationId: req.organizationId! } }, create: { userId: user.id, organizationId: req.organizationId!, role: "EMPLOYEE" }, update: {} });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_APPROVED", entityType: "Employee", entityId: request.employeeId, metadata: { requestId: request.id, userId: user.id } } });
+    });
+  } catch (error) {
+    if (error instanceof Error && ["JOIN_REQUEST_CLAIM_FAILED", "JOIN_EMPLOYEE_LINK_FAILED"].includes(error.message)) return res.status(409).json({ success: false, message: "This request was already processed or the employee record is no longer available." });
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "This email is already linked to another account." });
+    throw error;
+  }
+  return res.json({ success: true, status: "APPROVED", message: "Employee access approved. They can now sign in with their email and password." });
+}));
+
+app.get("/api/employee-join/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const organization = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: { name: true, employeeJoinEnabled: true, employeeJoinCodeHash: true } });
+  return res.json({ success: true, enabled: organization?.employeeJoinEnabled ?? false, configured: !!organization?.employeeJoinCodeHash });
+}));
+
+app.post("/api/employee-join/settings/rotate-code", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  const code = randomBytes(16).toString("hex");
+  await prisma.organization.update({ where: { id: req.organizationId! }, data: { employeeJoinCodeHash: hashToken(code), employeeJoinEnabled: true } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_CODE_ROTATED", entityType: "Organization", entityId: req.organizationId! } });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\/$/, "");
+  return res.json({ success: true, code, url: `${frontend}/join?code=${code}`, enabled: true });
+}));
+
+app.patch("/api/employee-join/settings", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) return res.status(403).json({ success: false, message: "HR access is required." });
+  if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ success: false, message: "Provide an enabled setting." });
+  await prisma.organization.update({ where: { id: req.organizationId! }, data: { employeeJoinEnabled: req.body.enabled } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: req.body.enabled ? "EMPLOYEE_JOIN_ENABLED" : "EMPLOYEE_JOIN_DISABLED", entityType: "Organization", entityId: req.organizationId! } });
+  return res.json({ success: true, enabled: req.body.enabled });
+}));
+
 app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
     return res.status(403).json({ success: false, message: "You do not have permission to invite employees." });
@@ -3830,6 +4349,7 @@ app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, 
     include: { user: { select: { id: true } } },
   });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (["TERMINATED", "INACTIVE"].includes(employee.status)) return res.status(409).json({ success: false, message: "Only active employees can be invited to join the workspace." });
   if (employee.userId) return res.status(409).json({ success: false, message: "This employee already has an account." });
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
@@ -3869,6 +4389,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
   if (invitation.organization.isSuspended) return res.status(403).json({ success: false, code: "ORGANIZATION_SUSPENDED", message: "This workspace has been suspended. Contact Nexora support." });
   if (invitation.employee.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(400).json({ success: false, message: "The employee email has changed. Ask an administrator to issue a new invitation." });
+  if (["TERMINATED", "INACTIVE"].includes(invitation.employee.status)) return res.status(409).json({ success: false, message: "This employee is no longer active. The invitation cannot be accepted." });
   if (invitation.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
   const email = invitation.email.toLowerCase();
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
@@ -3885,7 +4406,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
       if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
       const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
       const linked = await tx.employee.updateMany({
-        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
+        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } },
         data: { userId: user.id },
       });
       if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
@@ -3919,6 +4440,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
   if (invitation.organization.isSuspended) return res.status(403).json({ success: false, code: "ORGANIZATION_SUSPENDED", message: "This workspace has been suspended. Contact Nexora support." });
   if (invitation.employee.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(400).json({ success: false, message: "The employee email has changed. Ask an administrator to issue a new invitation." });
+  if (["TERMINATED", "INACTIVE"].includes(invitation.employee.status)) return res.status(409).json({ success: false, message: "This employee is no longer active. The invitation cannot be accepted." });
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
   if (!user || user.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(403).json({ success: false, message: "Sign in with the email address this invitation was sent to." });
   if (invitation.employee.userId && invitation.employee.userId !== user.id) return res.status(409).json({ success: false, message: "This employee record is already linked to another account." });
@@ -3930,7 +4452,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
       });
       if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
       const linked = await tx.employee.updateMany({
-        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
+        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } },
         data: { userId: user.id },
       });
       if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
@@ -3956,8 +4478,11 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   }
   const parsed = employeeRoleSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid employee role." });
-  if (req.role !== "OWNER" && ["ADMIN", "HR_MANAGER"].includes(parsed.data.role)) {
-    return res.status(403).json({ success: false, message: "Only the workspace owner can assign administrator or HR manager roles." });
+  if (req.role !== "OWNER" && parsed.data.role === "ADMIN") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner can assign administrator access." });
+  }
+  if (req.role === "HR_MANAGER" && parsed.data.role === "HR_MANAGER") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner or an administrator can appoint HR managers." });
   }
   const employee = await prisma.employee.findFirst({
     where: { id: req.params.employeeId, organizationId: req.organizationId! },
@@ -3971,8 +4496,11 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
   });
   if (!currentMembership) return res.status(404).json({ success: false, message: "Employee workspace membership was not found." });
   if (currentMembership.role === "OWNER") return res.status(409).json({ success: false, message: "The workspace owner role cannot be changed from the employee directory." });
-  if (req.role !== "OWNER" && ["ADMIN", "HR_MANAGER"].includes(currentMembership.role)) {
-    return res.status(403).json({ success: false, message: "Only the workspace owner can change administrator or HR manager accounts." });
+  if (req.role !== "OWNER" && currentMembership.role === "ADMIN") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner can change administrator accounts." });
+  }
+  if (req.role === "HR_MANAGER" && currentMembership.role === "HR_MANAGER") {
+    return res.status(403).json({ success: false, message: "Only the workspace owner or an administrator can change HR manager accounts." });
   }
   await prisma.$transaction(async (tx) => {
     await tx.membership.update({
@@ -3982,6 +4510,23 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
     await tx.auditLog.create({
       data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_ROLE_UPDATED", entityType: "Employee", entityId: employee.id, metadata: { role: parsed.data.role } },
     });
+    if (currentMembership.role !== parsed.data.role) {
+      const [recipient, organization, actor] = await Promise.all([
+        tx.user.findUnique({ where: { id: employee.userId! }, select: { id: true } }),
+        tx.organization.findUnique({ where: { id: req.organizationId! }, select: { name: true } }),
+        tx.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+      ]);
+      if (recipient) {
+        const roleNames: Record<string, string> = { OWNER: "Workspace Owner", ADMIN: "Administrator", HR_MANAGER: "HR Manager", MANAGER: "Manager", EMPLOYEE: "Employee" };
+        const roleName = roleNames[parsed.data.role] ?? parsed.data.role;
+        await tx.notification.create({ data: {
+          organizationId: req.organizationId!, userId: recipient.id, type: "ROLE_PROMOTION",
+          title: parsed.data.role === "EMPLOYEE" ? "Your workspace role has changed" : "Congratulations on your new role!",
+          message: `You have been appointed as ${roleName} at ${organization?.name ?? "your workspace"} by ${actor?.name ?? "your workspace administrator"}.`,
+          href: "Overview",
+        } });
+      }
+    }
   });
   return res.json({ success: true, role: parsed.data.role });
 }));
@@ -4082,14 +4627,20 @@ app.get("/api/leave-balances", requireAuth, requireOrganization, requireFeature(
     : null;
   if (req.role === "EMPLOYEE" && !ownEmployee) return res.status(404).json({ success: false, message: "Your active employee record could not be found." });
   if (req.role !== "EMPLOYEE" && !canManageAttendance(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view leave balances." });
+  const managerEmployeeIds = await getManagerEmployeeIds(req);
+  const employeeScope = req.role === "EMPLOYEE"
+    ? { id: ownEmployee!.id }
+    : req.role === "MANAGER"
+      ? { id: { in: managerEmployeeIds ?? [] } }
+      : {};
   const yearStart = new Date(Date.UTC(year, 0, 1));
   const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
   const [employees, policies, holidays, approved, pending] = await Promise.all([
-    prisma.employee.findMany({ where: { organizationId: req.organizationId!, status: "ACTIVE", ...(req.role === "EMPLOYEE" ? { id: ownEmployee!.id } : {}) }, select: { id: true, name: true, email: true, jobTitle: true, department: true } }),
+    prisma.employee.findMany({ where: { organizationId: req.organizationId!, status: "ACTIVE", ...employeeScope }, select: { id: true, name: true, email: true, jobTitle: true, department: true } }),
     prisma.leavePolicy.findMany({ where: { organizationId: req.organizationId! }, orderBy: { type: "asc" } }),
     prisma.publicHoliday.findMany({ where: { organizationId: req.organizationId!, date: { gte: yearStart, lt: yearEnd } }, select: { date: true } }),
-    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "APPROVED", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
-    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
+    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "APPROVED", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
+    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
   ]);
   const holidayKeys = new Set(holidays.map(item => item.date.toISOString().slice(0, 10)));
   const totals = (items: typeof approved) => {
@@ -4173,7 +4724,7 @@ app.get("/api/payroll-runs", requireAuth, requireOrganization, requireFeature("p
   }
   const runs = await prisma.payrollRun.findMany({
     where: { organizationId: req.organizationId! },
-    include: { items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } }, orderBy: { employee: { name: "asc" } } } },
+    include: { payments: { orderBy: { paidAt: "desc" } }, items: { include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } }, orderBy: { employee: { name: "asc" } } } },
     orderBy: { periodStart: "desc" },
   });
   return res.json({ success: true, runs });
@@ -4411,6 +4962,7 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
     });
     if (!run || run.organizationId !== req.organizationId) return { kind: "run_missing" as const };
     if (run.status !== "DRAFT") return { kind: "run_locked" as const };
+    if (run.createdById === req.userId) return { kind: "creator_cannot_approve" as const };
     if (run._count.items === 0) return { kind: "empty" as const };
     const updated = await tx.payrollRun.update({
       where: { id: run.id },
@@ -4431,9 +4983,76 @@ app.patch("/api/payroll-runs/:runId/approve", requireAuth, requireOrganization, 
   });
   if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
   if (outcome.kind === "run_locked") return res.status(409).json({ success: false, message: "This payroll run has already been approved." });
+  if (outcome.kind === "creator_cannot_approve") return res.status(403).json({ success: false, message: "The person who prepared a payroll run cannot approve it. Ask another workspace owner or administrator to review it." });
   if (outcome.kind === "empty") return res.status(409).json({ success: false, message: "Add at least one employee payroll item before approval." });
   await Promise.all(outcome.run.items.flatMap((item) => item.employee.userId ? [sendPushToUser({ organizationId: req.organizationId!, userId: item.employee.userId, type: "PAYROLL_STATEMENT", title: "New payroll statement available", message: "Your approved payroll statement for " + outcome.run.periodStart.toISOString().slice(0, 10) + " to " + outcome.run.periodEnd.toISOString().slice(0, 10) + " is now available.", href: "Overview" })] : []));
   return res.json({ success: true, run: outcome.run });
+}));
+
+app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to reconcile payroll payments." });
+  }
+  const parsed = payrollPaymentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a positive amount, valid payment date, payment method and reference." });
+  const paidAt = parseAttendanceDate(parsed.data.paidAt);
+  if (!paidAt) return res.status(400).json({ success: false, message: "Enter a valid payment date." });
+  const createPaymentTransaction = () => prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "PayrollRun"
+      WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
+      FOR UPDATE
+    `;
+    if (!locked.length) return { kind: "run_missing" as const };
+    const run = await tx.payrollRun.findFirst({
+      where: { id: req.params.runId, organizationId: req.organizationId! },
+      select: { id: true, status: true, currency: true, items: { select: { netPay: true } } },
+    });
+    if (!run) return { kind: "run_missing" as const };
+    if (run.status !== "APPROVED") return { kind: "not_approved" as const };
+    const totalDue = run.items.reduce((sum, item) => sum + Number(item.netPay), 0);
+    const duplicateReference = await tx.payrollPayment.findFirst({
+      where: { organizationId: req.organizationId!, reference: parsed.data.reference },
+      select: { id: true },
+    });
+    if (duplicateReference) return { kind: "duplicate_reference" as const };
+    const alreadyPaid = await tx.payrollPayment.aggregate({ where: { organizationId: req.organizationId!, payrollRunId: run.id }, _sum: { amount: true } });
+    const paidSoFar = Number(alreadyPaid._sum.amount ?? 0);
+    const remaining = Math.round((totalDue - paidSoFar) * 100) / 100;
+    if (remaining <= 0) return { kind: "fully_paid" as const };
+    if (parsed.data.amount > remaining + 0.000001) return { kind: "exceeds_balance" as const, remaining };
+    const payment = await tx.payrollPayment.create({
+        data: {
+          organizationId: req.organizationId!, payrollRunId: run.id, amount: parsed.data.amount,
+          method: parsed.data.method, reference: parsed.data.reference, paidAt,
+          note: parsed.data.note, recordedById: req.userId!,
+        },
+    });
+    const newPaid = Math.round((paidSoFar + parsed.data.amount) * 100) / 100;
+    await tx.auditLog.create({
+        data: {
+          organizationId: req.organizationId!, userId: req.userId!, action: "PAYROLL_PAYMENT_RECORDED",
+          entityType: "PayrollRun", entityId: run.id,
+          metadata: { paymentId: payment.id, amount: parsed.data.amount, method: parsed.data.method, reference: parsed.data.reference, paidAt: paidAt.toISOString(), totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) },
+        },
+    });
+    return { kind: "recorded" as const, payment, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) };
+  });
+  let outcome: Awaited<ReturnType<typeof createPaymentTransaction>>;
+  try {
+    outcome = await createPaymentTransaction();
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "That payment reference has already been recorded in this workspace." });
+    }
+    throw error;
+  }
+  if (outcome.kind === "run_missing") return res.status(404).json({ success: false, message: "Payroll run not found in this workspace." });
+  if (outcome.kind === "not_approved") return res.status(409).json({ success: false, message: "Only approved payroll runs can have payments reconciled." });
+  if (outcome.kind === "fully_paid") return res.status(409).json({ success: false, message: "This payroll run is already fully reconciled." });
+  if (outcome.kind === "exceeds_balance") return res.status(422).json({ success: false, message: "The payment exceeds the outstanding payroll balance.", remaining: outcome.remaining });
+  if (outcome.kind === "duplicate_reference") return res.status(409).json({ success: false, message: "That payment reference has already been recorded in this workspace." });
+  return res.status(201).json({ success: true, payment: outcome.payment, reconciliation: { totalDue: outcome.totalDue, paidTotal: outcome.paidTotal, outstanding: outcome.remaining, status: outcome.remaining === 0 ? "PAID" : "PARTIALLY_PAID" } });
 }));
 
 app.get("/api/compensation", requireAuth, requireOrganization, requireFeature("payroll", "basic_manual"), asyncRoute(async (req, res) => {
@@ -4579,12 +5198,78 @@ app.post("/api/recruitment/applications", requireAuth, requireOrganization, requ
   }
 }));
 
+
+app.post("/api/recruitment/applications/:applicationId/hire", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can convert an offer into an employee record." });
+  const application = await prisma.jobApplication.findFirst({
+    where: { id: req.params.applicationId, organizationId: req.organizationId! },
+    include: { job: { select: { id: true, title: true, department: true, employmentType: true } } },
+  });
+  if (!application) return res.status(404).json({ success: false, message: "Applicant not found in this workspace." });
+  if (application.employeeId) return res.status(409).json({ success: false, message: "This applicant has already been converted to an employee." });
+  if (application.stage !== "OFFER") return res.status(409).json({ success: false, message: "Move the applicant to Offer before creating an employee record." });
+  const existing = await prisma.employee.findUnique({ where: { organizationId_email: { organizationId: req.organizationId!, email: application.email.toLowerCase() } }, select: { id: true } });
+  if (existing) return res.status(409).json({ success: false, message: "An employee with this email already exists. Review the employee directory before hiring this applicant." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+  if (!subscription) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified." });
+  try {
+    const outcome = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.organizationId! + ":employee-cap"})) IS NULL AS locked`;
+      const lockedSubscription = await tx.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+      if (!lockedSubscription) return { kind: "subscription" as const };
+      if (!lockedSubscription.isGrandfathered && lockedSubscription.plan.maxEmployees !== null) {
+        const used = await tx.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+        if (used >= lockedSubscription.plan.maxEmployees) return { kind: "capacity" as const, limit: lockedSubscription.plan.maxEmployees, used };
+      }
+      const current = await tx.jobApplication.findFirst({ where: { id: application.id, organizationId: req.organizationId!, stage: "OFFER", employeeId: null }, select: { id: true } });
+      if (!current) return { kind: "changed" as const };
+      const startDate = new Date();
+      const employee = await tx.employee.create({ data: {
+        organizationId: req.organizationId!, name: application.fullName, email: application.email.toLowerCase(),
+        phone: application.phone, jobTitle: application.job.title, department: application.job.department,
+        employmentType: application.job.employmentType, employmentStartDate: new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate())),
+      } });
+      await tx.department.upsert({
+        where: { organizationId_name: { organizationId: req.organizationId!, name: employee.department } },
+        create: { organizationId: req.organizationId!, name: employee.department }, update: {},
+      });
+      const linked = await tx.jobApplication.updateMany({
+        where: { id: application.id, organizationId: req.organizationId!, stage: "OFFER", employeeId: null },
+        data: { stage: "HIRED", employeeId: employee.id },
+      });
+      if (linked.count !== 1) throw new Error("APPLICATION_HIRE_CONFLICT");
+      await tx.onboardingTask.createMany({ data: [
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Complete employee details", description: "Review personal, contact and emergency contact information.", createdById: req.userId! },
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Sign employment documents", description: "Upload and acknowledge the employment contract and appointment letter.", createdById: req.userId! },
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Complete workplace orientation", description: "Review workplace policies, safety guidance and team procedures.", createdById: req.userId! },
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Set up tools and access", description: "Coordinate required accounts, equipment and system access.", createdById: req.userId! },
+      ] });
+      await tx.employeeHistory.create({ data: {
+        organizationId: req.organizationId!, employeeId: employee.id, changeType: "HIRED_FROM_RECRUITMENT",
+        summary: "Hired through recruitment: " + application.job.title,
+        details: { applicationId: application.id, jobId: application.job.id, source: application.source },
+        effectiveDate: employee.employmentStartDate!, createdById: req.userId!,
+      } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_CANDIDATE_HIRED", entityType: "JobApplication", entityId: application.id, metadata: { employeeId: employee.id, jobId: application.job.id } } });
+      return { kind: "created" as const, employee };
+    });
+    if (outcome.kind === "subscription") return res.status(503).json({ success: false, message: "Workspace subscription could not be verified." });
+    if (outcome.kind === "capacity") return res.status(402).json({ success: false, code: "PLAN_LIMIT_REACHED", message: "Your plan has reached its active employee limit. Upgrade your subscription to hire this applicant.", limit: outcome.limit, used: outcome.used });
+    if (outcome.kind === "changed") return res.status(409).json({ success: false, message: "This application changed while the hire was being processed. Refresh and try again." });
+    return res.status(201).json({ success: true, employee: outcome.employee, message: "Employee record created and onboarding checklist started." });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "An employee with this email already exists or this applicant has already been hired." });
+    throw error;
+  }
+}));
+
 app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
   if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to update applicants." });
   const parsed = jobApplicationUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a valid applicant stage or notes update." });
-  const existing = await prisma.jobApplication.findFirst({ where: { id: req.params.applicationId, organizationId: req.organizationId! }, select: { id: true, stage: true, jobId: true } });
+  const existing = await prisma.jobApplication.findFirst({ where: { id: req.params.applicationId, organizationId: req.organizationId! }, select: { id: true, stage: true, jobId: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Applicant not found in this workspace." });
+  if (existing.employeeId || existing.stage === "HIRED") return res.status(409).json({ success: false, message: "A hired applicant cannot be moved back through the recruitment pipeline." });
   const application = await prisma.jobApplication.update({
     where: { id: existing.id },
     data: { ...(parsed.data.stage !== undefined ? { stage: parsed.data.stage } : {}), ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}) },
@@ -4873,8 +5558,26 @@ app.patch("/api/timesheets/:timesheetId/review", requireAuth, requireOrganizatio
   const existing = await prisma.timesheet.findFirst({ where: { id: req.params.timesheetId, organizationId: req.organizationId! }, select: { id: true, status: true, employeeId: true } });
   if (!existing) return res.status(404).json({ success: false, message: "Timesheet not found in this workspace." });
   if (!(await managerCanAccessEmployee(req, existing.employeeId))) return res.status(403).json({ success: false, message: "You can only review timesheets for employees in your department." });
+  if (req.role === "MANAGER") {
+    const ownEmployee = await prisma.employee.findFirst({
+      where: { organizationId: req.organizationId!, userId: req.userId! },
+      select: { id: true },
+    });
+    if (ownEmployee?.id === existing.employeeId) {
+      return res.status(403).json({ success: false, message: "Managers cannot review their own timesheets. Ask HR or another authorized manager to review it." });
+    }
+  }
   if (existing.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted timesheets can be reviewed." });
-  const timesheet = await prisma.timesheet.update({ where: { id: existing.id }, data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() }, include: { employee: { select: { id: true, name: true , user: { select: { profileImageData: true } } } } } });
+  const claimed = await prisma.timesheet.updateMany({
+    where: { id: existing.id, organizationId: req.organizationId!, status: "SUBMITTED" },
+    data: { status: parsed.data.status, reviewNote: parsed.data.reviewNote, reviewedById: req.userId!, reviewedAt: new Date() },
+  });
+  if (claimed.count !== 1) return res.status(409).json({ success: false, message: "This timesheet has already been reviewed." });
+  const timesheet = await prisma.timesheet.findFirst({
+    where: { id: existing.id, organizationId: req.organizationId! },
+    include: { employee: { select: { id: true, name: true, user: { select: { profileImageData: true } } } } },
+  });
+  if (!timesheet) throw new Error("TIMESHEET_DISAPPEARED_AFTER_REVIEW");
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: parsed.data.status === "APPROVED" ? "TIMESHEET_APPROVED" : "TIMESHEET_RETURNED", entityType: "Timesheet", entityId: timesheet.id, metadata: { employeeId: existing.employeeId, reviewNote: parsed.data.reviewNote } } });
   const reviewedEmployee = await prisma.employee.findFirst({ where: { id: existing.employeeId, organizationId: req.organizationId! }, select: { userId: true } });
   if (reviewedEmployee?.userId) {

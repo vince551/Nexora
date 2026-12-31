@@ -24,11 +24,13 @@ test("caps NSSF at the 2026 upper earnings limit", () => {
   assert.equal(result.deductions.employeeNssf, 6480);
 });
 
-test("applies the KRA salaried SHIF minimum only below KES 6,000", () => {
+test("applies the KES 300 SHIF minimum until 2.75% of gross exceeds the minimum", () => {
   const belowThreshold = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: 5000 });
-  const atThreshold = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: 6000 });
+  const atSixThousand = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: 6000 });
+  const aboveMinimum = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: 12000 });
   assert.equal(belowThreshold.deductions.shif, 300);
-  assert.equal(atThreshold.deductions.shif, 165);
+  assert.equal(atSixThousand.deductions.shif, 300);
+  assert.equal(aboveMinimum.deductions.shif, 330);
 });
 
 test("calculates SHIF and AHL using their distinct gross-pay bases", () => {
@@ -65,6 +67,6 @@ test("caps declared PAYE deductions at published monthly limits", () => {
 });
 
 test("rejects unsupported periods and invalid amounts rather than applying stale rates", () => {
-  assert.throws(() => calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-01-01", basicSalary: 10000 }), /February through December 2026/);
+  assert.throws(() => calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-01-01", basicSalary: 10000 }), /February 2026 through January 2027/);
   assert.throws(() => calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-02-01", basicSalary: -1 }), /non-negative/);
 });
