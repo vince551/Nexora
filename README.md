@@ -63,6 +63,7 @@ Implemented application modules include:
 - Multi-tenant organization registration, login, session refresh/logout, profile updates, and password changes.
 - Employee directory, department management, secure single-use invitations, employee account linking, and organization-specific role management.
 - Employee offboarding that revokes the employee's membership in the workspace and unlinks the employee record; workspace-owner accounts cannot be terminated through the directory.
+- Employee lifecycle records with tenant-scoped employment change history and a probation review queue for overdue, due-soon (within 30 days), and upcoming reviews; managers see only employees in departments they lead.
 - Attendance recording and employee self-service check-in/check-out.
 - Leave requests, employee cancellation of pending requests, manager/HR review, configurable leave policies, public holiday calendars, and leave-balance summaries.
 - Workspace settings, organization-scoped audit logs, in-app leave notifications, and CSV exports.
