@@ -3999,6 +3999,18 @@ app.post("/api/departments", requireAuth, requireOrganization, asyncRoute(async 
       const created = archived
         ? await tx.department.update({ where: { id: archived.id }, data: { ...parsed.data, archivedAt: null, headEmployeeId: parsed.data.headEmployeeId ?? null } })
         : await tx.department.create({ data: { ...parsed.data, organizationId: req.organizationId!, headEmployeeId: parsed.data.headEmployeeId ?? null } });
+      if (created.headEmployeeId) {
+        const [appointedHead, actor] = await Promise.all([
+          tx.employee.findFirst({ where: { id: created.headEmployeeId, organizationId: req.organizationId! }, select: { userId: true } }),
+          tx.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+        ]);
+        if (appointedHead?.userId) await tx.notification.create({ data: {
+          organizationId: req.organizationId!, userId: appointedHead.userId, type: "DEPARTMENT_HEAD_APPOINTMENT",
+          title: "Congratulations on your appointment!",
+          message: `You have been appointed Head of ${created.name} by ${actor?.name ?? "your workspace administrator"}.`,
+          href: "Departments",
+        } });
+      }
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: archived ? "DEPARTMENT_RESTORED" : "DEPARTMENT_CREATED", entityType: "Department", entityId: created.id } });
       return created;
     });
