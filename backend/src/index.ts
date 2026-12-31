@@ -3345,7 +3345,8 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           if (used >= lockedSubscription.plan.maxEmployees) return { employee: null, capacity: { limit: lockedSubscription.plan.maxEmployees, used }, unverified: false };
         }
       }
-      const offboarding = parsed.data.status === "TERMINATED" && !!existing.userId;
+      const terminating = parsed.data.status === "TERMINATED";
+      const offboarding = terminating && !!existing.userId;
       const updated = await tx.employee.update({
         where: { id: existing.id },
         data: {
@@ -3354,6 +3355,12 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
           ...(offboarding ? { userId: null } : {}),
         },
       });
+      if (terminating) {
+        await tx.employee.updateMany({
+          where: { organizationId: req.organizationId!, managerEmployeeId: existing.id },
+          data: { managerEmployeeId: null },
+        });
+      }
       const historyFields = Object.keys(parsed.data);
       if (historyFields.length > 0) {
         const labels: Record<string, string> = {
@@ -3495,7 +3502,7 @@ async function getManagerEmployeeIds(req: AuthRequest): Promise<string[] | null>
     where: { organizationId: req.organizationId!, department: { in: departments.map(item => item.name) } },
     select: { id: true },
   }) : [];
-  return [...new Set([...directReports.map(employee => employee.id), ...employees.map(employee => employee.id)])];
+  return [...new Set([...(ownEmployee ? [ownEmployee.id] : []), ...directReports.map(employee => employee.id), ...employees.map(employee => employee.id)])];
 }
 
 async function managerCanAccessEmployee(req: AuthRequest, employeeId: string) {
