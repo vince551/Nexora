@@ -16,6 +16,8 @@ function AuthScreen({ children }: Props) {
   const verificationToken = new URLSearchParams(window.location.search).get("token") ?? "";
   const isJoinPath = window.location.pathname === "/join";
   const isVerifyPath = window.location.pathname === "/join/verify";
+  const isResetPath = window.location.pathname === "/reset-password";
+  const resetToken = new URLSearchParams(window.location.search).get("token") ?? "";
   const [mode, setMode] = useState<"signin" | "signup" | "invite" | "join">(invitationToken ? "invite" : isJoinPath ? "join" : "signin");
   const [name, setName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
@@ -94,6 +96,7 @@ function AuthScreen({ children }: Props) {
       <small>Preparing your workspace</small>
     </div>
   </main>;
+  if (isResetPath) return <PasswordResetScreen token={resetToken}/>;
   if (user && invitationToken && !isVerifyPath) return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">EMPLOYEE INVITATION</span><h1>Join your team.</h1><p>You are signed in as {user.email}. Accept this invitation only if this is the email address registered for the employee record.</p>{error && <div className="auth-message error" role="alert">{error}</div>}<button className="auth-submit" disabled={busy} onClick={async()=>{setError("");setBusy(true);try{await acceptExistingInvitation(invitationToken);window.history.replaceState({}, "", window.location.pathname);}catch(cause){setError(cause instanceof Error?cause.message:"Could not accept this invitation.");}finally{setBusy(false);}}}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Accepting invitation…":"Accept invitation"}</span></button><button className="auth-switch" onClick={()=>void logout()}>Sign out and use a different account</button></section></main>;
   if (isVerifyPath) return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">EMPLOYEE EMAIL VERIFICATION</span><h1>{joinMessage ? "Email verified." : error ? "Verification unavailable." : "Verifying your email…"}</h1><p>{joinMessage || error || "Please wait while Nexora verifies your work email address."}</p><button className="auth-submit" onClick={() => window.location.assign("/")}>Continue to Nexora sign in</button></section></main>;
   if (user && activeOrganization) return <Fragment key={activeOrganization.id}>{children}</Fragment>;
@@ -117,6 +120,7 @@ function AuthScreen({ children }: Props) {
       <button className="auth-submit" type="submit" disabled={busy || (mode === "join" && (!joinCode.trim() || joinChecking || !!joinMessage))}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Please wait…":mode==="invite"?"Create employee account":mode==="join"?"Request employee access":mode==="signup"?"Create account & workspace":"Sign in securely"}</span></button>
     </form>
     {mode !== "invite" && mode !== "join" && <div className="auth-switch">{mode==="signin"?"New to Nexora?":"Already have an account?"} <button onClick={()=>{setError("");setMode(mode==="signin"?"signup":"signin")}}>{mode==="signin"?"Create an account":"Sign in"}</button></div>}
+    {mode === "signin" && <div className="auth-switch"><button onClick={async()=>{const resetEmail=window.prompt("Enter the email address on your Nexora account");if(!resetEmail)return;setError("");try{const result=await apiRequest<{message:string}>("/api/auth/password-reset/request",{method:"POST",body:JSON.stringify({email:resetEmail.trim()})});window.alert(result.message);}catch(cause){setError(cause instanceof Error?cause.message:"Could not request a password reset.");}}}>Forgot password?</button></div>}
     {mode === "signin" && <div className="auth-switch">Joining an existing workplace? <button onClick={()=>{setError("");setMode("join")}}>Join an organisation</button></div>}
     {mode === "join" && <div className="auth-switch">Already have a Nexora account? <button onClick={()=>{setError("");setMode("signin")}}>Sign in instead</button></div>}
     {mode === "invite" && <div className="auth-switch">Already have a Nexora account? <button onClick={()=>{setError("");setMode("signin")}}>Sign in to accept this invitation</button></div>}
@@ -124,6 +128,29 @@ function AuthScreen({ children }: Props) {
     {mode === "join" && <div className="auth-foot"><ShieldCheck size={14}/> Work email verification and HR approval are required. Use your existing Nexora password if you already have an account.</div>}
     <a className="auth-channel-link" href="https://whatsapp.com/channel/0029VbDkxZqCHDyeqVUgsE1q" target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/><span><strong>Join Nexora on WhatsApp</strong><small>Join our official channel for product news, launches and service updates</small></span><ArrowRight size={15}/></a>
     <div className="auth-foot"><ShieldCheck size={14}/> Organization ownership is assigned by the server.</div>
+  </section></main>;
+}
+
+
+function PasswordResetScreen({ token }: { token: string }) {
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setMessage("");
+    if (!token) { setError("This reset link is missing its token. Request a new link."); return; }
+    if (password !== confirmPassword) { setError("The passwords do not match."); return; }
+    setBusy(true);
+    try { const result = await apiRequest<{message:string}>("/api/auth/password-reset/confirm",{method:"POST",body:JSON.stringify({token,password})}); setMessage(result.message); }
+    catch(cause) { setError(cause instanceof Error?cause.message:"The password could not be changed."); }
+    finally { setBusy(false); }
+  }
+  return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">ACCOUNT SECURITY</span><h1>Choose a new password.</h1><p>Use at least 10 characters. Changing your password signs out other active sessions.</p>
+    {error && <div className="auth-message error" role="alert">{error}</div>}{message && <div className="auth-message success" role="status">{message}</div>}
+    {!message && <form onSubmit={submit}><label>New password<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="new-password" minLength={10} maxLength={128} required/></label><label>Confirm new password<input type="password" value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={10} maxLength={128} required/></label><button className="auth-submit" type="submit" disabled={busy || !token}>{busy?<LoaderCircle size={17} className="spin"/>:<ShieldCheck size={17}/>}<span>{busy?"Updating password…":"Update password"}</span></button></form>}
+    {message && <button className="auth-submit" onClick={()=>window.location.assign("/")}>Return to sign in</button>}
   </section></main>;
 }
 
