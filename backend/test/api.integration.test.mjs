@@ -2552,3 +2552,50 @@ test("probation unsuccessful outcome requires a reason and closes the review que
   const queue = await api("/api/employees/probation", { token: owner.token, organizationId: owner.organizationId });
   assert.ok(!queue.data.reviews.some(item => item.id === employee.id));
 });
+
+
+test("managers cannot approve their own timesheets and concurrent reviews are single-winner", async () => {
+  const manager = await register("timesheet-segregation-manager");
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "MANAGER" },
+  });
+  const professionalPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "professional" } });
+  assert.ok(professionalPlan);
+  await prisma.organizationSubscription.update({
+    where: { organizationId: manager.organizationId },
+    data: { planId: professionalPlan.id },
+  });
+  const managerEmployee = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, userId: manager.userId, name: "Timesheet Manager", email: "timesheet-manager@example.test", jobTitle: "Team Lead", department: "Operations" },
+  });
+  const directReport = await prisma.employee.create({
+    data: { organizationId: manager.organizationId, name: "Timesheet Direct Report", email: "timesheet-report@example.test", jobTitle: "Officer", department: "Operations", managerEmployeeId: managerEmployee.id },
+  });
+  const ownTimesheet = await prisma.timesheet.create({
+    data: { organizationId: manager.organizationId, employeeId: managerEmployee.id, periodStart: new Date("2026-12-07T00:00:00.000Z"), periodEnd: new Date("2026-12-13T00:00:00.000Z"), status: "SUBMITTED", submittedAt: new Date() },
+  });
+  const selfReview = await api(`/api/timesheets/${ownTimesheet.id}/review`, {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "" },
+  });
+  assert.equal(selfReview.response.status, 403, "Managers must not approve their own timesheets.");
+  const ownAfterAttempt = await prisma.timesheet.findUnique({ where: { id: ownTimesheet.id }, select: { status: true } });
+  assert.equal(ownAfterAttempt.status, "SUBMITTED", "A rejected self-review must leave the timesheet pending review.");
+
+  const reportTimesheet = await prisma.timesheet.create({
+    data: { organizationId: manager.organizationId, employeeId: directReport.id, periodStart: new Date("2026-12-14T00:00:00.000Z"), periodEnd: new Date("2026-12-20T00:00:00.000Z"), status: "SUBMITTED", submittedAt: new Date() },
+  });
+  const reviewAttempts = await Promise.all([
+    api(`/api/timesheets/${reportTimesheet.id}/review`, {
+      token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+      body: { status: "APPROVED", reviewNote: "" },
+    }),
+    api(`/api/timesheets/${reportTimesheet.id}/review`, {
+      token: manager.token, organizationId: manager.organizationId, method: "PATCH",
+      body: { status: "REJECTED", reviewNote: "Please correct the recorded hours." },
+    }),
+  ]);
+  assert.deepEqual(reviewAttempts.map(item => item.response.status).sort(), [200, 409],
+    "Only one concurrent review may claim a submitted timesheet.");
+});
