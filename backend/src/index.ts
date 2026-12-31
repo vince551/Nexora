@@ -2870,6 +2870,56 @@ app.patch("/api/offboarding-cases/:caseId", requireAuth, requireOrganization, re
   return res.json({ success: true, offboardingCase: outcome.record });
 }));
 
+app.post("/api/offboarding-cases/:caseId/finalize", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can finalize an employee exit." });
+  const outcome = await prisma.$transaction(async tx => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "OffboardingCase" WHERE "id" = ${req.params.caseId} AND "organizationId" = ${req.organizationId!} FOR UPDATE`;
+    const record = await tx.offboardingCase.findFirst({
+      where: { id: req.params.caseId, organizationId: req.organizationId! },
+      include: { employee: { select: { id: true, name: true, status: true, userId: true } }, tasks: { select: { status: true } } },
+    });
+    if (!record) return { kind: "missing" as const };
+    if (record.status !== "COMPLETED" || record.tasks.some(task => task.status !== "COMPLETED")) return { kind: "clearance" as const };
+    const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+    if (record.lastWorkingDay > today) return { kind: "early" as const, lastWorkingDay: record.lastWorkingDay };
+    if (record.employee.status === "TERMINATED") return { kind: "already" as const };
+    if (record.employee.userId) {
+      const membership = await tx.membership.findUnique({ where: { userId_organizationId: { userId: record.employee.userId, organizationId: req.organizationId! } }, select: { role: true } });
+      if (membership?.role === "OWNER") return { kind: "owner" as const };
+    }
+    const terminated = await tx.employee.update({ where: { id: record.employee.id }, data: { status: "TERMINATED", ...(record.employee.userId ? { userId: null } : {}) } });
+    const reports = await tx.employee.findMany({ where: { organizationId: req.organizationId!, managerEmployeeId: record.employee.id }, select: { id: true } });
+    if (reports.length) {
+      await tx.employee.updateMany({ where: { organizationId: req.organizationId!, managerEmployeeId: record.employee.id }, data: { managerEmployeeId: null } });
+      await tx.employeeHistory.createMany({ data: reports.map(report => ({
+        organizationId: req.organizationId!, employeeId: report.id, changeType: "REPORTING_LINE_UPDATE",
+        summary: "Reporting manager removed because the manager was offboarded",
+        details: { previousManagerEmployeeId: record.employee.id, managerEmployeeId: null },
+        effectiveDate: record.lastWorkingDay, createdById: req.userId!,
+      })) });
+    }
+    if (record.employee.userId) await tx.membership.deleteMany({ where: { userId: record.employee.userId, organizationId: req.organizationId! } });
+    await tx.employeeHistory.create({ data: {
+      organizationId: req.organizationId!, employeeId: record.employee.id, changeType: "OFFBOARDING",
+      summary: "Employee exit finalized and workspace access revoked",
+      details: { offboardingCaseId: record.id, lastWorkingDay: record.lastWorkingDay.toISOString().slice(0, 10), reason: record.reason },
+      effectiveDate: record.lastWorkingDay, createdById: req.userId!,
+    } });
+    await tx.auditLog.create({ data: {
+      organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_OFFBOARDED",
+      entityType: "Employee", entityId: record.employee.id,
+      metadata: { offboardingCaseId: record.id, workspaceAccessRevoked: Boolean(record.employee.userId), lastWorkingDay: record.lastWorkingDay.toISOString().slice(0, 10) },
+    } });
+    return { kind: "finalized" as const, employee: terminated };
+  });
+  if (outcome.kind === "missing") return res.status(404).json({ success: false, message: "Offboarding case not found." });
+  if (outcome.kind === "clearance") return res.status(409).json({ success: false, message: "Complete and close every clearance task before finalizing this exit." });
+  if (outcome.kind === "early") return res.status(409).json({ success: false, message: "The employee's last working day has not arrived yet.", lastWorkingDay: outcome.lastWorkingDay.toISOString().slice(0, 10) });
+  if (outcome.kind === "already") return res.status(409).json({ success: false, message: "This employee has already been terminated." });
+  if (outcome.kind === "owner") return res.status(409).json({ success: false, message: "Transfer workspace ownership before finalizing this employee's exit." });
+  return res.json({ success: true, employee: outcome.employee, message: "Employee exit finalized and workspace access revoked." });
+}));
+
 app.patch("/api/offboarding-tasks/:taskId", requireAuth, requireOrganization, requireFeature("offboarding"), asyncRoute(async (req, res) => {
   if (!["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR and managers can update clearance tasks." });
   const parsed = offboardingTaskUpdateSchema.safeParse(req.body);
@@ -2961,6 +3011,21 @@ app.patch("/api/onboarding-tasks/:taskId", requireAuth, requireOrganization, req
       include: { employee: { select: { id: true, name: true, email: true, jobTitle: true, department: true , user: { select: { profileImageData: true } } } } },
     });
     await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "ONBOARDING_TASK_UPDATED", entityType: "OnboardingTask", entityId: task.id, metadata: { previousStatus: existing.status, status: task.status } } });
+    const progress = await tx.onboardingTask.groupBy({ by: ["status"], where: { organizationId: req.organizationId!, employeeId: task.employeeId }, _count: { _all: true } });
+    const totalTasks = progress.reduce((sum, row) => sum + row._count._all, 0);
+    const incompleteTasks = progress.filter(row => row.status !== "COMPLETED").reduce((sum, row) => sum + row._count._all, 0);
+    if (totalTasks > 0 && incompleteTasks === 0) {
+      const priorCompletion = await tx.employeeHistory.findFirst({ where: { organizationId: req.organizationId!, employeeId: task.employeeId, changeType: "ONBOARDING_COMPLETED" }, select: { id: true } });
+      if (!priorCompletion) {
+        await tx.employeeHistory.create({ data: {
+          organizationId: req.organizationId!, employeeId: task.employeeId, changeType: "ONBOARDING_COMPLETED",
+          summary: "Employee completed all assigned onboarding tasks",
+          details: { completedTaskCount: totalTasks },
+          effectiveDate: new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z"), createdById: req.userId!,
+        } });
+        await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_ONBOARDING_COMPLETED", entityType: "Employee", entityId: task.employeeId, metadata: { completedTaskCount: totalTasks } } });
+      }
+    }
     return task;
   });
   return res.json({ success: true, task: updated });
