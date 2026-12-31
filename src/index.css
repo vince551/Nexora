@@ -3327,3 +3327,7 @@ table thead th,
 .promotion-modal-details svg{flex:none;color:#34d399}
 .promotion-modal-acknowledge{width:100%;justify-content:center;min-height:46px}
 @media(max-width:480px){.promotion-modal{padding:28px 20px 22px;border-radius:20px}.promotion-modal h2{font-size:22px}}
+
+.join-link-card{margin-top:18px;padding:16px;border:1px solid var(--border,#dbe3ed);border-radius:14px;background:var(--surface,#fff)}
+.join-link-card>div{display:flex;gap:10px;margin:8px 0;align-items:center}.join-link-card input{flex:1;min-width:0}.join-link-card small{display:block;color:var(--muted,#64748b)}
+@media(max-width:640px){.join-link-card>div{flex-direction:column;align-items:stretch}}
