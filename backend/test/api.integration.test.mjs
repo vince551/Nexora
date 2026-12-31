@@ -1501,8 +1501,46 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const ownerCompletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
   assert.equal(ownerCompletesTask.response.status, 200);
   assert.ok(ownerCompletesTask.data.task.completedAt);
+  const onboardingCompletion = await prisma.employeeHistory.findFirst({ where: { organizationId: tenantA.organizationId, employeeId: employeeA.data.employee.id, changeType: "ONBOARDING_COMPLETED" } });
+  assert.ok(onboardingCompletion, "Completing the final onboarding task records the lifecycle milestone in employee history.");
+  const onboardingCompletionAudit = await prisma.auditLog.findFirst({ where: { organizationId: tenantA.organizationId, entityType: "Employee", entityId: employeeA.data.employee.id, action: "EMPLOYEE_ONBOARDING_COMPLETED" } });
+  assert.ok(onboardingCompletionAudit);
   const ownerDeletesTask = await api(`/api/onboarding-tasks/${onboardingTask.data.task.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
   assert.equal(ownerDeletesTask.response.status, 200);
+
+  const lifecycleEmployee = await api("/api/employees", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { name: "Lifecycle Exit Employee", email: "lifecycle-exit@nexora.test", jobTitle: "Coordinator", department: "Operations" },
+  });
+  assert.equal(lifecycleEmployee.response.status, 201, JSON.stringify(lifecycleEmployee.data));
+  const futureLastDay = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const lifecycleCase = await api("/api/offboarding-cases", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { employeeId: lifecycleEmployee.data.employee.id, lastWorkingDay: futureLastDay, reason: "Lifecycle integration test", tasks: [{ title: "Return equipment", description: "Return assigned company equipment." }] },
+  });
+  assert.equal(lifecycleCase.response.status, 201, JSON.stringify(lifecycleCase.data));
+  const lifecycleCaseId = lifecycleCase.data.offboardingCase.id;
+  const lifecycleTaskId = lifecycleCase.data.offboardingCase.tasks[0].id;
+  const finalizeBeforeClearance = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(finalizeBeforeClearance.response.status, 409);
+  const completeLifecycleTask = await api(`/api/offboarding-tasks/${lifecycleTaskId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
+  assert.equal(completeLifecycleTask.response.status, 200);
+  const closeLifecycleCase = await api(`/api/offboarding-cases/${lifecycleCaseId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "COMPLETED" } });
+  assert.equal(closeLifecycleCase.response.status, 200);
+  const earlyFinalize = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(earlyFinalize.response.status, 409, "A future-dated employee must retain workspace access until their last working day.");
+  const pastLastDay = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const adjustLastDay = await api(`/api/offboarding-cases/${lifecycleCaseId}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { lastWorkingDay: pastLastDay } });
+  assert.equal(adjustLastDay.response.status, 200);
+  const finalizeLifecycle = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(finalizeLifecycle.response.status, 200, JSON.stringify(finalizeLifecycle.data));
+  assert.equal(finalizeLifecycle.data.employee.status, "TERMINATED");
+  const lifecycleHistory = await prisma.employeeHistory.findFirst({ where: { organizationId: tenantA.organizationId, employeeId: lifecycleEmployee.data.employee.id, changeType: "OFFBOARDING" } });
+  assert.ok(lifecycleHistory);
+  const lifecycleAudit = await prisma.auditLog.findFirst({ where: { organizationId: tenantA.organizationId, entityType: "Employee", entityId: lifecycleEmployee.data.employee.id, action: "EMPLOYEE_OFFBOARDED" } });
+  assert.ok(lifecycleAudit);
+  const duplicateFinalize = await api(`/api/offboarding-cases/${lifecycleCaseId}/finalize`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(duplicateFinalize.response.status, 409);
 
   const documentId = documentA.data.document.id;
   const ownerDocumentDownload = await api(`/api/documents/${documentId}/download`, { token: tenantA.token, organizationId: tenantA.organizationId });
