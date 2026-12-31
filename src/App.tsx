@@ -510,7 +510,7 @@ export default function App() {
     setEmployeeImportBusy(true);
     let created = 0; const failures: string[] = [];
     try {
-      const lines = (await file.text()).replace(/^\\uFEFF/, "").split(/\\r?\\n/).filter(line => line.trim());
+      const lines = (await file.text()).replace(/^\uFEFF/, "").split(/\r?\n/).filter(line => line.trim());
       if (lines.length < 2) throw new Error("The CSV must contain a header row and at least one employee.");
       const headers = parseEmployeeCsvLine(lines[0]).map(value => value.toLowerCase().replace(/\\s+/g, ""));
       const required = ["name", "email", "jobtitle", "department"];
