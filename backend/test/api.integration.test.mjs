@@ -2308,6 +2308,17 @@ test("employee reporting lines are tenant-scoped, cycle-safe, and grant managers
   assert.equal(scopedEmployees.response.status, 200, JSON.stringify(scopedEmployees.data));
   assert.ok(scopedEmployees.data.employees.some(item => item.id === directReport.id),
     "Managers must see direct reports even when they lead a different department.");
+
+  await prisma.membership.update({
+    where: { userId_organizationId: { userId: manager.userId, organizationId: manager.organizationId } },
+    data: { role: "HR_MANAGER" },
+  });
+  const terminateManager = await api("/api/employees/" + managerEmployee.id, {
+    token: manager.token, organizationId: manager.organizationId, method: "PATCH", body: { status: "TERMINATED" },
+  });
+  assert.equal(terminateManager.response.status, 200, JSON.stringify(terminateManager.data));
+  const detachedReport = await prisma.employee.findUnique({ where: { id: directReport.id }, select: { managerEmployeeId: true } });
+  assert.equal(detachedReport.managerEmployeeId, null, "Terminating a manager must detach direct reports from the inactive manager.");
 });
 
 test("employee profile updates are retained in tenant-scoped employment history", async () => {
