@@ -1184,7 +1184,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
     method: "PATCH",
     body: { role: "EMPLOYEE" },
   });
-  assert.equal(adminCannotDemoteHr.response.status, 403, "Administrators cannot change HR manager memberships.");
+  assert.equal(adminCannotDemoteHr.response.status, 200, "Administrators may appoint or remove HR manager access.");
+  assert.equal(adminCannotDemoteHr.data.role, "EMPLOYEE");
 
   const starterAssets = await api("/api/assets", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(starterAssets.response.status, 403, "Starter does not include asset management.");
