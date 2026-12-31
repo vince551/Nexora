@@ -4152,7 +4152,7 @@ app.post("/api/employee-join/request", authLimiter, asyncRoute(async (req, res) 
   const email = parsed.data.email.toLowerCase();
   const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(parsed.data.code) }, select: { id: true, name: true, employeeJoinEnabled: true, isSuspended: true } });
   if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
-  const employee = await prisma.employee.findFirst({ where: { organizationId: organization.id, email, status: { not: "TERMINATED" } }, select: { id: true, userId: true, name: true } });
+  const employee = await prisma.employee.findFirst({ where: { organizationId: organization.id, email, status: { in: ["ACTIVE", "ON_LEAVE"] } }, select: { id: true, userId: true, name: true } });
   if (!employee || employee.userId) return res.status(400).json({ success: false, message: "We could not match this email to an available employee record. Please contact your HR team." });
   const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (!existingUser && !parsed.data.password) return res.status(400).json({ success: false, message: "Create a password for your new Nexora account." });
@@ -4207,12 +4207,13 @@ app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganiza
   if (!request) return res.status(404).json({ success: false, message: "Verified pending request not found." });
   if (parsed.data.decision === "REJECT") {
     await prisma.$transaction(async tx => {
-      await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { status: "REJECTED", reviewedAt: new Date(), reviewedById: req.userId } });
+      await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { status: "REJECTED", passwordHash: null, reviewedAt: new Date(), reviewedById: req.userId } });
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_REJECTED", entityType: "EmployeeJoinRequest", entityId: request.id } });
     });
     return res.json({ success: true, status: "REJECTED" });
   }
   if (request.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
+  if (request.employee.email.toLowerCase() !== request.email.toLowerCase() || ["TERMINATED", "INACTIVE"].includes(request.employee.status)) return res.status(409).json({ success: false, message: "The employee record has changed since this request was submitted. Ask HR to review the employee record and try again." });
   const existingUser = await prisma.user.findUnique({ where: { email: request.email }, select: { id: true, name: true } });
   if (!existingUser && !request.passwordHash) return res.status(409).json({ success: false, message: "No account credentials were supplied. Ask the employee to submit a new request." });
   try {
@@ -4220,8 +4221,9 @@ app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganiza
       const claimed = await tx.employeeJoinRequest.updateMany({ where: { id: request.id, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, data: { status: "APPROVED", reviewedAt: new Date(), reviewedById: req.userId } });
       if (claimed.count !== 1) throw new Error("JOIN_REQUEST_CLAIM_FAILED");
       const user = existingUser ?? await tx.user.create({ data: { name: request.name, email: request.email, passwordHash: request.passwordHash!, emailVerified: request.emailVerifiedAt } });
-      const linked = await tx.employee.updateMany({ where: { id: request.employeeId, organizationId: req.organizationId!, userId: null, status: { not: "TERMINATED" } }, data: { userId: user.id } });
+      const linked = await tx.employee.updateMany({ where: { id: request.employeeId, organizationId: req.organizationId!, email: request.email, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } }, data: { userId: user.id } });
       if (linked.count !== 1) throw new Error("JOIN_EMPLOYEE_LINK_FAILED");
+      await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { passwordHash: null } });
       await tx.membership.upsert({ where: { userId_organizationId: { userId: user.id, organizationId: req.organizationId! } }, create: { userId: user.id, organizationId: req.organizationId!, role: "EMPLOYEE" }, update: {} });
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_JOIN_REQUEST_APPROVED", entityType: "Employee", entityId: request.employeeId, metadata: { requestId: request.id, userId: user.id } } });
     });
