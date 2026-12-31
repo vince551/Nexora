@@ -144,7 +144,7 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
     if (!window.confirm("Create an employee record for " + application.fullName + " and start their onboarding checklist?")) return;
     setSaving(true); setNotice("");
     try {
-      const result = await apiRequest<{ employee: { id: string } }>("/api/recruitment/applications/" + application.id + "/hire", { method: "POST" }, organizationId);
+      await apiRequest("/api/recruitment/applications/" + application.id + "/hire", { method: "POST" }, organizationId);
       setNotice(application.fullName + " was added to the employee directory and their onboarding checklist was created.");
       await loadData();
     } catch (error) { setNotice(error instanceof Error ? error.message : "The applicant could not be converted to an employee."); }
