@@ -4314,7 +4314,7 @@ app.get("/api/leave-balances", requireAuth, requireOrganization, requireFeature(
     prisma.leavePolicy.findMany({ where: { organizationId: req.organizationId! }, orderBy: { type: "asc" } }),
     prisma.publicHoliday.findMany({ where: { organizationId: req.organizationId!, date: { gte: yearStart, lt: yearEnd } }, select: { date: true } }),
     prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "APPROVED", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
-    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
+    prisma.leaveRequest.findMany({ where: { organizationId: req.organizationId!, status: "PENDING", startDate: { lt: yearEnd }, endDate: { gte: yearStart }, ...(req.role === "EMPLOYEE" ? { employeeId: ownEmployee!.id } : req.role === "MANAGER" ? { employeeId: { in: managerEmployeeIds ?? [] } } : {}) }, select: { employeeId: true, type: true, startDate: true, endDate: true } }),
   ]);
   const holidayKeys = new Set(holidays.map(item => item.date.toISOString().slice(0, 10)));
   const totals = (items: typeof approved) => {
