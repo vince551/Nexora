@@ -2645,6 +2645,9 @@ test("managers cannot approve their own timesheets and concurrent reviews are si
 
 test("payroll payment reconciliation is approved-run-only, tenant-scoped, reference-unique and balance-safe", async () => {
   const owner = await register("payroll-reconcile-owner");
+  const starterPlan = await prisma.subscriptionPlan.findUnique({ where: { code: "starter" } });
+  assert.ok(starterPlan, "Starter plan must exist for payroll reconciliation tests.");
+  await prisma.organizationSubscription.update({ where: { organizationId: owner.organizationId }, data: { planId: starterPlan.id } });
   const approver = await register("payroll-reconcile-approver");
   const employeeUser = await register("payroll-reconcile-employee");
   const outsider = await register("payroll-reconcile-outsider");
