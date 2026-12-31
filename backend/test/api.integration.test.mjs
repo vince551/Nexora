@@ -950,6 +950,25 @@ test("health check, request protections, tenant isolation, asset custody and rol
   });
   assert.equal(hrCannotPromoteToHrManager.response.status, 403, "HR managers cannot grant privileged HR roles.");
 
+  const managerReviewer = await register("leave-manager-reviewer");
+  await prisma.membership.create({
+    data: { userId: managerReviewer.userId, organizationId: tenantA.organizationId, role: "MANAGER" },
+  });
+  const managerReviewerEmployee = await prisma.employee.create({
+    data: { organizationId: tenantA.organizationId, name: "Leave Manager Reviewer", email: "leave-manager-reviewer@nexora.test", jobTitle: "Team Manager", department: "Operations", userId: managerReviewer.userId },
+  });
+  const managersOwnLeave = await prisma.leaveRequest.create({
+    data: { organizationId: tenantA.organizationId, employeeId: managerReviewerEmployee.id, type: "PERSONAL", startDate: new Date("2026-12-15"), endDate: new Date("2026-12-16"), reason: "Manager personal leave" },
+  });
+  const managerSelfReview = await api(`/api/leave-requests/${managersOwnLeave.id}/review`, {
+    token: managerReviewer.token,
+    organizationId: tenantA.organizationId,
+    method: "PATCH",
+    body: { status: "APPROVED", reviewNote: "Self approval attempt" },
+  });
+  assert.equal(managerSelfReview.response.status, 403, "Managers must not approve their own leave requests.");
+  assert.equal((await prisma.leaveRequest.findUnique({ where: { id: managersOwnLeave.id } })).status, "PENDING");
+
   const leaveForReviewRace = await prisma.leaveRequest.create({
     data: {
       organizationId: tenantA.organizationId,
