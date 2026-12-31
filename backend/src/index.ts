@@ -3513,6 +3513,43 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
 
 
 
+// Contract lifecycle queue: expose upcoming and overdue end dates without
+// allowing managers to inspect employees outside their reporting scope.
+app.get("/api/employees/contract-renewals", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!req.role || !(["OWNER", "ADMIN", "HR_MANAGER", "MANAGER"] as MembershipRole[]).includes(req.role)) {
+    return res.status(403).json({ success: false, message: "You do not have permission to view contract renewals." });
+  }
+  const managerEmployeeIds = req.role === "MANAGER" ? await getManagerEmployeeIds(req) : null;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const horizon = new Date(today);
+  horizon.setUTCDate(horizon.getUTCDate() + 90);
+  const employees = await prisma.employee.findMany({
+    where: {
+      organizationId: req.organizationId!,
+      status: { not: "TERMINATED" },
+      contractEndDate: { not: null, lte: horizon },
+      ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}),
+    },
+    select: {
+      id: true, name: true, email: true, jobTitle: true, department: true,
+      employmentType: true, employmentStartDate: true, contractEndDate: true,
+      manager: { select: { id: true, name: true } },
+    },
+    orderBy: [{ contractEndDate: "asc" }, { name: "asc" }],
+    take: 200,
+  });
+  const renewals = employees.map(employee => {
+    const daysUntilExpiry = Math.round((employee.contractEndDate!.getTime() - today.getTime()) / 86400000);
+    return {
+      ...employee,
+      daysUntilExpiry,
+      renewalStatus: daysUntilExpiry < 0 ? "OVERDUE" : daysUntilExpiry <= 30 ? "DUE_SOON" : "UPCOMING",
+    };
+  });
+  return res.json({ success: true, renewals, horizonDays: 90 });
+}));
+
 const probationDecisionSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("CONFIRMED"), reason: z.string().trim().max(1000).optional().default("") }),
   z.object({ outcome: z.literal("EXTENDED"), probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date."), reason: z.string().trim().min(5).max(1000) }),
