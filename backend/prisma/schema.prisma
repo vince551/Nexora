@@ -152,6 +152,12 @@ model Employee {
   email          String
   jobTitle       String
   department     String         @default("Unassigned")
+  phone          String         @default("")
+  workLocation   String         @default("")
+  employmentType String         @default("FULL_TIME")
+  employmentStartDate DateTime? @db.Date
+  contractEndDate DateTime?     @db.Date
+  probationEndDate DateTime?    @db.Date
   status         EmployeeStatus @default(ACTIVE)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
