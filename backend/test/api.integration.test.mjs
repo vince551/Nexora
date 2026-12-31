@@ -661,15 +661,17 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(pendingJoin.response.status, 201);
   const pendingJoinRecord = await prisma.employeeJoinRequest.findUnique({ where: { id: pendingJoin.data.requestId } });
   assert.equal(pendingJoinRecord.status, "PENDING_VERIFICATION");
+  const unverifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.equal(unverifiedQueue.response.status, 200);
+  assert.ok(!unverifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id), "Unverified applicants must not enter the HR queue.");
   const pendingVerificationToken = new URL(pendingJoin.data.verificationUrl).searchParams.get("token");
   const concurrentVerifications = await Promise.all([
     api("/api/employee-join/verify?token=" + encodeURIComponent(pendingVerificationToken)),
     api("/api/employee-join/verify?token=" + encodeURIComponent(pendingVerificationToken)),
   ]);
   assert.deepEqual(concurrentVerifications.map(result => result.response.status).sort(), [200, 409], "Only one concurrent email verification can consume a one-time token.");
-  const unverifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(unverifiedQueue.response.status, 200);
-  assert.ok(!unverifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id));
+  const verifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
+  assert.ok(verifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id), "A verified applicant becomes visible for HR approval.");
   const crossTenantJoinDecision = await api("/api/employee-join/requests/" + pendingJoinRecord.id, {
     token: tenantB.token, organizationId: tenantB.organizationId, method: "PATCH", body: { decision: "APPROVE" },
   });
