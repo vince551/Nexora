@@ -18,7 +18,7 @@ function urlBase64ToUint8Array(value: string): Uint8Array {
   return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
 }
 
-type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; profileImageData?: string | null; accountLinked?: boolean; accountRole?: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null };
+type Person = { id?: string; name: string; email?: string; role: string; department: string; status: string; initials: string; color: string; profileImageData?: string | null; accountLinked?: boolean; accountRole?: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null; managerEmployeeId?: string | null; managerName?: string | null };
 
 const DEPARTMENT_ALIASES: Record<string, string> = {
   hr: "Human Resources", "human resources": "Human Resources", "human resource": "Human Resources",
@@ -213,6 +213,7 @@ export default function App() {
   const [editStartDate, setEditStartDate] = useState("");
   const [editContractEndDate, setEditContractEndDate] = useState("");
   const [editProbationEndDate, setEditProbationEndDate] = useState("");
+  const [editManagerId, setEditManagerId] = useState("");
   const [employeeSaving, setEmployeeSaving] = useState(false);
   const [managedDepartments, setManagedDepartments] = useState<Department[]>([]);
   const [departmentLoading, setDepartmentLoading] = useState(false);
@@ -332,6 +333,7 @@ export default function App() {
   const [employmentStartDate, setEmploymentStartDate] = useState("");
   const [contractEndDate, setContractEndDate] = useState("");
   const [probationEndDate, setProbationEndDate] = useState("");
+  const [employeeManagerId, setEmployeeManagerId] = useState("");
   const [offboardingCases, setOffboardingCases] = useState<OffboardingCase[]>([]);
   const [offboardingLoading, setOffboardingLoading] = useState(false);
   const [offboardingSaving, setOffboardingSaving] = useState(false);
@@ -550,7 +552,7 @@ export default function App() {
       if (!activeOrganization?.id) { setCustomPeople([]); setEmployeeLoading(false); return; }
       setEmployeeLoading(true);
       try {
-        const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
+        const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null; managerEmployeeId?: string | null; manager?: { id: string; name: string; jobTitle: string } | null; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
         if (cancelled) return;
         const loaded: Person[] = result.employees.map((record) => {
           const classification = normalizeEmployeeClassification(record.jobTitle, record.department);
@@ -559,7 +561,7 @@ export default function App() {
           department: classification.department,
           status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
           initials: record.name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase(),
-          color: "blue", profileImageData: record.user?.profileImageData ?? null, accountLinked: !!record.user, accountRole: record.user?.memberships?.[0]?.role,
+          color: "blue", profileImageData: record.user?.profileImageData ?? null, accountLinked: !!record.user, accountRole: record.user?.memberships?.[0]?.role, phone: record.phone, workLocation: record.workLocation, employmentType: record.employmentType, employmentStartDate: record.employmentStartDate, contractEndDate: record.contractEndDate, probationEndDate: record.probationEndDate, managerEmployeeId: record.managerEmployeeId ?? null, managerName: record.manager?.name ?? null,
           };
         });
         setCustomPeople(loaded);
@@ -1778,11 +1780,11 @@ export default function App() {
     try {
       const result = await apiRequest<{ employee: { id: string } }>("/api/employees", {
         method: "POST",
-        body: JSON.stringify({ name: fullName, email: email.trim(), jobTitle: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null }),
+        body: JSON.stringify({ name: fullName, email: email.trim(), jobTitle: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null, managerEmployeeId: employeeManagerId || null }),
       }, activeOrganization.id);
-      const employee: Person = { id: result.employee.id, name: fullName, email: email.trim(), role: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null, status: "Active", initials: fullName.split(/\s+/).slice(0,2).map(v => v[0] ?? "").join("").toUpperCase(), color: "blue" };
+      const employee: Person = { id: result.employee.id, name: fullName, email: email.trim(), role: role.trim(), department: team, phone: employeePhone.trim(), workLocation: employeeLocation.trim(), employmentType: employeeType, employmentStartDate: employmentStartDate || null, contractEndDate: contractEndDate || null, probationEndDate: probationEndDate || null, managerEmployeeId: employeeManagerId || null, managerName: customPeople.find(person => person.id === employeeManagerId)?.name ?? null, status: "Active", initials: fullName.split(/\s+/).slice(0,2).map(v => v[0] ?? "").join("").toUpperCase(), color: "blue" };
       setCustomPeople(current => [employee, ...current]);
-      setName(""); setEmail(""); setRole(""); setTeam(""); setEmployeePhone(""); setEmployeeLocation(""); setEmployeeType("FULL_TIME"); setEmploymentStartDate(""); setContractEndDate(""); setProbationEndDate(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
+      setName(""); setEmail(""); setRole(""); setTeam(""); setEmployeePhone(""); setEmployeeLocation(""); setEmployeeType("FULL_TIME"); setEmploymentStartDate(""); setContractEndDate(""); setProbationEndDate(""); setEmployeeManagerId(""); setShowAdd(false); setNotice("Employee saved to your organization workspace.");
     } catch (error) {
       setAddEmployeeError(error instanceof Error ? error.message : "Employee could not be saved. Please try again.");
     } finally {
@@ -1857,7 +1859,7 @@ export default function App() {
     try {
       const result = await apiRequest<{ employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; userId: string | null } }>(
         `/api/employees/${editingEmployee.id}`,
-        { method: "PATCH", body: JSON.stringify({ name: editName.trim(), email: editEmail.trim(), jobTitle: editRole.trim(), department: editTeam, status: editStatus, phone: editPhone.trim(), workLocation: editLocation.trim(), employmentType: editEmploymentType, employmentStartDate: editStartDate || null, contractEndDate: editContractEndDate || null, probationEndDate: editProbationEndDate || null }) },
+        { method: "PATCH", body: JSON.stringify({ name: editName.trim(), email: editEmail.trim(), jobTitle: editRole.trim(), department: editTeam, status: editStatus, phone: editPhone.trim(), workLocation: editLocation.trim(), employmentType: editEmploymentType, employmentStartDate: editStartDate || null, contractEndDate: editContractEndDate || null, probationEndDate: editProbationEndDate || null, managerEmployeeId: editManagerId || null }) },
         activeOrganization.id,
       );
       const record = result.employee;
@@ -1865,7 +1867,7 @@ export default function App() {
         id: record.id, name: record.name, email: record.email, role: record.jobTitle, department: record.department,
         status: record.status === "ON_LEAVE" ? "On leave" : record.status === "INACTIVE" ? "Inactive" : record.status === "TERMINATED" ? "Terminated" : "Active",
         initials: record.name.split(/\s+/).slice(0, 2).map(part => part[0] ?? "").join("").toUpperCase(), color: "blue",
-        accountLinked: !!record.userId, accountRole: record.userId ? editingEmployee.accountRole : undefined,
+        accountLinked: !!record.userId, accountRole: record.userId ? editingEmployee.accountRole : undefined, phone: editPhone, workLocation: editLocation, employmentType: editEmploymentType, employmentStartDate: editStartDate || null, contractEndDate: editContractEndDate || null, probationEndDate: editProbationEndDate || null, managerEmployeeId: editManagerId || null, managerName: customPeople.find(person => person.id === editManagerId)?.name ?? null,
       };
       setCustomPeople(current => current.map(person => person.id === updated.id ? updated : person));
       setEditingEmployee(null);
@@ -1895,6 +1897,11 @@ export default function App() {
     setEditRole(person.role);
     setEditTeam(person.department || "Unassigned");
     setEditStatus(person.status === "On leave" ? "ON_LEAVE" : person.status === "Inactive" ? "INACTIVE" : person.status === "Terminated" ? "TERMINATED" : "ACTIVE");
+    setEditPhone(person.phone ?? ""); setEditLocation(person.workLocation ?? ""); setEditEmploymentType(person.employmentType ?? "FULL_TIME");
+    setEditStartDate(person.employmentStartDate ? person.employmentStartDate.slice(0, 10) : "");
+    setEditContractEndDate(person.contractEndDate ? person.contractEndDate.slice(0, 10) : "");
+    setEditProbationEndDate(person.probationEndDate ? person.probationEndDate.slice(0, 10) : "");
+    setEditManagerId(person.managerEmployeeId ?? "");
   }
 
   function renderWorkspaceView() {
