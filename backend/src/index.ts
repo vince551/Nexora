@@ -4733,6 +4733,71 @@ app.post("/api/recruitment/applications", requireAuth, requireOrganization, requ
   }
 }));
 
+
+app.post("/api/recruitment/applications/:applicationId/hire", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!["OWNER", "ADMIN", "HR_MANAGER"].includes(req.role ?? "")) return res.status(403).json({ success: false, message: "Only HR, administrators and owners can convert an offer into an employee record." });
+  const application = await prisma.jobApplication.findFirst({
+    where: { id: req.params.applicationId, organizationId: req.organizationId! },
+    include: { job: { select: { id: true, title: true, department: true, employmentType: true } } },
+  });
+  if (!application) return res.status(404).json({ success: false, message: "Applicant not found in this workspace." });
+  if (application.employeeId) return res.status(409).json({ success: false, message: "This applicant has already been converted to an employee." });
+  if (application.stage !== "OFFER") return res.status(409).json({ success: false, message: "Move the applicant to Offer before creating an employee record." });
+  const existing = await prisma.employee.findUnique({ where: { organizationId_email: { organizationId: req.organizationId!, email: application.email.toLowerCase() } }, select: { id: true } });
+  if (existing) return res.status(409).json({ success: false, message: "An employee with this email already exists. Review the employee directory before hiring this applicant." });
+  const subscription = await prisma.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+  if (!subscription) return res.status(503).json({ success: false, message: "Workspace subscription could not be verified." });
+  try {
+    const outcome = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.organizationId! + ":employee-cap"})) IS NULL AS locked`;
+      const lockedSubscription = await tx.organizationSubscription.findUnique({ where: { organizationId: req.organizationId! }, include: { plan: { select: { maxEmployees: true } } } });
+      if (!lockedSubscription) return { kind: "subscription" as const };
+      if (!lockedSubscription.isGrandfathered && lockedSubscription.plan.maxEmployees !== null) {
+        const used = await tx.employee.count({ where: { organizationId: req.organizationId!, status: { not: "TERMINATED" } } });
+        if (used >= lockedSubscription.plan.maxEmployees) return { kind: "capacity" as const, limit: lockedSubscription.plan.maxEmployees, used };
+      }
+      const current = await tx.jobApplication.findFirst({ where: { id: application.id, organizationId: req.organizationId!, stage: "OFFER", employeeId: null }, select: { id: true } });
+      if (!current) return { kind: "changed" as const };
+      const startDate = new Date();
+      const employee = await tx.employee.create({ data: {
+        organizationId: req.organizationId!, name: application.fullName, email: application.email.toLowerCase(),
+        phone: application.phone, jobTitle: application.job.title, department: application.job.department,
+        employmentType: application.job.employmentType, employmentStartDate: new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate())),
+      } });
+      await tx.department.upsert({
+        where: { organizationId_name: { organizationId: req.organizationId!, name: employee.department } },
+        create: { organizationId: req.organizationId!, name: employee.department }, update: {},
+      });
+      const linked = await tx.jobApplication.updateMany({
+        where: { id: application.id, organizationId: req.organizationId!, stage: "OFFER", employeeId: null },
+        data: { stage: "HIRED", employeeId: employee.id },
+      });
+      if (linked.count !== 1) throw new Error("APPLICATION_HIRE_CONFLICT");
+      await tx.onboardingTask.createMany({ data: [
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Complete employee details", description: "Review personal, contact and emergency contact information.", createdById: req.userId! },
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Sign employment documents", description: "Upload and acknowledge the employment contract and appointment letter.", createdById: req.userId! },
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Complete workplace orientation", description: "Review workplace policies, safety guidance and team procedures.", createdById: req.userId! },
+        { organizationId: req.organizationId!, employeeId: employee.id, title: "Set up tools and access", description: "Coordinate required accounts, equipment and system access.", createdById: req.userId! },
+      ] });
+      await tx.employeeHistory.create({ data: {
+        organizationId: req.organizationId!, employeeId: employee.id, changeType: "HIRED_FROM_RECRUITMENT",
+        summary: "Hired through recruitment: " + application.job.title,
+        details: { applicationId: application.id, jobId: application.job.id, source: application.source },
+        effectiveDate: employee.employmentStartDate!, createdById: req.userId!,
+      } });
+      await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_CANDIDATE_HIRED", entityType: "JobApplication", entityId: application.id, metadata: { employeeId: employee.id, jobId: application.job.id } } });
+      return { kind: "created" as const, employee };
+    });
+    if (outcome.kind === "subscription") return res.status(503).json({ success: false, message: "Workspace subscription could not be verified." });
+    if (outcome.kind === "capacity") return res.status(402).json({ success: false, code: "PLAN_LIMIT_REACHED", message: "Your plan has reached its active employee limit. Upgrade your subscription to hire this applicant.", limit: outcome.limit, used: outcome.used });
+    if (outcome.kind === "changed") return res.status(409).json({ success: false, message: "This application changed while the hire was being processed. Refresh and try again." });
+    return res.status(201).json({ success: true, employee: outcome.employee, message: "Employee record created and onboarding checklist started." });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "An employee with this email already exists or this applicant has already been hired." });
+    throw error;
+  }
+}));
+
 app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
   if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to update applicants." });
   const parsed = jobApplicationUpdateSchema.safeParse(req.body);
