@@ -10,6 +10,15 @@ test("calculates 2026 NSSF Year 4 tiers and matched employer contribution", () =
   assert.equal(result.employerContributions.employerNssf, 6480);
 });
 
+
+test("keeps the verified Year 4 schedule for January 2027 before the Year 5 change", () => {
+  const result = calculateKenyaMonthlyPayroll({ payPeriodStart: "2027-01-01", basicSalary: 108000 });
+  assert.equal(result.deductions.employeeNssf, 6480);
+  assert.equal(result.deductions.nssfTier1, 540);
+  assert.equal(result.deductions.nssfTier2, 5940);
+  assert.equal(result.employerContributions.employerNssf, 6480);
+});
+
 test("caps NSSF at the 2026 upper earnings limit", () => {
   const result = calculateKenyaMonthlyPayroll({ payPeriodStart: "2026-03-01", basicSalary: 250000 });
   assert.equal(result.deductions.employeeNssf, 6480);
