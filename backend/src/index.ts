@@ -4698,9 +4698,7 @@ app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, 
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide a positive amount, valid payment date, payment method and reference." });
   const paidAt = parseAttendanceDate(parsed.data.paidAt);
   if (!paidAt) return res.status(400).json({ success: false, message: "Enter a valid payment date." });
-  let outcome: Awaited<ReturnType<typeof prisma.$transaction>>;
-  try {
-    outcome = await prisma.$transaction(async (tx) => {
+  const createPaymentTransaction = () => prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "PayrollRun"
       WHERE "id" = ${req.params.runId} AND "organizationId" = ${req.organizationId!}
@@ -4740,7 +4738,10 @@ app.post("/api/payroll-runs/:runId/payments", requireAuth, requireOrganization, 
         },
     });
     return { kind: "recorded" as const, payment, totalDue, paidTotal: newPaid, remaining: Math.max(0, Math.round((totalDue - newPaid) * 100) / 100) };
-    });
+  });
+  let outcome: Awaited<ReturnType<typeof createPaymentTransaction>>;
+  try {
+    outcome = await createPaymentTransaction();
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       return res.status(409).json({ success: false, message: "That payment reference has already been recorded in this workspace." });
