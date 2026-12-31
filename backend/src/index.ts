@@ -3356,10 +3356,26 @@ app.patch("/api/employees/:employeeId", requireAuth, requireOrganization, asyncR
         },
       });
       if (terminating) {
-        await tx.employee.updateMany({
+        const detachedReports = await tx.employee.findMany({
           where: { organizationId: req.organizationId!, managerEmployeeId: existing.id },
-          data: { managerEmployeeId: null },
+          select: { id: true },
         });
+        if (detachedReports.length) {
+          await tx.employee.updateMany({
+            where: { organizationId: req.organizationId!, managerEmployeeId: existing.id },
+            data: { managerEmployeeId: null },
+          });
+          const effectiveDate = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+          await tx.employeeHistory.createMany({
+            data: detachedReports.map(report => ({
+              organizationId: req.organizationId!, employeeId: report.id,
+              changeType: "REPORTING_LINE_UPDATE",
+              summary: "Reporting manager removed because the manager was terminated",
+              details: { previousManagerEmployeeId: existing.id, managerEmployeeId: null },
+              effectiveDate, createdById: req.userId!,
+            })),
+          });
+        }
       }
       const historyFields = Object.keys(parsed.data);
       if (historyFields.length > 0) {
