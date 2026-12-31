@@ -304,6 +304,13 @@ const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1).max(128),
 });
+const passwordResetRequestSchema = z.object({
+  email: z.string().trim().email().max(254),
+});
+const passwordResetConfirmSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  password: z.string().min(10).max(128),
+});
 
 const jobOpeningSchema = z.object({
   title: z.string().trim().min(3).max(140),
@@ -2489,6 +2496,61 @@ app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
     user: { id: result.user.id, name: result.user.name, email: result.user.email, profileImageData: result.user.profileImageData },
     organization: { id: result.organization.id, name: result.organization.name, slug: result.organization.slug, role: "OWNER" },
   });
+}));
+
+app.post("/api/auth/password-reset/request", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = passwordResetRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  const genericMessage = "If an account exists for that email, a password reset link will be sent shortly.";
+  const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() }, select: { id: true, name: true, email: true, isSuspended: true } });
+  if (!user || user.isSuspended) return res.json({ success: true, message: genericMessage });
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date();
+  await prisma.$transaction(async tx => {
+    await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+    await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + 60 * 60 * 1000) } });
+  });
+  const frontend = (process.env.FRONTEND_URL || allowedOrigins[0] || "").replace(/\\/$/, "");
+  const resetUrl = frontend ? `${frontend}/reset-password?token=${token}` : null;
+  if (resetUrl) {
+    const delivery = await sendNotificationEmail({
+      to: user.email,
+      recipientName: user.name,
+      organizationName: "Nexora",
+      title: "Reset your Nexora password",
+      message: "A password reset was requested for your account. This secure link expires in one hour and can only be used once. If you did not request this, you can ignore this email.",
+      actionUrl: resetUrl,
+    });
+    if (delivery.status !== "sent") console.error("Password reset email delivery failed:", delivery.reason ?? delivery.status);
+  }
+  return res.json({
+    success: true,
+    message: genericMessage,
+    ...(process.env.NODE_ENV !== "production" && resetUrl ? { resetUrl } : {}),
+  });
+}));
+
+app.post("/api/auth/password-reset/confirm", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = passwordResetConfirmSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 10 characters." });
+  const tokenHash = hashToken(parsed.data.token);
+  const reset = await prisma.passwordResetToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, usedAt: true } });
+  if (!reset || reset.usedAt || reset.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This password reset link is invalid, expired or already used. Request a new link." });
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const now = new Date();
+  const completed = await prisma.$transaction(async tx => {
+    const claimed = await tx.passwordResetToken.updateMany({
+      where: { id: reset.id, tokenHash, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (claimed.count !== 1) return false;
+    await tx.user.update({ where: { id: reset.userId }, data: { passwordHash } });
+    await tx.refreshSession.updateMany({ where: { userId: reset.userId, revokedAt: null }, data: { revokedAt: now } });
+    await tx.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { usedAt: now } });
+    return true;
+  });
+  if (!completed) return res.status(409).json({ success: false, message: "This password reset link has already been used. Request a new link." });
+  return res.json({ success: true, message: "Your password has been changed. Sign in again using your new password." });
 }));
 
 app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
