@@ -3519,12 +3519,12 @@ async function validateReportingManager(organizationId: string, managerEmployeeI
     if (currentId === employeeId) return "An employee cannot report to themselves or to one of their own reports.";
     if (visited.has(currentId)) return "The reporting structure contains a cycle. Correct the existing reporting chain first.";
     visited.add(currentId);
-    const manager = await prisma.employee.findFirst({
+    const managerRecord: { id: string; managerEmployeeId: string | null } | null = await prisma.employee.findFirst({
       where: { id: currentId, organizationId, status: { not: "TERMINATED" } },
       select: { id: true, managerEmployeeId: true },
     });
-    if (!manager) return "Select an active manager from this organization.";
-    currentId = manager.managerEmployeeId;
+    if (!managerRecord) return "Select an active manager from this organization.";
+    currentId = managerRecord.managerEmployeeId;
   }
   return null;
 }
