@@ -2254,4 +2254,11 @@ test("employee profile captures and updates employment details", async () => {
     body: { employmentStartDate: "15-01-2026" },
   });
   assert.equal(invalidDate.response.status, 400, "Employment dates must use YYYY-MM-DD.");
+  const impossibleDate = await api("/api/employees/" + created.data.employee.id, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: { employmentStartDate: "2026-02-30" },
+  });
+  assert.equal(impossibleDate.response.status, 400, "Employment dates must be real calendar dates.");
 });
