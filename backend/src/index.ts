@@ -4273,6 +4273,7 @@ app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, 
     include: { user: { select: { id: true } } },
   });
   if (!employee) return res.status(404).json({ success: false, message: "Employee not found in this workspace." });
+  if (["TERMINATED", "INACTIVE"].includes(employee.status)) return res.status(409).json({ success: false, message: "Only active employees can be invited to join the workspace." });
   if (employee.userId) return res.status(409).json({ success: false, message: "This employee already has an account." });
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
@@ -4312,6 +4313,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
   if (invitation.organization.isSuspended) return res.status(403).json({ success: false, code: "ORGANIZATION_SUSPENDED", message: "This workspace has been suspended. Contact Nexora support." });
   if (invitation.employee.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(400).json({ success: false, message: "The employee email has changed. Ask an administrator to issue a new invitation." });
+  if (["TERMINATED", "INACTIVE"].includes(invitation.employee.status)) return res.status(409).json({ success: false, message: "This employee is no longer active. The invitation cannot be accepted." });
   if (invitation.employee.userId) return res.status(409).json({ success: false, message: "This employee record is already linked to an account." });
   const email = invitation.email.toLowerCase();
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
@@ -4328,7 +4330,7 @@ app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res)
       if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
       const user = await tx.user.create({ data: { name: parsed.data.name, email, passwordHash } });
       const linked = await tx.employee.updateMany({
-        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
+        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } },
         data: { userId: user.id },
       });
       if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
@@ -4362,6 +4364,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
   if (invitation.organization.isSuspended) return res.status(403).json({ success: false, code: "ORGANIZATION_SUSPENDED", message: "This workspace has been suspended. Contact Nexora support." });
   if (invitation.employee.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(400).json({ success: false, message: "The employee email has changed. Ask an administrator to issue a new invitation." });
+  if (["TERMINATED", "INACTIVE"].includes(invitation.employee.status)) return res.status(409).json({ success: false, message: "This employee is no longer active. The invitation cannot be accepted." });
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
   if (!user || user.email.toLowerCase() !== invitation.email.toLowerCase()) return res.status(403).json({ success: false, message: "Sign in with the email address this invitation was sent to." });
   if (invitation.employee.userId && invitation.employee.userId !== user.id) return res.status(409).json({ success: false, message: "This employee record is already linked to another account." });
@@ -4373,7 +4376,7 @@ app.post("/api/invitations/accept", requireAuth, asyncRoute(async (req, res) => 
       });
       if (claimed.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
       const linked = await tx.employee.updateMany({
-        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null },
+        where: { id: invitation.employeeId, organizationId: invitation.organizationId, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } },
         data: { userId: user.id },
       });
       if (linked.count !== 1) throw new Error("INVITATION_CLAIM_FAILED");
