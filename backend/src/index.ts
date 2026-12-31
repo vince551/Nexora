@@ -2238,6 +2238,7 @@ app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async
     ...(preferences.inAppNotifications && preferences.notifyDocumentUpdates ? ["EMPLOYEE_DOCUMENT"] : []),
     ...(preferences.inAppNotifications && preferences.notifyPeopleUpdates ? ["PERFORMANCE_REVIEW", "ONBOARDING_TASK"] : []),
     ...(preferences.inAppNotifications && preferences.notifyPayrollUpdates ? ["PAYROLL_STATEMENT"] : []),
+    "ROLE_PROMOTION", "DEPARTMENT_HEAD_APPOINTMENT",
   ];
   if (!enabledTypes.length) return res.json({ success: true, notifications: [], unreadCount: 0 });
   const where = { organizationId: req.organizationId!, userId: req.userId!, type: { in: enabledTypes } };
@@ -4029,6 +4030,20 @@ app.patch("/api/departments/:departmentId", requireAuth, requireOrganization, as
         await tx.employee.updateMany({ where: { organizationId: req.organizationId!, department: existing.name }, data: { department: nextName } });
       }
       const updated = await tx.department.update({ where: { id: existing.id }, data: parsed.data });
+      if (parsed.data.headEmployeeId !== undefined && parsed.data.headEmployeeId !== existing.headEmployeeId && parsed.data.headEmployeeId) {
+        const [appointedHead, actor] = await Promise.all([
+          tx.employee.findFirst({ where: { id: parsed.data.headEmployeeId, organizationId: req.organizationId! }, select: { userId: true, name: true } }),
+          tx.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+        ]);
+        if (appointedHead?.userId) {
+          await tx.notification.create({ data: {
+            organizationId: req.organizationId!, userId: appointedHead.userId, type: "DEPARTMENT_HEAD_APPOINTMENT",
+            title: "Congratulations on your appointment!",
+            message: `You have been appointed Head of ${updated.name} by ${actor?.name ?? "your workspace administrator"}.`,
+            href: "Departments",
+          } });
+        }
+      }
       await tx.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: updated.id, metadata: { name: parsed.data.name, description: parsed.data.description, profileImageUpdated: parsed.data.profileImageData !== undefined, headEmployeeId: parsed.data.headEmployeeId } } });
       return updated;
     });
@@ -4271,6 +4286,23 @@ app.patch("/api/employees/:employeeId/access", requireAuth, requireOrganization,
     await tx.auditLog.create({
       data: { organizationId: req.organizationId!, userId: req.userId!, action: "EMPLOYEE_ROLE_UPDATED", entityType: "Employee", entityId: employee.id, metadata: { role: parsed.data.role } },
     });
+    if (currentMembership.role !== parsed.data.role) {
+      const [recipient, organization, actor] = await Promise.all([
+        tx.user.findUnique({ where: { id: employee.userId! }, select: { id: true } }),
+        tx.organization.findUnique({ where: { id: req.organizationId! }, select: { name: true } }),
+        tx.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+      ]);
+      if (recipient) {
+        const roleNames: Record<string, string> = { OWNER: "Workspace Owner", ADMIN: "Administrator", HR_MANAGER: "HR Manager", MANAGER: "Manager", EMPLOYEE: "Employee" };
+        const roleName = roleNames[parsed.data.role] ?? parsed.data.role;
+        await tx.notification.create({ data: {
+          organizationId: req.organizationId!, userId: recipient.id, type: "ROLE_PROMOTION",
+          title: parsed.data.role === "EMPLOYEE" ? "Your workspace role has changed" : "Congratulations on your new role!",
+          message: `You have been appointed as ${roleName} at ${organization?.name ?? "your workspace"} by ${actor?.name ?? "your workspace administrator"}.`,
+          href: "Overview",
+        } });
+      }
+    }
   });
   return res.json({ success: true, role: parsed.data.role });
 }));
