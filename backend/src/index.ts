@@ -434,6 +434,7 @@ const employeeSchema = z.object({
   employmentStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
   contractEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
   probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  managerEmployeeId: z.string().trim().min(1).nullable().optional(),
 }).transform(data => ({ ...data,
   employmentStartDate: data.employmentStartDate ? new Date(data.employmentStartDate + "T00:00:00.000Z") : null,
   contractEndDate: data.contractEndDate ? new Date(data.contractEndDate + "T00:00:00.000Z") : null,
@@ -516,6 +517,7 @@ const employeeUpdateSchema = z.object({
   employmentStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
   contractEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
   probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
+  managerEmployeeId: z.string().trim().min(1).nullable().optional(),
 }).transform(data => ({ ...data,
   ...(data.employmentStartDate !== undefined ? { employmentStartDate: data.employmentStartDate ? new Date(data.employmentStartDate + "T00:00:00.000Z") : null } : {}),
   ...(data.contractEndDate !== undefined ? { contractEndDate: data.contractEndDate ? new Date(data.contractEndDate + "T00:00:00.000Z") : null } : {}),
@@ -3221,7 +3223,7 @@ app.get("/api/employees", requireAuth, requireOrganization, asyncRoute(async (re
   const managerEmployeeIds = await getManagerEmployeeIds(req);
   const employees = await prisma.employee.findMany({
     where: { organizationId: req.organizationId!, ...(req.role === "EMPLOYEE" ? { userId: req.userId! } : {}), ...(req.role === "MANAGER" ? { id: { in: managerEmployeeIds ?? [] } } : {}) },
-    include: { user: { select: { id: true, profileImageData: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
+    include: { manager: { select: { id: true, name: true, jobTitle: true } }, user: { select: { id: true, profileImageData: true, memberships: { where: { organizationId: req.organizationId! }, select: { role: true } } } } },
     orderBy: { name: "asc" },
   });
   return res.json({ success: true, employees });
@@ -3478,16 +3480,17 @@ const canManageAttendance = (role?: MembershipRole) =>
 
 async function getManagerEmployeeIds(req: AuthRequest): Promise<string[] | null> {
   if (req.role !== "MANAGER") return null;
+  const ownEmployee = await prisma.employee.findFirst({ where: { organizationId: req.organizationId!, userId: req.userId! }, select: { id: true } });
+  const directReports = ownEmployee ? await prisma.employee.findMany({ where: { organizationId: req.organizationId!, managerEmployeeId: ownEmployee.id }, select: { id: true } }) : [];
   const departments = await prisma.department.findMany({
     where: { organizationId: req.organizationId!, headEmployee: { userId: req.userId! } },
     select: { name: true },
   });
-  if (!departments.length) return [];
-  const employees = await prisma.employee.findMany({
+  const employees = departments.length ? await prisma.employee.findMany({
     where: { organizationId: req.organizationId!, department: { in: departments.map(item => item.name) } },
     select: { id: true },
-  });
-  return employees.map(employee => employee.id);
+  }) : [];
+  return [...new Set([...directReports.map(employee => employee.id), ...employees.map(employee => employee.id)])];
 }
 
 async function managerCanAccessEmployee(req: AuthRequest, employeeId: string) {
