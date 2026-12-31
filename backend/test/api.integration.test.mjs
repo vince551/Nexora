@@ -2734,6 +2734,13 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
   });
   assert.equal(afterFullyPaid.response.status, 409);
 
+  const refreshedRuns = await api("/api/payroll-runs", {
+    token: owner.token, organizationId: owner.organizationId,
+  });
+  assert.equal(refreshedRuns.response.status, 200);
+  const refreshedRun = refreshedRuns.data.runs.find(run => run.id === draft.data.run.id);
+  assert.equal(refreshedRun.payments.length, 3, "Payroll run reads must include the reconciliation ledger.");
+
   const foreignWorkspace = await api("/api/payroll-runs/" + draft.data.run.id + "/payments", {
     token: outsider.token, organizationId: outsider.organizationId, method: "POST",
     body: { amount: 1, method: "CASH", reference: "NXR-FOREIGN-1", paidAt: "2026-12-31" },
