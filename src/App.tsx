@@ -179,6 +179,7 @@ export default function App() {
   const [pushEnabled, setPushEnabled] = useState(false);
   const pushSupported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [promotionNotice, setPromotionNotice] = useState<NotificationItem | null>(null);
   const [renewalAlertId, setRenewalAlertId] = useState<string | null>(null);
   const [dismissedRenewalIds, setDismissedRenewalIds] = useState<string[]>([]);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
@@ -1253,6 +1254,14 @@ export default function App() {
     if (!renewalAlertId && renewal) setRenewalAlertId(renewal.id);
     if (renewalAlertId && !notifications.some(item => item.id === renewalAlertId && !item.readAt)) setRenewalAlertId(null);
   }, [notifications, dismissedRenewalIds, renewalAlertId]);
+
+  useEffect(() => {
+    const pendingAppointment = notifications.find(item =>
+      !item.readAt && ["ROLE_PROMOTION", "DEPARTMENT_HEAD_APPOINTMENT"].includes(item.type)
+    );
+    if (!promotionNotice && pendingAppointment) setPromotionNotice(pendingAppointment);
+    if (promotionNotice && !notifications.some(item => item.id === promotionNotice.id && !item.readAt)) setPromotionNotice(null);
+  }, [notifications, promotionNotice]);
 
   async function markNotificationRead(notification: NotificationItem) {
     try {
@@ -2481,6 +2490,19 @@ export default function App() {
     {mobileMenu&&<button className="scrim" aria-label="Close menu" onClick={()=>setMobileMenu(false)}/>}
     <main className="main-area">
       <header className="topbar"><button className="mobile-menu icon-btn" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={20}/></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><label className={`search ${searchOpen ? "search-open" : ""}`} onClick={() => setSearchOpen(true)}><Search size={16}/><input ref={searchInput} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search people..." aria-label="Search people"/><kbd>⌘ K</kbd>{searchOpen&&<button type="button" className="search-clear" aria-label="Close search" onClick={e=>{e.preventDefault();e.stopPropagation();setSearchOpen(false);setSearch("")}}><X size={14}/></button>}</label><div className="notification-wrap"><button type="button" className="icon-btn notification" aria-label="Notifications" aria-expanded={notificationOpen} onClick={()=>{setNotificationOpen(open=>!open);setWorkspaceMenuOpen(false);if(!notificationOpen)void loadNotifications()}}><Bell size={18}/>{notificationUnreadCount>0&&<i/>}</button>{notificationOpen&&<><button type="button" className="notification-dismiss" aria-label="Close notifications" onClick={()=>setNotificationOpen(false)}/><div className="notification-menu"><div className="notification-menu-head"><div><strong>Notifications</strong><small>{notificationUnreadCount?`${notificationUnreadCount} unread update${notificationUnreadCount===1?"":"s"}`:"Your latest workspace activity"}</small></div><div className="notification-head-actions">{notificationUnreadCount>0&&<button type="button" onClick={()=>void markAllNotificationsRead()}>Mark all read</button>}<button type="button" className="notification-close" onClick={()=>setNotificationOpen(false)} aria-label="Close"><X size={16}/></button></div></div><div className="push-notification-controls">{!pushSupported?<small>Browser push is not supported on this device.</small>:<><span><strong>Browser alerts</strong><small>{pushEnabled?"Enabled on this device":"Get alerts when Nexora is not open"}</small></span>{pushEnabled?<><button type="button" disabled={pushBusy} onClick={()=>void sendBrowserPushTest()}>{pushBusy?"Working…":"Send test"}</button><button type="button" disabled={pushBusy} onClick={()=>void disableBrowserPush()}>Disable</button></>:<button type="button" disabled={pushBusy} onClick={()=>void enableBrowserPush()}>{pushBusy?"Enabling…":"Enable"}</button>}</>}</div>{notificationLoading?<div className="notification-empty">Loading notifications…</div>:notifications.length===0?<div className="notification-empty"><span className="notification-empty-icon"><Bell size={20}/></span><strong>You’re all caught up</strong><small>New workspace updates will appear here.</small></div>:<div className="notification-list">{notifications.map(notification=><button type="button" key={notification.id} className={"notification-item "+(!notification.readAt?"unread":"")} onClick={()=>void markNotificationRead(notification)}><span className="notification-dot"/><span className="notification-copy"><strong>{notification.title}</strong><small>{notification.message}</small><time>{new Date(notification.createdAt).toLocaleString([], {dateStyle:"short",timeStyle:"short"})}</time></span></button>)}</div>}</div></>}</div><span className="top-divider"/><button type="button" className="top-profile-trigger" onClick={openProfileEditor} aria-label="Edit your profile" title="Edit your profile">{user?.profileImageData?<img src={user.profileImageData} alt="" />:<span>{user?.name?.split(" ").map(part => part[0] ?? "").join("").slice(0,2).toUpperCase() ?? "NX"}</span>}</button></div></header>
+      {promotionNotice && <div className="promotion-modal-backdrop" role="presentation">
+        <section className="promotion-modal" role="dialog" aria-modal="true" aria-labelledby="promotion-modal-title">
+          <div className="promotion-modal-icon"><Sparkles size={28}/></div>
+          <span className="promotion-modal-eyebrow">NEXORA APPOINTMENT</span>
+          <h2 id="promotion-modal-title">{promotionNotice.title}</h2>
+          <p>{promotionNotice.message}</p>
+          <div className="promotion-modal-details"><ShieldCheck size={17}/><span>Your updated responsibilities and workspace access are now active.</span></div>
+          <button type="button" className="btn primary promotion-modal-acknowledge" onClick={async () => {
+            await markNotificationRead(promotionNotice);
+            setPromotionNotice(null);
+          }}>Got it</button>
+        </section>
+      </div>}
       <div className="content">
         {notice&&<div className="notice" role="status" aria-live="polite"><span>{notice}</span><button onClick={closeNotice} aria-label="Dismiss"><X size={16}/></button></div>}
         <section className="page-heading"><div><div className="eyebrow"><i/> {active==="Super Admin"?"NEXORA PLATFORM CONTROL":active==="Platform setup"?"SECURE PLATFORM INITIALIZATION":"YOUR PEOPLE, AT A GLANCE"}</div><h1>{active==="Overview"?`Welcome back, ${user?.name?.split(" ")[0] ?? "there"}!`:active==="Super Admin"?"Platform administration":active}<span className="wave">✳</span></h1><p>{active==="Super Admin"?"Manage customer workspaces, platform adoption and subscription health.":pageDescriptions[active] ?? "Manage your workspace."}</p></div><div className="heading-buttons">{active!=="Super Admin"&&active!=="Platform setup"&&<button className="btn secondary" onClick={exportCurrentReport}><Download size={16}/> Export report</button>}{active!=="Super Admin"&&active!=="Platform setup"&&canManageAccounts&&<button className="btn primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add employee</button>}</div></section>
