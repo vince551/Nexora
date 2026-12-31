@@ -2498,7 +2498,7 @@ export default function App() {
           <p>{promotionNotice.message}</p>
           <div className="promotion-modal-details"><ShieldCheck size={17}/><span>Your updated responsibilities and workspace access are now active.</span></div>
           <button type="button" className="btn primary promotion-modal-acknowledge" onClick={async () => {
-            await markNotificationRead(promotionNotice);
+            await markNotificationRead({ ...promotionNotice, href: "" });
             setPromotionNotice(null);
           }}>Got it</button>
         </section>
