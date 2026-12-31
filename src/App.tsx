@@ -1510,7 +1510,7 @@ export default function App() {
         }),
       }, activeOrganization.id);
       setPayrollPaymentAmount(""); setPayrollPaymentReference(""); setPayrollPaymentNote("");
-      setNotice(`Payment reference recorded. Reconciliation: ${result.reconciliation.status.replace("_", " ").toLowerCase()}; outstanding ${selectedPayrollRun.currency} ${result.reconciliation.outstanding.toLocaleString()}.`);
+      setNotice(`Payment reference recorded. Reconciliation: ${result.reconciliation.status.replace("_", " ").toLowerCase()}; outstanding ${selectedPayrollRun?.currency ?? "KES"} ${result.reconciliation.outstanding.toLocaleString()}.`);
       await loadPayrollRuns();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Payment could not be reconciled.");
