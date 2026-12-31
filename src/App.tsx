@@ -550,7 +550,7 @@ export default function App() {
       if (!activeOrganization?.id) { setCustomPeople([]); setEmployeeLoading(false); return; }
       setEmployeeLoading(true);
       try {
-        const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
+        const result = await apiRequest<{ employees: Array<{ id: string; name: string; email: string; jobTitle: string; department: string; status: string; phone?: string; workLocation?: string; employmentType?: string; employmentStartDate?: string | null; contractEndDate?: string | null; probationEndDate?: string | null; user: { id: string; name: string; email: string; profileImageData?: string | null; memberships: Array<{ role: string }> } | null }> }>("/api/employees", {}, activeOrganization.id);
         if (cancelled) return;
         const loaded: Person[] = result.employees.map((record) => {
           const classification = normalizeEmployeeClassification(record.jobTitle, record.department);
