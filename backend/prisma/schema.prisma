@@ -186,6 +186,24 @@ model Employee {
 }
 
 
+
+model EmployeeHistory {
+  id             String       @id @default(cuid())
+  organizationId String
+  employeeId     String
+  changeType     String
+  summary        String
+  details        Json?
+  effectiveDate  DateTime     @db.Date
+  createdById    String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, employeeId, effectiveDate])
+  @@index([createdById, createdAt])
+}
+
 model EmployeeInvitation {
   id             String       @id @default(cuid())
   organizationId String
