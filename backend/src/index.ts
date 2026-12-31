@@ -4189,7 +4189,21 @@ app.get("/api/employee-join/verify", asyncRoute(async (req, res) => {
   if (token.length < 32 || token.length > 200) return res.status(400).json({ success: false, message: "This verification link is invalid or expired." });
   const request = await prisma.employeeJoinRequest.findUnique({ where: { verificationTokenHash: hashToken(token) }, include: { organization: { select: { name: true, isSuspended: true } } } });
   if (!request || request.verificationExpiresAt <= new Date() || request.organization.isSuspended || request.status !== "PENDING_VERIFICATION") return res.status(400).json({ success: false, message: "This verification link is invalid, expired or already used." });
-  await prisma.employeeJoinRequest.update({ where: { id: request.id }, data: { emailVerifiedAt: new Date(), status: "PENDING_APPROVAL", verificationTokenHash: hashToken(randomBytes(32).toString("hex")) } });
+  const verified = await prisma.employeeJoinRequest.updateMany({
+    where: {
+      id: request.id,
+      verificationTokenHash: hashToken(token),
+      status: "PENDING_VERIFICATION",
+      emailVerifiedAt: null,
+      verificationExpiresAt: { gt: new Date() },
+    },
+    data: {
+      emailVerifiedAt: new Date(),
+      status: "PENDING_APPROVAL",
+      verificationTokenHash: hashToken(randomBytes(32).toString("hex")),
+    },
+  });
+  if (verified.count !== 1) return res.status(409).json({ success: false, message: "This verification link has already been used. Check your request status or contact HR." });
   return res.json({ success: true, message: `Your email is verified. Your request is now awaiting approval from ${request.organization.name} HR.` });
 }));
 
