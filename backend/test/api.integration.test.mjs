@@ -1457,6 +1457,17 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(duplicateApplicant.response.status, 409);
   const applicationUpdate = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "INTERVIEW", notes: "Interview scheduled" } });
   assert.equal(applicationUpdate.data.application.stage, "INTERVIEW");
+  const offerUpdate = await api(`/api/recruitment/applications/${applicant.data.application.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { stage: "OFFER" } });
+  assert.equal(offerUpdate.data.application.stage, "OFFER");
+  const hiredApplicant = await api(`/api/recruitment/applications/${applicant.data.application.id}/hire`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(hiredApplicant.response.status, 201, JSON.stringify(hiredApplicant.data));
+  assert.equal(hiredApplicant.data.employee.email, "ci.applicant@nexora.test");
+  const hiredEmployeeTasks = await prisma.onboardingTask.findMany({ where: { employeeId: hiredApplicant.data.employee.id } });
+  assert.equal(hiredEmployeeTasks.length, 4);
+  const hireHistory = await prisma.employeeHistory.findFirst({ where: { employeeId: hiredApplicant.data.employee.id, changeType: "HIRED_FROM_RECRUITMENT" } });
+  assert.ok(hireHistory);
+  const repeatedHire = await api(`/api/recruitment/applications/${applicant.data.application.id}/hire`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST" });
+  assert.equal(repeatedHire.response.status, 409);
   const foreignJobApplications = await api(`/api/recruitment/applications?jobId=${job.data.job.id}`, { token: tenantB.token, organizationId: tenantB.organizationId });
   assert.equal(foreignJobApplications.response.status, 404);
   const closeJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "CLOSED" } });
