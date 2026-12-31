@@ -61,9 +61,10 @@ The debug APK is for testing and direct installation. A production release for P
 
 Implemented application modules include:
 - Multi-tenant organization registration, login, session refresh/logout, profile updates, and password changes.
-- Employee directory, department management, secure single-use invitations, employee account linking, and organization-specific role management.
-- Employee offboarding that revokes the employee's membership in the workspace and unlinks the employee record; workspace-owner accounts cannot be terminated through the directory.
-- Employee lifecycle records with tenant-scoped employment change history and a probation review queue for overdue, due-soon (within 30 days), and upcoming reviews; managers see only employees in departments they lead.
+- Employee directory with contact and employment details, department management, secure single-use invitations, employee account linking, and organization-specific role management.
+- Direct reporting-line assignments with same-workspace manager validation, cycle prevention, manager access to their direct reports, and profile visibility of each employee's manager.
+- Employee offboarding that revokes the employee's membership in the workspace and unlinks the employee record; workspace-owner accounts cannot be terminated through the directory. Terminating a manager clears their direct-report links and records that change in each affected employee's history.
+- Employee lifecycle records with tenant-scoped employment change history and a probation review queue for overdue, due-soon (within 30 days), and upcoming reviews; managers see employees in departments they lead and explicitly assigned direct reports.
 - Attendance recording and employee self-service check-in/check-out.
 - Leave requests, employee cancellation of pending requests, manager/HR review, configurable leave policies, public holiday calendars, and leave-balance summaries.
 - Workspace settings, organization-scoped audit logs, in-app leave notifications, and CSV exports.
