@@ -4220,7 +4220,7 @@ app.patch("/api/employee-join/requests/:requestId", requireAuth, requireOrganiza
     await prisma.$transaction(async tx => {
       const claimed = await tx.employeeJoinRequest.updateMany({ where: { id: request.id, status: "PENDING_APPROVAL", emailVerifiedAt: { not: null } }, data: { status: "APPROVED", reviewedAt: new Date(), reviewedById: req.userId } });
       if (claimed.count !== 1) throw new Error("JOIN_REQUEST_CLAIM_FAILED");
-      const user = existingUser ?? await tx.user.create({ data: { name: request.name, email: request.email, passwordHash: request.passwordHash!, emailVerified: request.emailVerifiedAt } });
+      const user = existingUser ?? await tx.user.create({ data: { name: request.employee.name, email: request.email, passwordHash: request.passwordHash!, emailVerified: request.emailVerifiedAt } });
       const linked = await tx.employee.updateMany({ where: { id: request.employeeId, organizationId: req.organizationId!, email: request.email, userId: null, status: { in: ["ACTIVE", "ON_LEAVE"] } }, data: { userId: user.id } });
       if (linked.count !== 1) throw new Error("JOIN_EMPLOYEE_LINK_FAILED");
       await tx.employeeJoinRequest.update({ where: { id: request.id }, data: { passwordHash: null } });
