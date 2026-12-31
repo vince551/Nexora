@@ -110,7 +110,8 @@ function AuditMetadata({ metadata }: { metadata: unknown }) {
 type NotificationItem = { id: string; type: string; title: string; message: string; href: string; readAt: string | null; createdAt: string };
 type WorkspaceNotificationPreferences = { inAppNotifications: boolean; notifyLeaveUpdates: boolean; notifyShiftUpdates: boolean; notifyDocumentUpdates: boolean; notifyPeopleUpdates: boolean; notifyPayrollUpdates: boolean };
 type PayrollItem = { id: string; grossPay: string | number; deductions: string | number; netPay: string | number; notes: string; statutoryBreakdown?: { deductions?: Record<string, number>; employerContributions?: Record<string, number>; tax?: Record<string, number>; taxableEmploymentIncome?: number; employerCost?: number; assumptions?: string[] } | null; employee: { id: string; name: string; email: string; jobTitle: string; department: string; user?: { profileImageData?: string | null } | null } };
-type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[] };
+type PayrollPayment = { id: string; amount: string | number; method: string; reference: string; paidAt: string; note: string; createdAt: string };
+type PayrollRun = { id: string; periodStart: string; periodEnd: string; currency: string; status: "DRAFT" | "APPROVED"; approvedAt: string | null; items: PayrollItem[]; payments: PayrollPayment[] };
 type CompensationRecord = { id: string; amount: string | number; currency: string; frequency: "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "HOURLY"; effectiveFrom: string; effectiveTo: string | null; notes: string; employee: { id: string; name: string; email: string; jobTitle: string; department: string; status: string; user?: { profileImageData?: string | null } | null } };
 type LeavePolicy = { id: string; type: string; annualEntitlementDays: string | number; carryForwardDays: string | number; isPaid: boolean };
 type PublicHoliday = { id: string; name: string; date: string };
@@ -295,6 +296,12 @@ export default function App() {
   const [payrollItemNotes, setPayrollItemNotes] = useState("");
   const [payrollItemSaving, setPayrollItemSaving] = useState(false);
   const [payrollGenerationBusy, setPayrollGenerationBusy] = useState(false);
+  const [payrollPaymentAmount, setPayrollPaymentAmount] = useState("");
+  const [payrollPaymentMethod, setPayrollPaymentMethod] = useState("MPESA");
+  const [payrollPaymentReference, setPayrollPaymentReference] = useState("");
+  const [payrollPaymentDate, setPayrollPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payrollPaymentNote, setPayrollPaymentNote] = useState("");
+  const [payrollPaymentSaving, setPayrollPaymentSaving] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leavePolicies, setLeavePolicies] = useState<LeavePolicy[]>([]);
@@ -1488,6 +1495,26 @@ export default function App() {
     } finally { setPayrollItemSaving(false); }
   }
 
+  async function recordPayrollPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeOrganization?.id || !selectedPayrollRunId) return;
+    setPayrollPaymentSaving(true);
+    try {
+      const result = await apiRequest<{ reconciliation: { status: string; outstanding: number; paidTotal: number } }>(`/api/payroll-runs/${selectedPayrollRunId}/payments`, {
+        method: "POST",
+        body: JSON.stringify({
+          amount: Number(payrollPaymentAmount), method: payrollPaymentMethod,
+          reference: payrollPaymentReference.trim(), paidAt: payrollPaymentDate, note: payrollPaymentNote.trim(),
+        }),
+      }, activeOrganization.id);
+      setPayrollPaymentAmount(""); setPayrollPaymentReference(""); setPayrollPaymentNote("");
+      setNotice(`Payment reference recorded. Reconciliation: ${result.reconciliation.status.replace("_", " ").toLowerCase()}; outstanding ${selectedPayrollRun.currency} ${result.reconciliation.outstanding.toLocaleString()}.`);
+      await loadPayrollRuns();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Payment could not be reconciled.");
+    } finally { setPayrollPaymentSaving(false); }
+  }
+
   async function removePayrollItem(runId: string, itemId: string) {
     if (!activeOrganization?.id) return;
     if (!window.confirm("Remove this employee from the draft payroll run?")) return;
@@ -2284,7 +2311,28 @@ export default function App() {
           {selectedPayrollRun.status==="DRAFT" && selectedPayrollRun.currency==="KES" && <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><KenyaPayrollEstimator organizationId={activeOrganization?.id ?? ""} runId={selectedPayrollRun.id} periodStart={selectedPayrollRun.periodStart} periodEnd={selectedPayrollRun.periodEnd} employees={customPeople.filter(person=>person.id&&person.status==="Active").map(person=>({id:person.id!,name:person.name,department:person.department}))} onSaved={loadPayrollRuns}/></Suspense>}{selectedPayrollRun.status==="DRAFT" && <form className="leave-form" onSubmit={savePayrollItem}><div><h3>Add or update employee pay item</h3><p>Enter manually verified amounts. Net pay is gross pay less deductions.</p></div><label>Employee<select required value={payrollEmployeeId} onChange={event=>setPayrollEmployeeId(event.target.value)}><option value="">Select employee</option>{customPeople.filter(person=>person.id&&person.status==="Active").map(person=><option key={person.id} value={person.id}>{person.name} — {person.department}</option>)}</select></label><label>Gross pay<input type="number" min="0" max="999999999.99" step="0.01" required value={payrollGrossPay} onChange={event=>setPayrollGrossPay(event.target.value)}/></label><label>Total deductions<input type="number" min="0" max="999999999.99" step="0.01" required value={payrollDeductions} onChange={event=>setPayrollDeductions(event.target.value)}/></label><label className="leave-reason">Notes (optional)<textarea maxLength={500} value={payrollItemNotes} onChange={event=>setPayrollItemNotes(event.target.value)} placeholder="Manual deduction breakdown or approval reference"/></label><button className="btn primary" type="submit" disabled={payrollItemSaving||!payrollEmployeeId||!payrollGrossPay||Number(payrollDeductions)>Number(payrollGrossPay)}>{payrollItemSaving?"Saving…":"Save pay item"}</button></form>}
           <div className="table-scroll payroll-table-scroll payroll-run-table-scroll"><table className="payroll-table payroll-run-table"><thead><tr><th>EMPLOYEE</th><th>GROSS</th><th>DEDUCTIONS</th><th>NET</th><th>NOTES</th>{selectedPayrollRun.status==="DRAFT"&&<th>ACTION</th>}{selectedPayrollRun.status==="APPROVED"&&<th>STATEMENT</th>}</tr></thead><tbody>{selectedPayrollRun.items.map(item=><tr key={item.id}><td><EmployeeIdentity employee={item.employee} onClick={() => openEmployeeProfile(item.employee)} subtitle={item.employee.jobTitle + " · " + item.employee.department} size="sm" /></td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.grossPay))}</td><td>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.deductions))}</td><td><strong>{new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(Number(item.netPay))}</strong></td><td>{item.notes||"—"}</td>{selectedPayrollRun.status==="DRAFT"&&<td><button className="btn secondary" onClick={()=>void removePayrollItem(selectedPayrollRun.id,item.id)}>Remove</button></td>}{selectedPayrollRun.status==="APPROVED"&&<td><button className="btn secondary" onClick={()=>printPayrollStatement(selectedPayrollRun,item)}>Print statement</button></td>}</tr>)}</tbody></table>{selectedPayrollRun.items.length===0&&<div className="empty">Add at least one employee pay item before approval.</div>}</div>
           {selectedPayrollRun.status==="DRAFT" && <div className="leave-actions"><span className="muted">Approval locks this run. It does not make payments.</span>{["OWNER","ADMIN"].includes(activeOrganization?.role??"")&&<button className="btn primary" disabled={!selectedPayrollRun.items.length} onClick={()=>void approvePayrollRun(selectedPayrollRun.id)}>Approve & lock run</button>}</div>}
-          {selectedPayrollRun.status==="APPROVED"&&<p className="demo-note"><ShieldCheck size={13}/> Approved by an authorized workspace administrator. No payment has been initiated.</p>}
+          {selectedPayrollRun.status==="APPROVED"&&<div className="payroll-reconciliation">
+            {(() => {
+              const due = selectedPayrollRun.items.reduce((sum,item)=>sum+Number(item.netPay),0);
+              const paid = selectedPayrollRun.payments.reduce((sum,payment)=>sum+Number(payment.amount),0);
+              const outstanding = Math.max(0,Math.round((due-paid)*100)/100);
+              const formatMoney = (amount:number) => new Intl.NumberFormat(undefined,{style:"currency",currency:selectedPayrollRun.currency,maximumFractionDigits:2}).format(amount);
+              const status = outstanding===0?"PAID":paid>0?"PARTIALLY PAID":"UNPAID";
+              return <><div className="panel-title"><div><h3>Payment reconciliation</h3><p>Record external M-Pesa, bank or other payment references. Nexora does not transfer money.</p></div><span className={"status "+(outstanding===0?"active":"on-leave")}><i/>{status}</span></div>
+                <div className="payroll-reconciliation-totals"><div><span>Net payroll due</span><strong>{formatMoney(due)}</strong></div><div><span>Recorded as paid</span><strong>{formatMoney(paid)}</strong></div><div><span>Outstanding</span><strong>{formatMoney(outstanding)}</strong></div></div>
+                {outstanding>0&&<form className="form-grid" onSubmit={recordPayrollPayment}>
+                  <label>Amount paid<input required type="number" min="0.01" max={outstanding} step="0.01" value={payrollPaymentAmount} onChange={event=>setPayrollPaymentAmount(event.target.value)}/></label>
+                  <label>Payment method<select value={payrollPaymentMethod} onChange={event=>setPayrollPaymentMethod(event.target.value)}><option value="MPESA">M-Pesa</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></select></label>
+                  <label>Transaction / batch reference<input required minLength={3} maxLength={100} value={payrollPaymentReference} onChange={event=>setPayrollPaymentReference(event.target.value)} placeholder="e.g. QWE123ABC"/></label>
+                  <label>Payment date<input required type="date" value={payrollPaymentDate} onChange={event=>setPayrollPaymentDate(event.target.value)}/></label>
+                  <label className="full">Notes (optional)<input maxLength={1000} value={payrollPaymentNote} onChange={event=>setPayrollPaymentNote(event.target.value)} placeholder="Bank batch, M-Pesa batch or reconciliation note"/></label>
+                  <button className="btn primary" type="submit" disabled={payrollPaymentSaving||!payrollPaymentAmount||Number(payrollPaymentAmount)>outstanding}>{payrollPaymentSaving?"Recording…":"Record payment reference"}</button>
+                </form>}
+                <div className="table-scroll payroll-table-scroll"><table className="payroll-table"><thead><tr><th>DATE</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>NOTES</th></tr></thead><tbody>{selectedPayrollRun.payments.map(payment=><tr key={payment.id}><td>{dateLabel(payment.paidAt)}</td><td>{payment.method.replace("_"," ")}</td><td>{payment.reference}</td><td><strong>{formatMoney(Number(payment.amount))}</strong></td><td>{payment.note||"—"}</td></tr>)}</tbody></table>{selectedPayrollRun.payments.length===0&&<div className="empty">No payment references recorded yet.</div>}</div>
+              </>;
+            })()}
+            <p className="demo-note"><ShieldCheck size={13}/> Approval does not initiate a transfer. This ledger records references supplied after payment outside Nexora.</p>
+          </div>}
         </div>}
         <div className="panel simple-panel"><h2>Payroll compliance boundary</h2><p>Nexora now provides a Kenya 2026 statutory estimate for complete monthly KES payroll runs from February to December 2026. The estimate can be added to a draft payroll and its employee deductions are retained in the payroll item notes. It is not a statutory filing, tax certificate, final payslip compliance certification or salary payment. Arrears, special exemptions, benefits-in-kind, annualization, pension-specific treatment, remittance and statutory returns still require verification before live payroll use.</p></div>
       </section>;
