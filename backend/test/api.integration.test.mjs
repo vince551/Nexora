@@ -2818,3 +2818,68 @@ test("contract renewal queue is tenant-scoped, date-bounded, and manager-scoped"
   const employeeDenied = await api("/api/employees/contract-renewals", { token: owner.token, organizationId: owner.organizationId });
   assert.equal(employeeDenied.response.status, 403, "Employees cannot view the organization-wide contract renewal queue.");
 });
+
+
+test("role promotions and department-head appointments create persistent sign-in acknowledgements", async () => {
+  const owner = await register("appointment-notification-owner");
+  const appointee = await register("appointment-notification-user");
+  await prisma.membership.create({
+    data: { userId: appointee.userId, organizationId: owner.organizationId, role: "EMPLOYEE" },
+  });
+  const employee = await prisma.employee.create({
+    data: {
+      organizationId: owner.organizationId,
+      userId: appointee.userId,
+      name: "Appointment Recipient",
+      email: "appointment-recipient@example.test",
+      jobTitle: "People Officer",
+      department: "People",
+    },
+  });
+
+  const promoted = await api(`/api/employees/${employee.id}/access`, {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+    body: { role: "HR_MANAGER" },
+  });
+  assert.equal(promoted.response.status, 200, JSON.stringify(promoted.data));
+
+  const department = await api("/api/departments", {
+    token: owner.token,
+    organizationId: owner.organizationId,
+    method: "POST",
+    body: { name: "People", description: "People operations", headEmployeeId: employee.id },
+  });
+  assert.equal(department.response.status, 201, JSON.stringify(department.data));
+
+  const inbox = await api("/api/notifications", {
+    token: appointee.token,
+    organizationId: owner.organizationId,
+  });
+  assert.equal(inbox.response.status, 200, JSON.stringify(inbox.data));
+  const roleNotice = inbox.data.notifications.find(item => item.type === "ROLE_PROMOTION");
+  const headNotice = inbox.data.notifications.find(item => item.type === "DEPARTMENT_HEAD_APPOINTMENT");
+  assert.ok(roleNotice, "A role promotion must create a notification that survives until sign-in.");
+  assert.match(roleNotice.message, /HR Manager/);
+  assert.ok(headNotice, "A department-head appointment must create its own notification.");
+  assert.match(headNotice.message, /Head of People/);
+  assert.equal(inbox.data.unreadCount, 2);
+
+  const acknowledged = await api(`/api/notifications/${roleNotice.id}/read`, {
+    token: appointee.token,
+    organizationId: owner.organizationId,
+    method: "PATCH",
+  });
+  assert.equal(acknowledged.response.status, 200, JSON.stringify(acknowledged.data));
+  const refreshedInbox = await api("/api/notifications", {
+    token: appointee.token,
+    organizationId: owner.organizationId,
+  });
+  assert.equal(refreshedInbox.response.status, 200);
+  assert.equal(refreshedInbox.data.notifications.find(item => item.id === roleNotice.id).readAt !== null, true,
+    "Acknowledgement must persist across sessions.");
+  assert.equal(refreshedInbox.data.notifications.find(item => item.id === headNotice.id).readAt, null,
+    "Acknowledging one appointment must not dismiss another.");
+  assert.equal(refreshedInbox.data.unreadCount, 1);
+});
