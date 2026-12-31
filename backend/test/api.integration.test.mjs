@@ -764,7 +764,7 @@ test("health check, request protections, tenant isolation, asset custody and rol
     data: { planId: "plan_free" },
   });
   const updatedUsage = await api("/api/subscription", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(updatedUsage.data.usage.employees, 1, "Subscription usage must reflect newly added employees.");
+  assert.equal(updatedUsage.data.usage.employees, 2, "Subscription usage must include both the manually added and self-joined employee records.");
 
   const employeeB = await api("/api/employees", {
     token: tenantB.token,
@@ -2727,6 +2727,7 @@ test("payroll payment reconciliation is approved-run-only, tenant-scoped, refere
   const approver = await register("payroll-reconcile-approver");
   const employeeUser = await register("payroll-reconcile-employee");
   const outsider = await register("payroll-reconcile-outsider");
+  await prisma.organizationSubscription.update({ where: { organizationId: outsider.organizationId }, data: { planId: starterPlan.id } });
   await prisma.membership.createMany({ data: [
     { userId: approver.userId, organizationId: owner.organizationId, role: "ADMIN" },
     { userId: employeeUser.userId, organizationId: owner.organizationId, role: "EMPLOYEE" },
