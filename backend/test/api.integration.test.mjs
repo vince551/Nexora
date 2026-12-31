@@ -661,6 +661,12 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(pendingJoin.response.status, 201);
   const pendingJoinRecord = await prisma.employeeJoinRequest.findUnique({ where: { id: pendingJoin.data.requestId } });
   assert.equal(pendingJoinRecord.status, "PENDING_VERIFICATION");
+  const pendingVerificationToken = new URL(pendingJoin.data.verificationUrl).searchParams.get("token");
+  const concurrentVerifications = await Promise.all([
+    api("/api/employee-join/verify?token=" + encodeURIComponent(pendingVerificationToken)),
+    api("/api/employee-join/verify?token=" + encodeURIComponent(pendingVerificationToken)),
+  ]);
+  assert.deepEqual(concurrentVerifications.map(result => result.response.status).sort(), [200, 409], "Only one concurrent email verification can consume a one-time token.");
   const unverifiedQueue = await api("/api/employee-join/requests", { token: tenantA.token, organizationId: tenantA.organizationId });
   assert.equal(unverifiedQueue.response.status, 200);
   assert.ok(!unverifiedQueue.data.requests.some(item => item.id === pendingJoinRecord.id));
