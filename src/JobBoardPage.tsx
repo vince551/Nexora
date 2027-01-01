@@ -30,7 +30,11 @@ export default function JobBoardPage() {
 
   useEffect(() => {
     try { setSavedIds(JSON.parse(localStorage.getItem("nexora:saved-jobs") || "[]")); } catch { setSavedIds([]); }
-    setTrackingToken(localStorage.getItem("nexora:application-tracking") || "");
+    const params = new URLSearchParams(window.location.search);
+    const emailToken = params.get("track");
+    const savedToken = localStorage.getItem("nexora:application-tracking") || "";
+    setTrackingToken(emailToken || savedToken);
+    if (emailToken) { localStorage.setItem("nexora:application-tracking", emailToken); window.history.replaceState({}, "", window.location.pathname); }
   }, []);
 
   const toggleSaved = (id: string) => setSavedIds(current => {
