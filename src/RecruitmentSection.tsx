@@ -25,6 +25,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   const [saving, setSaving] = useState(false);
   const [showJobForm, setShowJobForm] = useState(false);
   const [showApplicantForm, setShowApplicantForm] = useState(false);
+  const [qrJob, setQrJob] = useState<Job | null>(null);
   const [notice, setNotice] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [department, setDepartment] = useState("");
@@ -178,8 +179,20 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       <div className="recruitment-job-top"><span className={"recruitment-job-status " + job.status.toLowerCase()}>{label(job.status)}</span><span>{job._count?.applications ?? applications.filter(item => item.jobId === job.id).length} applicants</span></div>
       <h3>{job.title}</h3><p>{job.department} · {label(job.employmentType)}{job.location ? " · " + job.location : ""}</p>
       <small>{job.closingDate ? "Closes " + new Date(job.closingDate).toLocaleDateString() : "No closing date"}</small>
-      <div className="recruitment-job-actions"><select aria-label={"Status for " + job.title} value={job.status} onChange={event => void changeJobStatus(job, event.target.value as Job["status"])}>{jobStatuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select><button className="btn secondary" type="button" onClick={() => { setSelectedJob(job.id); document.getElementById("recruitment-applicants")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>View applicants</button>{job.status === "OPEN" && organizationSlug && <><a className="btn secondary" href={"/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id)} target="_blank" rel="noreferrer">Preview public page</a><button className="btn secondary" type="button" onClick={() => { const link = window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id); void navigator.clipboard.writeText(link).then(() => setNotice("Public application link copied."), () => setNotice("Copy this link: " + link)); }}>Copy application link</button></>}</div>
+      <div className="recruitment-job-actions"><select aria-label={"Status for " + job.title} value={job.status} onChange={event => void changeJobStatus(job, event.target.value as Job["status"])}>{jobStatuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select><button className="btn secondary" type="button" onClick={() => { setSelectedJob(job.id); document.getElementById("recruitment-applicants")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>View applicants</button>{job.status === "OPEN" && organizationSlug && <><a className="btn secondary" href={"/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id)} target="_blank" rel="noreferrer">Preview public page</a><button className="btn secondary" type="button" onClick={() => { const link = window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id); void navigator.clipboard.writeText(link).then(() => setNotice("Public application link copied."), () => setNotice("Copy this link: " + link)); }}>Copy application link</button><button className="btn secondary" type="button" onClick={() => setQrJob(job)}>Job QR code</button></>}</div>
     </article>)}</div>}
+    {qrJob && organizationSlug && <div className="recruitment-qr-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setQrJob(null); }}>
+      <section className="recruitment-qr-dialog" role="dialog" aria-modal="true" aria-labelledby="recruitment-qr-title">
+        <button className="recruitment-qr-close" type="button" onClick={() => setQrJob(null)} aria-label="Close QR code">×</button>
+        <span className="demo-tag">SCAN TO APPLY</span>
+        <h3 id="recruitment-qr-title">{qrJob.title}</h3>
+        <p>Scan with a phone camera to open this exact vacancy and apply. No Nexora account is required.</p>
+        <img src={"https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=12&data=" + encodeURIComponent(window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(qrJob.id))} alt={"QR code for " + qrJob.title + " application"} />
+        <a className="btn secondary" href={"https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=12&data=" + encodeURIComponent(window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(qrJob.id))} target="_blank" rel="noreferrer">Open / save QR image</a>
+        <button className="btn primary" type="button" onClick={() => { const link = window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(qrJob.id); void navigator.clipboard.writeText(link).then(() => setNotice("Vacancy application link copied."), () => setNotice("Application link: " + link)); }}>Copy application link</button>
+        <small>Share or print this QR code on posters, notices and job adverts. It contains only the public vacancy link.</small>
+      </section>
+    </div>}
     <div className="recruitment-toolbar recruitment-applicant-toolbar" id="recruitment-applicants">
       <div><h3>Candidate pipeline</h3><p>Track each applicant from initial review through the final hiring decision.</p></div>
       <div className="recruitment-toolbar-actions"><select aria-label="Filter applicants by job" value={selectedJob} onChange={event => setSelectedJob(event.target.value)}><option value="ALL">All job openings</option>{jobs.map(job => <option key={job.id} value={job.id}>{job.title}</option>)}</select><button className="btn primary" type="button" disabled={openJobs.length === 0} onClick={() => setShowApplicantForm(value => !value)}>{showApplicantForm ? "Close form" : "Add applicant"}</button></div>

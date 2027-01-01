@@ -119,7 +119,7 @@ export default function PublicCareersPage() {
         <button type="submit" disabled={submitting}>{submitting ? "Submitting…" : "Submit application"}</button>
         <small>By submitting, you confirm that the information provided is accurate and may be reviewed by the hiring team.</small>
       </form>
-    </section> : <section className="public-careers-list">
+    </section> : selectedJobId ? <section className="public-careers-empty"><h2>This vacancy is no longer accepting applications</h2><p>This job may have been closed, paused or removed. You can still view other current opportunities.</p><a href={"/careers/" + encodeURIComponent(organizationSlug)}>View all vacancies</a></section> : <section className="public-careers-list">
       <div className="public-careers-list-heading"><div><h2>Current opportunities</h2><p>{data.jobs.length} open {data.jobs.length === 1 ? "position" : "positions"}</p></div></div>
       {data.jobs.length ? <div className="public-careers-grid">{data.jobs.map(job => <article className="public-careers-card" key={job.id}>
         <span className="public-careers-card-tag">{pretty(job.employmentType)}</span>

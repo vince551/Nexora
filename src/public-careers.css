@@ -2,3 +2,6 @@
 .public-careers-form .public-careers-consent{display:flex;align-items:flex-start;gap:9px;font-weight:450;line-height:1.5;color:#43516a}.public-careers-form .public-careers-consent input{width:17px;height:17px;flex:0 0 17px;margin:1px 0 0;accent-color:#174d82}
 
 .public-careers-file-list{list-style:none;padding:0;margin:9px 0 14px;display:grid;gap:7px}.public-careers-file-list li{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid #e4eaf3;border-radius:9px;font-size:12px;min-width:0}.public-careers-file-list li span{color:#8793a6;margin-left:auto;white-space:nowrap}.public-careers-file-list li button{border:0;background:transparent;color:#a33b3b;font:inherit;font-weight:650;cursor:pointer}.public-careers-form input[type=file]{padding:10px;background:#f8fafd;font-size:12px}
+
+.public-careers-empty{max-width:760px;margin:36px auto;padding:28px;border:1px solid var(--public-border,#dbe3ef);border-radius:18px;background:#fff;text-align:center}
+.public-careers-empty h2{margin-top:0}.public-careers-empty p{color:#64748b}.public-careers-empty a{display:inline-flex;margin-top:10px;color:#2563eb;font-weight:700}
