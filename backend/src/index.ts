@@ -5447,7 +5447,7 @@ app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOr
   const application = await prisma.jobApplication.update({
     where: { id: existing.id },
     data: { ...(parsed.data.stage !== undefined ? { stage: parsed.data.stage } : {}), ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}) },
-    include: { job: { select: { id: true, title: true, department: true, status: true }, organization: { select: { name: true } } } },
+    include: { organization: { select: { name: true } }, job: { select: { id: true, title: true, department: true, status: true } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_APPLICATION_UPDATED", entityType: "JobApplication", entityId: application.id, metadata: { jobId: existing.jobId, previousStage: existing.stage, stage: application.stage } } });
   if (parsed.data.stage !== undefined && parsed.data.stage !== existing.stage) {
