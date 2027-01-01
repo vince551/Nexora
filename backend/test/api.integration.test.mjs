@@ -1633,11 +1633,11 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(publicJobs.data.jobs.some(item => item.id === job.data.job.id), true);
   assert.equal("applications" in publicJobs.data, false, "Public careers pages must never expose applicant records.");
   const publicApplication = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
-    method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf" },
+    method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf", consent: true },
   });
   assert.equal(publicApplication.response.status, 201, JSON.stringify(publicApplication.data));
   const publicDuplicate = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
-    method: "POST", body: { fullName: "Public Candidate", email: "PUBLIC.CANDIDATE@NEXORA.TEST" },
+    method: "POST", body: { fullName: "Public Candidate", email: "PUBLIC.CANDIDATE@NEXORA.TEST", consent: true },
   });
   assert.equal(publicDuplicate.response.status, 409);
   const applicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "CI Applicant", email: "CI.APPLICANT@NEXORA.TEST" } });
