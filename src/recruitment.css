@@ -11,3 +11,49 @@
 .recruitment-qr-dialog img{width:min(100%,280px);aspect-ratio:1;object-fit:contain;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
 .recruitment-qr-dialog .btn{width:100%;justify-content:center}.recruitment-qr-close{position:absolute;top:8px;right:12px;border:0;background:transparent;font-size:26px;cursor:pointer;color:inherit}
 @media(max-width:520px){.recruitment-qr-dialog{padding:24px 18px}}
+
+
+/* Refined applicant pipeline: clear hierarchy, readable rows and mobile-safe controls. */
+.recruitment-view .recruitment-applicant-toolbar{margin-top:24px;padding:18px 20px;border:1px solid var(--line,#e6eaf0);border-radius:14px;background:linear-gradient(135deg,#fff,#f8fbff)}
+.recruitment-applicant-toolbar h3{font:800 17px Manrope,sans-serif;letter-spacing:-.35px;color:var(--ink,#1e293b)}
+.recruitment-applicant-toolbar p{font-size:11px;line-height:1.55}
+.recruitment-toolbar-actions{margin-top:0;flex-wrap:wrap}
+.recruitment-toolbar-actions select,.recruitment-table-panel select,.recruitment-job-actions select{min-height:38px;border:1px solid #dce4ee;border-radius:9px;background:#fff;color:#334155;font:600 11px 'DM Sans',sans-serif;padding:0 11px}
+.recruitment-table-panel{border:1px solid #e5eaf1;border-radius:14px;background:#fff;box-shadow:0 5px 20px rgba(25,42,70,.035)}
+.recruitment-table-panel .table-scroll{overflow-x:auto;overscroll-behavior-x:contain}
+.recruitment-table-panel table{width:100%;min-width:850px;border-collapse:separate;border-spacing:0}
+.recruitment-table-panel thead th{padding:14px 15px;background:#f7f9fc;border-top:0;border-bottom:1px solid #e9eef4;color:#7c899c;font-size:9px;font-weight:800;letter-spacing:.09em;text-align:left;white-space:nowrap}
+.recruitment-table-panel thead th:first-child{padding-left:20px}
+.recruitment-table-panel tbody td{padding:15px;border-bottom:1px solid #eff2f6;color:#526176;font-size:11px;vertical-align:middle}
+.recruitment-table-panel tbody tr:last-child td{border-bottom:0}
+.recruitment-table-panel tbody tr{transition:background .16s ease}
+.recruitment-table-panel tbody tr:hover{background:#f9fbfe}
+.recruitment-table-panel tbody td:first-child{padding-left:20px;min-width:190px}
+.recruitment-table-panel tbody td:first-child strong{display:block;color:#24334a;font-size:12px;font-weight:800;line-height:1.45}
+.recruitment-table-panel tbody td small{display:block;margin-top:4px;color:#8995a6;font-size:10px;line-height:1.45}
+.recruitment-table-panel tbody td:nth-child(2){min-width:135px;color:#34445c;font-weight:650}
+.recruitment-table-panel tbody td:nth-child(3),.recruitment-table-panel tbody td:nth-child(4){white-space:nowrap}
+.recruitment-table-panel tbody td:nth-child(5){min-width:135px}
+.recruitment-table-panel select{max-width:145px;min-height:34px;padding:0 8px;font-size:10px}
+.recruitment-table-panel .recruitment-job-status{display:inline-flex;align-items:center;min-height:27px;padding:5px 10px;font-size:10px}
+.recruitment-table-panel .recruitment-document-links{gap:7px;min-width:145px}
+.recruitment-table-panel .recruitment-document-links button{padding:7px 9px;border:1px solid #e3eaf2;border-radius:8px;background:#f8fafc;color:#315f91;font-size:10px;text-decoration:none}
+.recruitment-table-panel .recruitment-document-links button:hover{border-color:#b8cce3;background:#f0f6fc}
+.recruitment-table-panel .recruitment-document-links button small{font-size:9px}
+.recruitment-table-panel .recruitment-document-warning{color:#a16207!important}
+.recruitment-table-panel .empty{padding:30px 18px;color:#8390a3;text-align:center;font-size:12px}
+.recruitment-notice{border-color:#d7e8fb;background:#f5faff;color:#285b8e;font-size:11px}
+.recruitment-form{padding:20px;border:1px solid #e5eaf1;border-radius:14px;background:#fff}
+.recruitment-form label{color:#526176;font-size:11px;font-weight:750}
+.recruitment-form input,.recruitment-form select,.recruitment-form textarea{min-height:40px;border-color:#dce4ee;border-radius:9px;background:#fbfcfe;color:#24334a;font-size:12px}
+.recruitment-form input:focus,.recruitment-form select:focus,.recruitment-form textarea:focus{outline:0;border-color:#8bb8dc;box-shadow:0 0 0 3px rgba(59,130,246,.1);background:#fff}
+@media(max-width:680px){
+  .recruitment-view .recruitment-applicant-toolbar{padding:15px;gap:12px}
+  .recruitment-toolbar-actions{display:grid;grid-template-columns:minmax(0,1fr);width:100%;gap:9px}
+  .recruitment-toolbar-actions select,.recruitment-toolbar-actions button{width:100%;min-height:42px}
+  .recruitment-table-panel table{min-width:790px}
+  .recruitment-table-panel thead th{padding:12px 11px;font-size:8px}
+  .recruitment-table-panel tbody td{padding:12px 11px;font-size:10px}
+  .recruitment-table-panel tbody td:first-child{padding-left:14px}
+  .recruitment-form{padding:15px}
+}
