@@ -3401,6 +3401,12 @@ table thead th,
 }
 
 
+#platform-verification-requests .platform-section-head{align-items:center}
+#platform-verification-requests .platform-admin-pill{white-space:nowrap}
+#platform-verification-requests .platform-table td{vertical-align:middle}
+#platform-verification-requests .platform-user-actions{display:flex;flex-wrap:wrap;gap:6px}
+
+
 /* Nexora wordmark loader: liquid lettering, rotating progress ring and restrained glow */
 .nexora-boot-logo-wrap{
   position:relative;isolation:isolate;display:grid;place-items:center;
