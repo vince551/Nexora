@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, CheckCircle2, Clock3, RefreshCw, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock3, XCircle } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
 type Review = {
@@ -45,7 +45,7 @@ export default function ProbationSection({ organizationId, role }: Props) {
     finally { setBusy(""); }
   };
   return <section className="panel workspace-view">
-    <div className="panel-title"><div><h2>Probation reviews</h2><p>Review upcoming and overdue probation cases. Decisions are recorded in employment history and the audit trail.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    <div className="panel-title"><div><h2>Probation reviews</h2><p>Review upcoming and overdue probation cases. Decisions are recorded in employment history and the audit trail.</p></div></div>
     {error && <div className="form-error" role="alert">{error}</div>}{notice && <div className="form-success" role="status"><CheckCircle2 size={15}/>{notice}</div>}
     {loading ? <p>Loading probation reviews…</p> : reviews.length === 0 ? <div className="empty-state"><CalendarClock size={26}/><strong>No open probation reviews</strong><p>Employees with a probation end date will appear here until a decision is recorded.</p></div> :
     <div className="table-wrap"><table className="data-table"><thead><tr><th>Employee</th><th>Department</th><th>Manager</th><th>Probation ends</th><th>Due status</th><th>Decision</th></tr></thead><tbody>
