@@ -21,6 +21,7 @@ export default function PublicCareersPage() {
   const [website, setWebsite] = useState("");
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -43,26 +44,30 @@ export default function PublicCareersPage() {
     event.preventDefault();
     if (!selectedJob) return;
     if (documents.length > 5) { setNotice("You can attach up to 5 documents."); return; }
-    if (documents.reduce((total, file) => total + file.size, 0) > 4 * 1024 * 1024) { setNotice("Keep all uploaded documents together under 4 MB."); return; }
-    setSubmitting(true); setNotice("");
+    if (documents.some(file => file.size > 100 * 1024 * 1024)) { setNotice("Each document must be 100 MB or smaller."); return; }
+    if (documents.reduce((total, file) => total + file.size, 0) > 250 * 1024 * 1024) { setNotice("The combined documents must be 250 MB or smaller."); return; }
+    setSubmitting(true); setNotice(""); setUploadProgress("");
     try {
-      const attachments = await Promise.all(documents.map(file => new Promise<{ fileName: string; mimeType: string; fileBase64: string }>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === "string" ? resolve({ fileName: file.name, mimeType: file.type, fileBase64: reader.result }) : reject(new Error("A document could not be read."));
-        reader.onerror = () => reject(new Error("A document could not be read."));
-        reader.readAsDataURL(file);
-      })));
-      const response = await fetch(API_URL + "/api/public/careers/" + encodeURIComponent(organizationSlug) + "/jobs/" + encodeURIComponent(selectedJob.id) + "/applications", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName: name, email, phone, resumeUrl, attachments, website, consent }),
-      });
+      const attachments: Array<{ uploadToken: string }> = [];
+      for (let index = 0; index < documents.length; index++) {
+        const file = documents[index];
+        setUploadProgress("Preparing document " + (index + 1) + " of " + documents.length + "…");
+        const auth = await fetch(API_URL + "/api/public/careers/" + encodeURIComponent(organizationSlug) + "/jobs/" + encodeURIComponent(selectedJob.id) + "/uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fileName: file.name, mimeType: file.type, sizeBytes: file.size }) });
+        const signed = await auth.json();
+        if (!auth.ok) throw new Error(signed.message || "A document upload could not be prepared.");
+        setUploadProgress("Uploading " + file.name + " (" + (index + 1) + "/" + documents.length + ")…");
+        const put = await fetch(signed.uploadUrl, { method: "PUT", headers: signed.headers, body: file });
+        if (!put.ok) throw new Error("The upload for " + file.name + " failed. Please try again.");
+        attachments.push({ uploadToken: signed.uploadToken });
+      }
+      setUploadProgress("Submitting your application…");
+      const response = await fetch(API_URL + "/api/public/careers/" + encodeURIComponent(organizationSlug) + "/jobs/" + encodeURIComponent(selectedJob.id) + "/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: name, email, phone, resumeUrl, attachments, website, consent }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Your application could not be submitted.");
       setNotice(result.message || "Your application has been submitted.");
       setName(""); setEmail(""); setPhone(""); setResumeUrl(""); setDocuments([]); setWebsite(""); setConsent(false);
-    } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : "Your application could not be submitted.");
-    } finally { setSubmitting(false); }
+    } catch (reason) { setNotice(reason instanceof Error ? reason.message : "Your application could not be submitted."); }
+    finally { setSubmitting(false); setUploadProgress(""); }
   }
 
   if (loading) return <main className="public-careers-shell"><p className="public-careers-muted">Loading vacancies…</p></main>;
@@ -98,17 +103,19 @@ export default function PublicCareersPage() {
         <label>Full name<input required minLength={2} maxLength={140} autoComplete="name" value={name} onChange={event => setName(event.target.value)} /></label>
         <label>Email address<input required type="email" maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Phone number<input maxLength={40} autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="+254…" /></label>
-        <label>Upload CV / supporting documents <span className="public-careers-optional">(PDF, DOCX, JPG, PNG or TXT · up to 5 files · 4 MB total)</span><input type="file" multiple accept=".pdf,.docx,.jpg,.jpeg,.png,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,text/plain" onChange={event => {
+        <label>Upload CV / supporting documents <span className="public-careers-optional">(PDF, DOCX, JPG, PNG or TXT · up to 5 files · 100 MB each)</span><input type="file" multiple accept=".pdf,.docx,.jpg,.jpeg,.png,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,text/plain" onChange={event => {
           const selected = Array.from(event.target.files ?? []);
           const combined = [...documents, ...selected];
           if (combined.length > 5) { setNotice("You can attach up to 5 documents."); event.target.value = ""; return; }
-          if (combined.reduce((total, file) => total + file.size, 0) > 4 * 1024 * 1024) { setNotice("Keep all uploaded documents together under 4 MB."); event.target.value = ""; return; }
+          if (selected.some(file => file.size > 100 * 1024 * 1024)) { setNotice("Each document must be 100 MB or smaller."); event.target.value = ""; return; }
+          if (combined.reduce((total, file) => total + file.size, 0) > 250 * 1024 * 1024) { setNotice("The combined documents must be 250 MB or smaller."); event.target.value = ""; return; }
           setDocuments(combined); setNotice(""); event.target.value = "";
         }} /></label>
         {documents.length > 0 && <ul className="public-careers-file-list">{documents.map((file, index) => <li key={file.name + file.lastModified}>{file.name} <span>{(file.size / 1024).toFixed(0)} KB</span><button type="button" onClick={() => setDocuments(current => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={"Remove " + file.name}>Remove</button></li>)}</ul>}
         <label>CV / portfolio link <span className="public-careers-optional">(optional · secure link alternative)</span><input type="url" maxLength={1000} value={resumeUrl} onChange={event => setResumeUrl(event.target.value)} placeholder="https://…" /></label>
 <label className="public-careers-consent"><input type="checkbox" required checked={consent} onChange={event => setConsent(event.target.checked)} /> I consent to my application information being reviewed by {data.organization.name} for this recruitment process.</label>
         <div className="public-careers-trap" aria-hidden="true"><label>Leave this field empty<input tabIndex={-1} autoComplete="off" value={website} onChange={event => setWebsite(event.target.value)} /></label></div>
+        {uploadProgress && <p className="public-careers-meta" role="status">{uploadProgress}</p>}
         <button type="submit" disabled={submitting}>{submitting ? "Submitting…" : "Submit application"}</button>
         <small>By submitting, you confirm that the information provided is accurate and may be reviewed by the hiring team.</small>
       </form>
