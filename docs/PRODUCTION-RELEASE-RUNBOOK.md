@@ -14,9 +14,9 @@ This runbook reflects the release merged to `main` on 31 December 2026 and deplo
 - GitHub CI for this commit: successful.
 - The eight EMS Prisma migrations below are already recorded as successfully applied in production. Do not run them again.
 - Neon snapshot `pre-nexora-ems-release-2026-12-31` was created on 31 December 2026 at approximately 20:42 UTC. The eight migrations completed around 20:38 UTC, so the snapshot is post-migration, not a pre-migration backup.
-- The snapshot has not been restore-tested. Do not describe it as a verified recovery point.
+- The snapshot was restored to isolated branch `nexora-recovery-validation-2027-01-01` (branch ID `br-blue-voice-be8zrqfx`). The restored database connected successfully, exposed the expected core tables and contained 58 successfully applied migrations at the snapshot timestamp. It is a verified restore test, but it predates the latest production data and is not the current pre-release backup.
 - A schema-only Neon branch `nexora-ems-migration-check` exists for isolated checks. It is not a production data backup or rollback.
-- Production email is not ready: Render is missing `RESEND_API_KEY` and `EMAIL_FROM`; the connected Resend account has no sending domain configured. The `nexorastaff.co.ke` registration is not yet active.
+- Resend domain `nexorastaff.co.ke` is verified with sending enabled. The Render API service exposes the `RESEND_API_KEY` and `EMAIL_FROM` variable names; secret values are not readable through the environment-variable audit. Run a controlled transactional-email delivery check after the release before treating email delivery as production-verified.
 - The Recruitment 2.0 migration `20270101170000_recruitment_verification_and_salary` is the only additional schema migration approved for the current release, following the user's explicit instruction on 2 January 2027 to finish the outstanding Nexora work. It must still be applied only through the normal Render API startup migration command after the reviewed release is merged.
 
 ## Recruitment 2.0 recovery preparation (2 January 2027)
