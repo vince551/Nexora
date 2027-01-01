@@ -667,6 +667,15 @@ const organizationVerificationReviewSchema = z.object({
   note: z.string().trim().min(5).max(1000),
 });
 
+app.get("/api/organization/verification", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view organisation verification." });
+  const verification = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: {
+    verificationStatus: true, verificationLegalName: true, verificationRegistrationNumber: true,
+    verificationEvidenceUrl: true, verificationSubmittedAt: true, verificationReviewedAt: true, verificationReviewNote: true,
+  } });
+  return res.json({ success: true, verification });
+}));
+
 app.post("/api/organization/verification", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
   if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "Only organisation owners, administrators and HR managers can request verification." });
   const parsed = organizationVerificationRequestSchema.safeParse(req.body);
