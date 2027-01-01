@@ -338,7 +338,7 @@ const publicJobApplicationSchema = z.object({
   email: z.string().trim().email().max(254),
   phone: z.string().trim().max(40).default(""),
   resumeUrl: z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.").default(""),
-  website: z.string().max(0).optional().default(""),
+  website: z.string().max(300).optional().default(""),
 });
 const jobApplicationUpdateSchema = z.object({
   stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"]).optional(),
