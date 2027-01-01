@@ -103,20 +103,20 @@ function AuthScreen({ children }: Props) {
   if (user && !activeOrganization) return <main className="auth-screen"><section className="auth-card"><Brand/><h1>No workspace access.</h1><p>Your account is not currently a member of an organization. Ask an organization owner to invite you.</p><button className="auth-submit" onClick={() => void logout()}>Sign out</button></section></main>;
 
   return <main className="auth-screen auth-split-screen"><aside className="auth-showcase" aria-label="About Nexora">
-      <div className="auth-showcase-top"><div className="auth-showcase-brand"><Brand/></div><span className="auth-live-pill"><i/> WORKFORCE, IN SYNC</span></div>
+      <div className="auth-showcase-top"><div className="auth-showcase-brand"><Brand/></div></div>
       <div className="auth-showcase-main auth-human-main">
         <div className="auth-showcase-copy">
-          <span className="auth-showcase-eyebrow">PEOPLE ARE YOUR GREATEST ASSET</span>
-          <h2>Smarter Workforce.<br/><span>Stronger Tomorrow.</span></h2>
-          <p>Modern HR solutions for a thriving organisation. Bring every team, every shift and every opportunity together with Nexora.</p>
+          <span className="auth-showcase-eyebrow">WORK SHOULD WORK BETTER</span>
+          <h2>People first.<br/><span>Work made simpler.</span></h2>
+          <p>Keep employee details, attendance and everyday HR tasks organised in one place. So your team can focus on the work that matters.</p>
           <div className="auth-human-points">
-            <span><Users size={16}/> Manage employees</span>
-            <span><ShieldCheck size={16}/> Track attendance</span>
-            <span><ArrowRight size={16}/> Drive performance</span>
+            <span><Users size={16}/> Employee records</span>
+            <span><ShieldCheck size={16}/> Attendance</span>
+            <span><ArrowRight size={16}/> Team updates</span>
           </div>
         </div>
       </div>
-      <div className="auth-showcase-bottom"><span className="auth-showcase-orbit" aria-hidden="true"/><span>PEOPLE, MOVING FORWARD.</span><small>SECURE · CONNECTED · HUMAN</small></div>
+      <div className="auth-showcase-bottom"><span>Tools that make looking after people simpler.</span></div>
     </aside><section className="auth-card">
     <Brand/><span className="auth-kicker">NEXORA WORKFORCE</span>
     <h1>{mode === "invite" || mode === "join" ? "Join your team." : mode === "signup" ? "Create your workspace." : "Welcome back."}</h1>
