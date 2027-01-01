@@ -5141,6 +5141,27 @@ app.post("/api/compensation", requireAuth, requireOrganization, requireFeature("
 
 const publicRecruitmentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
 
+app.get("/api/public/jobs", publicRecruitmentLimiter, asyncRoute(async (_req, res) => {
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const jobs = await prisma.jobOpening.findMany({
+    where: {
+      status: "OPEN",
+      OR: [{ closingDate: null }, { closingDate: { gte: today } }],
+      organization: { isSuspended: false },
+    },
+    select: {
+      id: true, title: true, department: true, employmentType: true, location: true,
+      description: true, requirements: true, closingDate: true, createdAt: true,
+      organization: { select: { name: true, slug: true, logoData: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return res.json({ success: true, jobs });
+}));
+
 app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
   const organization = await prisma.organization.findUnique({
     where: { slug: String(req.params.organizationSlug).toLowerCase() },

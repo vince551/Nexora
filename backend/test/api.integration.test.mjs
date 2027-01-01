@@ -1628,6 +1628,10 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const openJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "OPEN" } });
   assert.equal(openJob.response.status, 200);
   const publicOrg = await prisma.organization.findUnique({ where: { id: tenantA.organizationId }, select: { slug: true } });
+  const centralBoard = await api("/api/public/jobs");
+  assert.equal(centralBoard.response.status, 200, JSON.stringify(centralBoard.data));
+  assert.equal(centralBoard.data.jobs.some(item => item.id === job.data.job.id && item.organization.slug === publicOrg.slug), true, "Published vacancies must appear on the central Nexora Job Board with their organisation identity.");
+  assert.equal("applications" in centralBoard.data, false, "The public job board must never expose applicant records.");
   const publicJobs = await api("/api/public/careers/" + publicOrg.slug);
   assert.equal(publicJobs.response.status, 200);
   assert.equal(publicJobs.data.jobs.some(item => item.id === job.data.job.id), true);
