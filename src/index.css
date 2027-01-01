@@ -3399,3 +3399,48 @@ table thead th,
   .auth-entry-actions{grid-template-columns:1fr;gap:8px}
   .auth-entry-actions button{min-height:54px}
 }
+
+
+/* Nexora wordmark loader: liquid lettering, rotating progress ring and restrained glow */
+.nexora-boot-logo-wrap{
+  position:relative;isolation:isolate;display:grid;place-items:center;
+  width:min(300px,82vw);min-width:0;min-height:150px;padding:28px;
+  overflow:visible;border:0;border-radius:0;background:transparent;box-shadow:none;
+  backdrop-filter:none;-webkit-backdrop-filter:none;animation:nexora-loader-breathe 2.8s ease-in-out infinite;
+}
+.nexora-boot-logo-wrap:before{
+  content:"";position:absolute;inset:12px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,190,190,.2),rgba(26,103,215,.09) 48%,transparent 72%);
+  filter:blur(18px);z-index:-1;animation:nexora-loader-glow 2.8s ease-in-out infinite;
+}
+.nexora-boot-logo-wrap:after{content:none}
+.nexora-boot-ring{
+  position:absolute;inset:3px;border-radius:50%;
+  background:conic-gradient(from 0deg,transparent 0 13%,#13c6b5 27%,#2586e8 58%,#13c6b5 83%,transparent 98% 100%);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
+  animation:nexora-ring-spin 1.7s linear infinite;
+  filter:drop-shadow(0 0 8px rgba(20,190,190,.45));
+}
+.nexora-boot-wordmark{
+  position:relative;z-index:1;display:inline-block;
+  font:800 clamp(37px,10vw,57px)/1 Manrope,Inter,system-ui,sans-serif;
+  letter-spacing:.045em;
+  color:transparent;background:linear-gradient(180deg,#eafaff 0%,#eafaff 38%,#35d5c2 39%,#1688db 62%,#eafaff 63%,#eafaff 100%);
+  background-size:100% 230%;background-position:0 100%;
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-stroke:1px rgba(199,235,255,.2);
+  filter:drop-shadow(0 5px 17px rgba(12,157,195,.2));
+  animation:nexora-liquid-fill 2.6s ease-in-out infinite alternate;
+}
+.nexora-boot-progress{display:none}
+.nexora-boot-content>small{margin-top:13px}
+@keyframes nexora-ring-spin{to{transform:rotate(360deg)}}
+@keyframes nexora-liquid-fill{0%{background-position:0 100%;filter:drop-shadow(0 3px 10px rgba(12,157,195,.12))}100%{background-position:0 0%;filter:drop-shadow(0 5px 18px rgba(12,190,190,.42))}}
+@keyframes nexora-loader-breathe{0%,100%{transform:scale(.985)}50%{transform:scale(1.025)}}
+@keyframes nexora-loader-glow{0%,100%{opacity:.55;transform:scale(.92)}50%{opacity:1;transform:scale(1.12)}}
+@media(max-width:480px){.nexora-boot-logo-wrap{width:min(270px,84vw);min-height:132px}.nexora-boot-ring{inset:5px}.nexora-boot-wordmark{font-size:clamp(34px,10vw,48px)}}
+@media(prefers-reduced-motion:reduce){
+ .nexora-boot-logo-wrap,.nexora-boot-logo-wrap:before,.nexora-boot-ring,.nexora-boot-wordmark{animation:none}
+ .nexora-boot-wordmark{background-position:0 0}
+}
