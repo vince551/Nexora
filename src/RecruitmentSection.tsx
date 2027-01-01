@@ -40,6 +40,11 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   const [description, setDescription] = useState("");
   const [requirements, setRequirements] = useState("");
   const [closingDate, setClosingDate] = useState("");
+  const [verification, setVerification] = useState<{ verificationStatus: string; verificationLegalName: string | null; verificationRegistrationNumber: string | null; verificationEvidenceUrl: string | null; verificationReviewNote: string | null } | null>(null);
+  const [verificationLegalName, setVerificationLegalName] = useState("");
+  const [verificationRegistrationNumber, setVerificationRegistrationNumber] = useState("");
+  const [verificationEvidenceUrl, setVerificationEvidenceUrl] = useState("");
+  const [verificationSaving, setVerificationSaving] = useState(false);
   const [applicantJobId, setApplicantJobId] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -64,6 +69,13 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       if (requestId !== loadSequence.current) return;
       setJobs(jobResult.jobs);
       setApplications(applicationResult.applications);
+      const verificationResult = await apiRequest<{ verification: NonNullable<typeof verification> }>("/api/organization/verification", {}, organizationId).catch(() => null);
+      if (requestId === loadSequence.current && verificationResult?.verification) {
+        setVerification(verificationResult.verification);
+        setVerificationLegalName(verificationResult.verification.verificationLegalName || "");
+        setVerificationRegistrationNumber(verificationResult.verification.verificationRegistrationNumber || "");
+        setVerificationEvidenceUrl(verificationResult.verification.verificationEvidenceUrl || "");
+      }
       setNotice("");
     } catch (error) {
       if (requestId === loadSequence.current) setNotice(error instanceof Error ? error.message : "Recruitment data could not be loaded.");
@@ -89,6 +101,21 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     interviews: applications.filter(application => application.stage === "INTERVIEW").length,
     offers: applications.filter(application => application.stage === "OFFER").length,
   };
+
+  async function submitVerification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!organizationId) return;
+    setVerificationSaving(true); setNotice("");
+    try {
+      const result = await apiRequest<{ verification: NonNullable<typeof verification> }>("/api/organization/verification", {
+        method: "POST",
+        body: JSON.stringify({ legalName: verificationLegalName.trim(), registrationNumber: verificationRegistrationNumber.trim(), evidenceUrl: verificationEvidenceUrl.trim() }),
+      }, organizationId);
+      setVerification(result.verification);
+      setNotice("Verification request submitted. Nexora's platform team will review the details.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Verification request could not be submitted."); }
+    finally { setVerificationSaving(false); }
+  }
 
   async function createJob(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,6 +188,17 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   return <section className="workspace-view recruitment-view">
     <div className="view-intro"><div><h2>Recruitment & applicant tracking</h2><p>Manage job openings, build your candidate pipeline and track hiring decisions in one workspace.</p></div><span className="demo-tag">TALENT ACQUISITION</span></div>
     {notice && <div className="recruitment-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
+    <section className="panel simple-panel recruitment-verification">
+      <div><span className="demo-tag">EMPLOYER TRUST</span><h3>Organisation verification</h3><p>Verified employers receive a trust marker on public Nexora vacancies after the platform team checks their registration details.</p></div>
+      <div className={"recruitment-verification-status " + (verification?.verificationStatus || "NOT_SUBMITTED").toLowerCase()}>{label(verification?.verificationStatus || "NOT_SUBMITTED")}</div>
+      {verification?.verificationStatus === "VERIFIED" ? <p>Your organisation is verified. The employer badge will appear on public job listings.</p> : <form className="recruitment-verification-form" onSubmit={submitVerification}>
+        <label>Registered legal name<input required minLength={3} maxLength={180} value={verificationLegalName} onChange={event => setVerificationLegalName(event.target.value)} /></label>
+        <label>Registration number<input required minLength={3} maxLength={100} value={verificationRegistrationNumber} onChange={event => setVerificationRegistrationNumber(event.target.value)} /></label>
+        <label className="recruitment-wide">Evidence link (HTTPS)<input required type="url" pattern="https://.*" value={verificationEvidenceUrl} onChange={event => setVerificationEvidenceUrl(event.target.value)} placeholder="https://..." /></label>
+        {verification?.verificationReviewNote && <p className="recruitment-verification-note">Review note: {verification.verificationReviewNote}</p>}
+        <button className="btn secondary" disabled={verificationSaving || verification?.verificationStatus === "PENDING"}>{verificationSaving ? "Submitting…" : verification?.verificationStatus === "PENDING" ? "Awaiting review" : "Submit for verification"}</button>
+      </form>}
+    </section>
     <div className="view-summary recruitment-summary">
       <div><span>Open positions</span><strong>{totals.openings}</strong></div>
       <div><span>Total applicants</span><strong>{totals.applicants}</strong></div>
