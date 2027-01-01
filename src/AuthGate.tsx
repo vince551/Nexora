@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, MessageCircle, ShieldCheck, Users } from "lucide-react";
-import nexoraLogo from "../logo.jpg";\nimport "./auth-visual.css";
+import nexoraLogo from "../logo.jpg";
+import "./auth-visual.css";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { apiRequest } from "./lib/api";
 
