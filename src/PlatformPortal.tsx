@@ -13,6 +13,7 @@ type Overview = { metrics: { organizations: number; users: number; employees: nu
 type Organization = { id: string; name: string; logoData?: string | null; slug: string; createdAt: string; employees: number; members: number; plan: string; planCode: string | null; subscriptionStatus: string; isSuspended: boolean; suspendedAt: string | null; suspensionReason: string | null };
 type PlatformInvoice = { id: string; invoiceNumber: string; status: string; currency: string; total: string; issueDate: string; dueDate: string; billingSnapshot?: { legalName?: string; billingEmail?: string; billingPhone?: string }; organization: { id: string; name: string; logoData?: string | null; slug: string }; payments: Array<{ id: string; amount: string; provider: string; status: string; providerReference: string | null; metadata?: Record<string, unknown> | null; createdAt: string }> };
 type Pagination = { page: number; limit: number; total: number; pages: number };
+type VerificationRequest = { id: string; name: string; slug: string; verificationLegalName: string | null; verificationRegistrationNumber: string | null; verificationEvidenceUrl: string | null; verificationSubmittedAt: string | null };
 
 export default function PlatformPortal() {
   const [user, setUser] = useState<User | null>(null);
@@ -21,6 +22,7 @@ export default function PlatformPortal() {
   const [retryCount, setRetryCount] = useState(0);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [verificationRequests, setVerificationRequests] = useState<VerificationRequest[]>([]);
   const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
   const [billingInvoices, setBillingInvoices] = useState<PlatformInvoice[]>([]);
   const [paymentAlertId, setPaymentAlertId] = useState<string | null>(null);
@@ -91,6 +93,9 @@ export default function PlatformPortal() {
     if (!user || !["organizations", "users"].includes(activePage)) return;
     let alive = true;
     setDirectoryLoading(true);
+    if (activePage === "organizations") {
+      apiRequest<{ organizations: VerificationRequest[] }>("/api/platform/organization-verifications").then(result => setVerificationRequests(result.organizations)).catch(cause => setActionError(cause instanceof Error ? cause.message : "Could not load verification requests."));
+    }
     const organizationQuery = new URLSearchParams({ page: String(organizationPage), limit: "25", search });
     const userQuery = new URLSearchParams({ page: String(userPage), limit: "25", search: userSearch });
     Promise.all([
@@ -213,6 +218,19 @@ export default function PlatformPortal() {
     finally { setActionBusy(null); }
   }
 
+  async function reviewOrganizationVerification(request: VerificationRequest, decision: "VERIFIED" | "REJECTED") {
+    const note = window.prompt(decision === "VERIFIED" ? "Add a verification note confirming what was checked:" : "Explain why this verification request is being rejected:");
+    if (note === null) return;
+    if (note.trim().length < 5) { setActionError("Provide a review note of at least 5 characters."); return; }
+    setActionBusy("verification:" + request.id); setActionError("");
+    try {
+      await apiRequest("/api/platform/organization-verifications/" + request.id, { method: "PATCH", body: JSON.stringify({ decision, note: note.trim() }) });
+      setVerificationRequests(current => current.filter(item => item.id !== request.id));
+      setDirectoryRefresh(value => value + 1);
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Verification decision could not be saved."); }
+    finally { setActionBusy(null); }
+  }
+
   async function changeOrganizationStatus(org: Organization) {
     const suspend = !org.isSuspended;
     const reason = window.prompt(suspend ? `Reason for suspending ${org.name} (minimum 5 characters):` : `Reason for reactivating ${org.name} (minimum 5 characters):`);
@@ -257,6 +275,13 @@ export default function PlatformPortal() {
         <Metric icon={<Activity size={19}/>} label="Active subscriptions" value={overview.metrics.activeSubscriptions}/>
       </section>}
       {activePage === "organizations" && <>
+      <section className="platform-section" id="platform-verification-requests">
+        <div className="platform-section-head"><div><h2>Employer verification requests</h2><p>Review legal identity and supporting evidence before awarding a public trust badge.</p></div><span className="platform-admin-pill">{verificationRequests.length} pending</span></div>
+        <div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organisation</th><th>Registered legal name</th><th>Registration no.</th><th>Evidence</th><th>Submitted</th><th>Decision</th></tr></thead><tbody>
+          {verificationRequests.map(request=><tr key={request.id}><td><CompanyIdentity name={request.name} subtitle={request.slug}/></td><td>{request.verificationLegalName || "—"}</td><td>{request.verificationRegistrationNumber || "—"}</td><td>{request.verificationEvidenceUrl ? <a href={request.verificationEvidenceUrl} target="_blank" rel="noreferrer">Review evidence ↗</a> : "—"}</td><td>{request.verificationSubmittedAt ? new Date(request.verificationSubmittedAt).toLocaleDateString() : "—"}</td><td><div className="platform-user-actions"><button className="platform-org-action reactivate" disabled={actionBusy==="verification:"+request.id} onClick={()=>void reviewOrganizationVerification(request,"VERIFIED")}>Verify</button><button className="platform-org-action suspend" disabled={actionBusy==="verification:"+request.id} onClick={()=>void reviewOrganizationVerification(request,"REJECTED")}>Reject</button></div></td></tr>)}
+          {!verificationRequests.length&&<tr><td colSpan={6} className="platform-empty">No employer verification requests are waiting for review.</td></tr>}
+        </tbody></table></div>
+      </section>
       <section className="platform-section" id="platform-organizations"><div className="platform-section-head"><div><h2>Customer organizations</h2><p>Search and review registered Nexora workspaces.</p></div><label className="platform-search"><Search size={17}/><input value={search} onChange={event=>{setSearch(event.target.value);setOrganizationPage(1)}} placeholder="Search all organizations…"/>{search&&<button onClick={()=>{setSearch("");setOrganizationPage(1)}} aria-label="Clear search"><X size={15}/></button>}</label></div>
         <>{actionError&&<div className="platform-alert platform-action-alert"><XCircle size={16}/><span>{actionError}</span></div>}<div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Organization</th><th>Members</th><th>Employees</th><th>Plan</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleOrganizations.map(org=><tr key={org.id}><td><CompanyIdentity name={org.name} logoData={org.logoData} subtitle={org.slug} />{org.isSuspended&&org.suspensionReason&&<small className="platform-suspension-reason">Reason: {org.suspensionReason}</small>}</td><td>{org.members}</td><td>{org.employees}</td><td>{org.plan}</td><td><span className={`platform-status ${org.isSuspended?"inactive":"active"}`}>{org.isSuspended?"Suspended":"Active"}</span><small>{org.subscriptionStatus.replace("_"," ")}</small></td><td><button className={`platform-org-action ${org.isSuspended?"reactivate":"suspend"}`} disabled={actionBusy===org.id} onClick={()=>void changeOrganizationStatus(org)}>{actionBusy===org.id?"Saving…":org.isSuspended?"Reactivate":"Suspend"}</button></td></tr>)}{!visibleOrganizations.length&&<tr><td colSpan={6} className="platform-empty">No organizations match your search.</td></tr>}</tbody></table></div>
         <div className="platform-pagination"><span>{directoryLoading?"Loading organizations…":`Showing ${organizations.length?((organizationPage-1)*organizationPagination.limit+1):0}–${Math.min(organizationPage*organizationPagination.limit,organizationPagination.total)} of ${organizationPagination.total} organizations`}</span><div><button type="button" disabled={directoryLoading||organizationPage<=1} onClick={()=>setOrganizationPage(page=>Math.max(1,page-1))}>Previous</button><strong>Page {organizationPagination.page} of {organizationPagination.pages}</strong><button type="button" disabled={directoryLoading||organizationPage>=organizationPagination.pages} onClick={()=>setOrganizationPage(page=>Math.min(organizationPagination.pages,page+1))}>Next</button></div></div></>
