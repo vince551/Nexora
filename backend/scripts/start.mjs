@@ -18,6 +18,10 @@ function run(command, args) {
 const npm = process.platform === "win32" ? "npx.cmd" : "npx";
 let migrated = false;
 
+if (process.env.NEXORA_SKIP_MIGRATIONS === "true") {
+  console.warn("[startup] Skipping migrations because this isolated preview database is already provisioned from the current Prisma schema.");
+  migrated = true;
+} else {
 for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
   console.log(`[startup] Applying database migrations (attempt ${attempt}/${maxAttempts})...`);
   const result = await run(npm, ["prisma", "migrate", "deploy"]);
@@ -34,6 +38,8 @@ for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
   const delay = delaysMs[attempt - 1] ?? 30_000;
   console.warn(`[startup] Database is temporarily unreachable. Retrying in ${delay / 1000}s.`);
   await new Promise((resolve) => setTimeout(resolve, delay));
+}
+
 }
 
 if (!migrated) process.exit(1);
