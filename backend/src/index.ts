@@ -324,6 +324,10 @@ const jobOpeningSchema = z.object({
   department: z.string().trim().min(2).max(100).default("Unassigned"),
   employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "INTERN", "TEMPORARY"]).default("FULL_TIME"),
   location: z.string().trim().max(140).default(""),
+  workArrangement: z.enum(["ON_SITE", "HYBRID", "REMOTE"]).default("ON_SITE"),
+  salaryMin: z.number().int().min(0).max(100000000).nullable().optional(),
+  salaryMax: z.number().int().min(0).max(100000000).nullable().optional(),
+  salaryCurrency: z.enum(["KES", "USD", "EUR", "GBP", "UGX", "TZS", "ZAR"]).default("KES"),
   description: z.string().trim().min(20).max(8000),
   requirements: z.string().trim().max(8000).default(""),
   closingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
@@ -651,6 +655,54 @@ app.get("/api/platform/overview", requireAuth, requirePlatformAdmin, asyncRoute(
       subscriptionStatus: org.subscription?.status ?? "MISSING",
     })),
   });
+}));
+
+const organizationVerificationRequestSchema = z.object({
+  legalName: z.string().trim().min(3).max(180),
+  registrationNumber: z.string().trim().min(3).max(100),
+  evidenceUrl: z.string().trim().url().refine(value => value.startsWith("https://"), "Use a secure HTTPS evidence link."),
+});
+const organizationVerificationReviewSchema = z.object({
+  decision: z.enum(["VERIFIED", "REJECTED"]),
+  note: z.string().trim().min(5).max(1000),
+});
+
+app.post("/api/organization/verification", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "Only organisation owners, administrators and HR managers can request verification." });
+  const parsed = organizationVerificationRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Provide the registered legal name, registration number and a secure evidence link." });
+  const organization = await prisma.organization.update({ where: { id: req.organizationId! }, data: {
+    verificationStatus: "PENDING", verificationLegalName: parsed.data.legalName,
+    verificationRegistrationNumber: parsed.data.registrationNumber, verificationEvidenceUrl: parsed.data.evidenceUrl,
+    verificationSubmittedAt: new Date(), verificationReviewedAt: null, verificationReviewedById: null, verificationReviewNote: null,
+  }, select: { id: true, verificationStatus: true, verificationSubmittedAt: true } });
+  await prisma.platformAuditLog.create({ data: { actorUserId: req.userId!, action: "ORGANIZATION_VERIFICATION_SUBMITTED", entityType: "ORGANIZATION", entityId: organization.id, metadata: { legalName: parsed.data.legalName } } });
+  return res.status(202).json({ success: true, verification: organization });
+}));
+
+app.get("/api/platform/organization-verifications", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
+  const organizations = await prisma.organization.findMany({
+    where: { verificationStatus: "PENDING" },
+    select: { id: true, name: true, slug: true, verificationLegalName: true, verificationRegistrationNumber: true, verificationEvidenceUrl: true, verificationSubmittedAt: true },
+    orderBy: { verificationSubmittedAt: "asc" }, take: 100,
+  });
+  return res.json({ success: true, organizations });
+}));
+
+app.patch("/api/platform/organization-verifications/:id", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = organizationVerificationReviewSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a decision and provide a review note." });
+  const existing = await prisma.organization.findUnique({ where: { id: req.params.id }, select: { id: true, name: true, verificationStatus: true } });
+  if (!existing || existing.verificationStatus !== "PENDING") return res.status(404).json({ success: false, message: "Pending verification request not found." });
+  const updated = await prisma.$transaction(async tx => {
+    const organization = await tx.organization.update({ where: { id: existing.id }, data: {
+      verificationStatus: parsed.data.decision, verificationReviewedAt: new Date(),
+      verificationReviewedById: req.userId!, verificationReviewNote: parsed.data.note,
+    }, select: { id: true, name: true, verificationStatus: true, verificationReviewedAt: true, verificationReviewNote: true } });
+    await tx.platformAuditLog.create({ data: { actorUserId: req.userId!, action: "ORGANIZATION_VERIFICATION_" + parsed.data.decision, entityType: "ORGANIZATION", entityId: existing.id, reason: parsed.data.note, metadata: { organizationName: existing.name } } });
+    return organization;
+  });
+  return res.json({ success: true, organization: updated });
 }));
 
 app.get("/api/platform/organizations", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
@@ -5151,9 +5203,10 @@ app.get("/api/public/jobs", publicRecruitmentLimiter, asyncRoute(async (_req, re
       organization: { isSuspended: false },
     },
     select: {
-      id: true, title: true, department: true, employmentType: true, location: true,
+      id: true, title: true, department: true, employmentType: true, location: true, workArrangement: true,
+      salaryMin: true, salaryMax: true, salaryCurrency: true,
       description: true, requirements: true, closingDate: true, createdAt: true,
-      organization: { select: { name: true, slug: true, logoData: true } },
+      organization: { select: { name: true, slug: true, logoData: true, verificationStatus: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 200,
@@ -5165,14 +5218,14 @@ app.get("/api/public/jobs", publicRecruitmentLimiter, asyncRoute(async (_req, re
 app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
   const organization = await prisma.organization.findUnique({
     where: { slug: String(req.params.organizationSlug).toLowerCase() },
-    select: { id: true, name: true, logoData: true, isSuspended: true },
+    select: { id: true, name: true, logoData: true, isSuspended: true, verificationStatus: true },
   });
   if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "Careers page not found." });
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   const jobs = await prisma.jobOpening.findMany({
     where: { organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] },
-    select: { id: true, title: true, department: true, employmentType: true, location: true, description: true, requirements: true, closingDate: true, createdAt: true },
+    select: { id: true, title: true, department: true, employmentType: true, location: true, workArrangement: true, salaryMin: true, salaryMax: true, salaryCurrency: true, description: true, requirements: true, closingDate: true, createdAt: true },
     orderBy: { createdAt: "desc" },
   });
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
