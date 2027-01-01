@@ -1,70 +1,87 @@
-# Nexora production release runbook
+# Nexora production release and operations runbook
 
-This runbook is for the EMS completion branch. It is deliberately a release checklist, not permission to deploy or migrate production.
+This runbook reflects the release merged to `main` on 31 December 2026 and deployed to production on 1 January 2027.
 
 ## Current release status
 
-- Feature branch: `ems-completion`
-- Production branch: `main` (must remain unchanged until an approved release)
-- Frontend target: `https://nexora-8i26.vercel.app`
-- API target: `https://nexora-api-hs9r.onrender.com`
-- Draft review PR: https://github.com/vince551/Nexora/pull/66
-- CI must pass on the exact final feature-branch commit before release.
-- No production database migration is authorized by this document.
+- Repository: `vince551/Nexora`
+- Production branch: `main`
+- Release commit: `902373a8ad8f5b75e64fd512d468699acce37179`
+- Frontend: https://nexora-8i26.vercel.app
+- API: https://nexora-api-hs9r.onrender.com
+- Vercel production deployment for this commit: READY.
+- Render API deployment for this commit: LIVE.
+- GitHub CI for this commit: successful.
+- The eight EMS Prisma migrations below are already recorded as successfully applied in production. Do not run them again.
+- Neon snapshot `pre-nexora-ems-release-2026-12-31` was created on 31 December 2026 at approximately 20:42 UTC. The eight migrations completed around 20:38 UTC, so the snapshot is post-migration, not a pre-migration backup.
+- The snapshot has not been restore-tested. Do not describe it as a verified recovery point.
+- A schema-only Neon branch `nexora-ems-migration-check` exists for isolated checks. It is not a production data backup or rollback.
+- Production email is not ready: Render is missing `RESEND_API_KEY` and `EMAIL_FROM`; the connected Resend account has no sending domain configured. The `nexorastaff.co.ke` registration is not yet active.
+- No further production schema migration is authorized by this runbook.
 
-## Required backend environment
+## Environment configuration
 
-Set these on the API service, never in frontend variables or committed files:
+Keep secrets on the API only; never put them in frontend variables, GitHub commits, screenshots, or chat.
 
+Required backend settings:
 - `NODE_ENV=production`
 - `DATABASE_URL`: production PostgreSQL pooled connection string
 - `DIRECT_URL`: direct PostgreSQL connection string for Prisma migrations
 - `ACCESS_TOKEN_SECRET`: unique random secret of at least 32 characters
 - `FRONTEND_URL`: exact canonical frontend origin
 - `CORS_ORIGINS`: comma-separated exact allowed frontend origins
-- `RESEND_API_KEY`: Resend API key
-- `EMAIL_FROM`: sender using a domain verified in Resend
-- `MPESA_ENVIRONMENT`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_BUSINESS_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL`: only if Daraja checkout is being enabled
-- `PESAPAL_ENVIRONMENT`, `PESAPAL_CONSUMER_KEY`, `PESAPAL_CONSUMER_SECRET`, `PESAPAL_IPN_ID`: only if Pesapal checkout is being enabled
-- `CLAMAV_HOST`, `CLAMAV_PORT`, `REQUIRE_DOCUMENT_MALWARE_SCAN`: configure a reachable ClamAV service before requiring scans.
+- `RESEND_API_KEY` and `EMAIL_FROM`: currently missing; configure only after a sender domain is verified in Resend.
 
-The frontend needs `VITE_API_URL` set to the API origin at build time.
+Optional payment settings:
+- Daraja: `MPESA_ENVIRONMENT`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_BUSINESS_SHORTCODE`, `MPESA_PASSKEY`, and `MPESA_CALLBACK_URL`.
+- Pesapal: `PESAPAL_ENVIRONMENT`, `PESAPAL_CONSUMER_KEY`, `PESAPAL_CONSUMER_SECRET`, and `PESAPAL_IPN_ID`.
 
-Never copy production secrets into GitHub Actions logs, source files, screenshots, or chat.
+Optional malware scanning:
+- `CLAMAV_HOST`, `CLAMAV_PORT`, and `REQUIRE_DOCUMENT_MALWARE_SCAN`. Only require scans when a reachable ClamAV service is configured.
 
-## Pre-release gates
+Frontend:
+- `VITE_API_URL` must point to the production API origin. This key is configured in Vercel; confirm its value in the dashboard before changing environments.
 
-1. Confirm CI API and web jobs pass on the exact release commit, including npm audit, Prisma generation/migrations, backend build/integration tests, frontend typecheck/lint/tests/build.
-2. Review the full feature-branch diff against the original production base and resolve all review comments.
-3. Verify production email sender-domain DNS and Resend status. Send test invitations and employee verification emails to controlled test inboxes.
-4. Verify frontend origin, API CORS allowlist, HTTPS, refresh-cookie behavior, and browser login on desktop and mobile.
-5. Take and verify a restorable PostgreSQL backup. Record the backup identifier and restore procedure.
-6. Review every unapplied Prisma migration in order. Confirm destructive changes, locks, indexes, defaults and data backfills. Test migrations against a recent production-like copy.
-7. Confirm payment providers are in the intended sandbox/live environment and callbacks/IPNs are registered against the correct API URL.
-8. Confirm monitoring, error reporting, database connection limits, storage capacity and support contacts are ready.
+## Immediate post-release checks
 
-## Database migration and deployment sequence
+1. Open the production frontend and verify sign-in, organization selection, and navigation on desktop and mobile.
+2. Confirm API health at `/health` and verify database connectivity from the health response.
+3. Run controlled smoke tests for owner login, employee login, organization isolation, employee join approval, attendance, leave, payroll read/approval, payment reconciliation, notifications, and offboarding access revocation.
+4. Review Render application/request logs and Vercel runtime/request errors after real smoke-test traffic. A successful build alone does not prove runtime correctness.
+5. Confirm payment providers are in the intended sandbox/live environment and callbacks/IPNs are registered against the correct API URL.
+6. Configure production email only after the sender domain is active and verified.
 
-Only after explicit release approval:
+## Already-applied EMS migrations
 
-1. Freeze schema-changing work and record the exact release commit.
-2. Take a fresh production database backup and verify it can be restored.
-3. Apply reviewed Prisma migrations using the direct database connection and `npm run db:migrate` from `backend`.
-4. Deploy the API from the approved commit and verify `/health` reports database connectivity.
-5. Build and deploy the frontend with the matching API origin.
-6. Run smoke tests for owner login, employee login, organization isolation, employee invitation/join approval, attendance, leave, payroll read/approval, payment reconciliation, notifications and offboarding access revocation.
-7. Monitor API logs, database errors, email delivery, payment callbacks and client errors before declaring release complete.
-8. If a regression occurs, follow the rollback plan. Do not blindly roll back database schema migrations; restore or use a reviewed forward-fix based on the migration's compatibility.
+Do not replay these production migrations:
+- `20261231120000_employee_profile_foundation`
+- `20261231150000_employee_history`
+- `20261231180000_employee_reporting_manager`
+- `20261231183000_probation_review_workflow`
+- `20261231190000_recruitment_hire_conversion`
+- `20261231193000_payroll_payment_reconciliation`
+- `20261231210000_employee_self_join_approval`
+- `20261231223000_password_reset_tokens`
 
-## Known product limitations that must be disclosed
+## Recovery validation and future schema changes
 
-- Kenya payroll estimates are not statutory filing, remittance or salary-transfer services.
-- The current NSSF Year 4 schedule is intentionally limited to February 2026 through January 2027. Do not run estimates from February 2027 until official Year 5 limits are verified and implemented.
+1. Keep the existing snapshot until its stated expiry, 30 January 2027.
+2. Validate recovery by restoring the snapshot to an isolated Neon branch or separate test project. Never overwrite production for a restore test.
+3. Confirm the restored database connects and contains expected tables and migration history. Record the restore result and snapshot ID.
+4. Take a fresh backup before any future schema-changing release. Confirm its creation time relative to the migration and verify restoration before relying on it.
+5. For future migrations, review destructive changes, locks, indexes, defaults, and data backfills; test against an isolated production-like database; and obtain explicit release approval.
+6. Use the direct database connection and migration command only for newly reviewed migrations. Never rerun already-applied migrations or treat a schema-only branch as a data backup.
+7. Do not blindly roll back database schema migrations. Prefer a reviewed forward fix or a verified restore plan.
+
+## Product limitations
+
+- Kenya payroll estimates are not statutory filing, remittance, or salary-transfer services.
+- The current NSSF Year 4 schedule is supported through January 2027 only. Do not run estimates from February 2027 until official Year 5 limits are verified and implemented.
 - Payroll payment reconciliation records externally completed payments; it does not transfer salaries.
-- Password recovery uses one-hour, single-use tokens and revokes existing refresh sessions. It requires a verified Resend sender domain and production email credentials.
-- Email delivery is implemented through Resend for supported workflows, but production delivery depends on valid credentials and a verified sender domain.
-- Optional document malware scanning is not active unless ClamAV is configured. Do not claim files are malware-scanned when it is unavailable.
+- Password recovery uses one-hour, single-use tokens and revokes existing refresh sessions. Production email delivery requires a verified Resend sender domain and configured credentials.
+- Email delivery is implemented for supported workflows, but production delivery is not ready until Resend is configured.
+- Optional document malware scanning is not active unless ClamAV is configured.
 
 ## Go/no-go rule
 
-Do not release while any required CI check is failing or pending, a production backup is unverified, production email/domain settings are unverified, or a migration has not been reviewed. A green CI run alone is not proof that production configuration, payment-provider callbacks, DNS or real user workflows are working.
+Do not apply future production migrations while CI is failing, changes are unreviewed, or backup restoration is unverified. Do not claim email delivery is production-ready until the sender domain is verified and test messages succeed. Green CI and successful deployment do not prove real user workflows, DNS, payment callbacks, or recovery readiness.
