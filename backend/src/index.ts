@@ -5196,7 +5196,7 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
       return res.status(503).json({ success: false, code: "DOCUMENT_SCAN_UNAVAILABLE", message: "Document scanning is temporarily unavailable. Please try again later." });
     }
     storedAttachments.push({
-      fileName: file.fileName.replaceAll("/", "_").replaceAll("\\\\", "_").replace(/[\\x00-\\x1f\\x7f]/g, "_").slice(0, 180),
+      fileName: file.fileName.replaceAll("/", "_").replaceAll("\\", "_").replace(/[\x00-\x1f\x7f]/g, "_").slice(0, 180),
       mimeType: file.mimeType, sizeBytes: content.length, fileBase64: content.toString("base64"),
     });
   }
