@@ -61,7 +61,8 @@ export default function PublicCareersPage() {
       const response = await fetch(API_URL + "/api/public/careers/" + encodeURIComponent(organizationSlug) + "/jobs/" + encodeURIComponent(selectedJob.id) + "/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: name, email, phone, resumeUrl, attachments, website, consent }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Your application could not be submitted.");
-      setNotice(result.message || "Your application has been submitted.");
+      if (result.trackingToken) localStorage.setItem("nexora:application-tracking", result.trackingToken);
+      setNotice((result.message || "Your application has been submitted.") + (result.trackingToken ? " Save your private tracking token: " + result.trackingToken + " — you can also use it on the Nexora Job Board to check updates." : ""));
       setName(""); setEmail(""); setPhone(""); setResumeUrl(""); setDocuments([]); setWebsite(""); setConsent(false);
     } catch (reason) { setNotice(reason instanceof Error ? reason.message : "Your application could not be submitted."); }
     finally { setSubmitting(false); setUploadProgress(""); }
