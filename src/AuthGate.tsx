@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, MessageCircle, ShieldCheck, Users } from "lucide-react";
-import nexoraLogo from "../logo.jpg";
+import nexoraLogo from "../logo.jpg";\nimport "./auth-visual.css";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { apiRequest } from "./lib/api";
 
@@ -104,20 +104,16 @@ function AuthScreen({ children }: Props) {
 
   return <main className="auth-screen auth-split-screen"><aside className="auth-showcase" aria-label="About Nexora">
       <div className="auth-showcase-top"><div className="auth-showcase-brand"><Brand/></div><span className="auth-live-pill"><i/> WORKFORCE, IN SYNC</span></div>
-      <div className="auth-showcase-main">
+      <div className="auth-showcase-main auth-human-main">
         <div className="auth-showcase-copy">
-          <span className="auth-showcase-eyebrow">A CLEARER WAY TO WORK</span>
-          <h2>People first.<br/><span>Progress always.</span></h2>
-          <p>Bring your people, teams and everyday operations together in one beautifully organised workspace.</p>
-        </div>
-        <div className="auth-workspace-preview" aria-label="Illustrative workforce dashboard preview">
-          <div className="auth-preview-head"><div><small>YOUR WORKSPACE</small><strong>Team overview</strong></div><span className="auth-preview-dots">•••</span></div>
-          <div className="auth-preview-stats">
-            <div><small>TEAM MEMBERS</small><strong>248</strong><em>Across your organisation</em></div>
-            <div><small>AT WORK TODAY</small><strong>92%</strong><em><b/> Team is active</em></div>
+          <span className="auth-showcase-eyebrow">PEOPLE ARE YOUR GREATEST ASSET</span>
+          <h2>Smarter Workforce.<br/><span>Stronger Tomorrow.</span></h2>
+          <p>Modern HR solutions for a thriving organisation. Bring every team, every shift and every opportunity together with Nexora.</p>
+          <div className="auth-human-points">
+            <span><Users size={16}/> Manage employees</span>
+            <span><ShieldCheck size={16}/> Track attendance</span>
+            <span><ArrowRight size={16}/> Drive performance</span>
           </div>
-          <div className="auth-preview-lower"><div className="auth-preview-activity"><small>TEAM ACTIVITY</small><div className="auth-preview-bars"><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/></div><div className="auth-preview-days"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span></div></div><div className="auth-preview-ring"><span>92<small>%</small></span></div></div>
-          <div className="auth-preview-foot"><span><i/> All systems operational</span><small>UPDATED JUST NOW</small></div>
         </div>
       </div>
       <div className="auth-showcase-bottom"><span className="auth-showcase-orbit" aria-hidden="true"/><span>PEOPLE, MOVING FORWARD.</span><small>SECURE · CONNECTED · HUMAN</small></div>
