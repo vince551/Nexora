@@ -5174,7 +5174,7 @@ let recruitmentCorsConfigured = false;
 async function ensureRecruitmentStorageCors() {
   if (recruitmentCorsConfigured) return;
   await recruitmentStorage.send(new PutBucketCorsCommand({ Bucket: recruitmentBucket, CORSConfiguration: { CORSRules: [{
-    AllowedOrigins: allowedOrigins, AllowedMethods: ["PUT", "GET", "HEAD"], AllowedHeaders: ["*"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 900,
+    AllowedOrigins: [...new Set([...allowedOrigins, ...previewOrigins])], AllowedMethods: ["PUT", "GET", "HEAD"], AllowedHeaders: ["*"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 900,
   }] } }));
   recruitmentCorsConfigured = true;
 }
