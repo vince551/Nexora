@@ -5204,7 +5204,6 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
   if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
   if (parsed.data.attachments.length && !recruitmentStorageReady()) return res.status(503).json({ success: false, message: "Document uploads are temporarily unavailable." });
   const stored: Array<{ fileName: string; mimeType: string; sizeBytes: number; objectKey: string; scanStatus: "UNSCANNED" }> = [];
-  let totalBytes = 0;
   try {
     for (const item of parsed.data.attachments) {
       let claims: jwt.JwtPayload;
