@@ -3,7 +3,7 @@ import { apiRequest } from "./lib/api";
 import "./recruitment.css";
 
 type Job = {
-  id: string; title: string; department: string; employmentType: string; location: string;
+  id: string; title: string; department: string; employmentType: string; location: string; workArrangement: string; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string;
   description: string; requirements: string; status: "DRAFT" | "OPEN" | "ON_HOLD" | "CLOSED";
   closingDate: string | null; createdAt: string; _count?: { applications: number };
 };
@@ -33,6 +33,10 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   const [department, setDepartment] = useState("");
   const [employmentType, setEmploymentType] = useState("FULL_TIME");
   const [location, setLocation] = useState("");
+  const [workArrangement, setWorkArrangement] = useState("ON_SITE");
+  const [salaryMin, setSalaryMin] = useState("");
+  const [salaryMax, setSalaryMax] = useState("");
+  const [salaryCurrency, setSalaryCurrency] = useState("KES");
   const [description, setDescription] = useState("");
   const [requirements, setRequirements] = useState("");
   const [closingDate, setClosingDate] = useState("");
@@ -93,10 +97,10 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     try {
       await apiRequest("/api/recruitment/jobs", { method: "POST", body: JSON.stringify({
         title: jobTitle.trim(), department: department.trim() || "Unassigned", employmentType,
-        location: location.trim(), description: description.trim(), requirements: requirements.trim(),
+        location: location.trim(), workArrangement, salaryMin: salaryMin === "" ? null : Number(salaryMin), salaryMax: salaryMax === "" ? null : Number(salaryMax), salaryCurrency, description: description.trim(), requirements: requirements.trim(),
         closingDate: closingDate || null,
       }) }, organizationId);
-      setJobTitle(""); setDepartment(""); setEmploymentType("FULL_TIME"); setLocation("");
+      setJobTitle(""); setDepartment(""); setEmploymentType("FULL_TIME"); setLocation(""); setWorkArrangement("ON_SITE"); setSalaryMin(""); setSalaryMax(""); setSalaryCurrency("KES");
       setDescription(""); setRequirements(""); setClosingDate(""); setShowJobForm(false);
       setNotice("Job opening created as a draft. Publish it by changing its status to Open.");
       await loadData();
@@ -177,6 +181,10 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       <label>Department<input maxLength={100} value={department} onChange={event => setDepartment(event.target.value)} placeholder="e.g. People & Culture"/></label>
       <label>Employment type<select value={employmentType} onChange={event => setEmploymentType(event.target.value)}><option value="FULL_TIME">Full time</option><option value="PART_TIME">Part time</option><option value="CONTRACT">Contract</option><option value="INTERN">Internship</option><option value="TEMPORARY">Temporary</option></select></label>
       <label>Location<input maxLength={140} value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Nairobi / Hybrid / Remote"/></label>
+      <label>Work arrangement<select value={workArrangement} onChange={event => setWorkArrangement(event.target.value)}><option value="ON_SITE">On-site</option><option value="HYBRID">Hybrid</option><option value="REMOTE">Remote</option></select></label>
+      <label>Minimum salary<input type="number" min="0" step="1" value={salaryMin} onChange={event => setSalaryMin(event.target.value)} placeholder="Optional"/></label>
+      <label>Maximum salary<input type="number" min="0" step="1" value={salaryMax} onChange={event => setSalaryMax(event.target.value)} placeholder="Optional"/></label>
+      <label>Salary currency<select value={salaryCurrency} onChange={event => setSalaryCurrency(event.target.value)}><option value="KES">KES</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="UGX">UGX</option><option value="TZS">TZS</option><option value="ZAR">ZAR</option></select></label>
       <label>Closing date<input type="date" value={closingDate} onChange={event => setClosingDate(event.target.value)}/></label>
       <label className="recruitment-wide">Job description<textarea required minLength={20} maxLength={8000} rows={4} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the role, responsibilities and expected outcomes."/></label>
       <label className="recruitment-wide">Requirements<textarea maxLength={8000} rows={3} value={requirements} onChange={event => setRequirements(event.target.value)} placeholder="Skills, experience, qualifications and other requirements."/></label>
@@ -184,7 +192,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     </form>}
     {loading ? <div className="panel simple-panel">Loading recruitment records…</div> : jobs.length === 0 ? <div className="panel simple-panel recruitment-empty"><h3>No job openings yet</h3><p>Create your first job opening to start building a candidate pipeline.</p></div> : <div className="recruitment-job-grid">{jobs.map(job => <article className="panel recruitment-job-card" key={job.id}>
       <div className="recruitment-job-top"><span className={"recruitment-job-status " + job.status.toLowerCase()}>{label(job.status)}</span><span>{job._count?.applications ?? applications.filter(item => item.jobId === job.id).length} applicants</span></div>
-      <h3>{job.title}</h3><p>{job.department} · {label(job.employmentType)}{job.location ? " · " + job.location : ""}</p>
+      <h3>{job.title}</h3><p>{job.department} · {label(job.employmentType)} · {label(job.workArrangement || "ON_SITE")}{job.location ? " · " + job.location : ""}{job.salaryMin != null || job.salaryMax != null ? " · " + (job.salaryMin ?? "—") + "–" + (job.salaryMax ?? "—") + " " + (job.salaryCurrency || "KES") : ""}</p>
       <small>{job.closingDate ? "Closes " + new Date(job.closingDate).toLocaleDateString() : "No closing date"}</small>
       <div className="recruitment-job-actions"><select aria-label={"Status for " + job.title} value={job.status} onChange={event => void changeJobStatus(job, event.target.value as Job["status"])}>{jobStatuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select><button className="btn secondary" type="button" onClick={() => { setSelectedJob(job.id); document.getElementById("recruitment-applicants")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>View applicants</button>{job.status === "OPEN" && organizationSlug && <><a className="btn secondary" href={"/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id)} target="_blank" rel="noreferrer">Preview public page</a><button className="btn secondary" type="button" onClick={() => { const link = window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id); void navigator.clipboard.writeText(link).then(() => setNotice("Public application link copied."), () => setNotice("Copy this link: " + link)); }}>Copy application link</button><button className="btn secondary" type="button" onClick={() => setQrJob(job)}>Job QR code</button></>}</div>
     </article>)}</div>}
