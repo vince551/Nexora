@@ -668,7 +668,7 @@ const organizationVerificationReviewSchema = z.object({
 });
 
 app.get("/api/organization/verification", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view organisation verification." });
+  if (!["OWNER", "ADMIN"].includes(String(req.role))) return res.status(403).json({ success: false, message: "Only organisation owners and administrators can view verification details." });
   const verification = await prisma.organization.findUnique({ where: { id: req.organizationId! }, select: {
     verificationStatus: true, verificationLegalName: true, verificationRegistrationNumber: true,
     verificationEvidenceUrl: true, verificationSubmittedAt: true, verificationReviewedAt: true, verificationReviewNote: true,
@@ -677,7 +677,7 @@ app.get("/api/organization/verification", requireAuth, requireOrganization, asyn
 }));
 
 app.post("/api/organization/verification", requireAuth, requireOrganization, asyncRoute(async (req, res) => {
-  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "Only organisation owners, administrators and HR managers can request verification." });
+  if (!["OWNER", "ADMIN"].includes(String(req.role))) return res.status(403).json({ success: false, message: "Only organisation owners and administrators can request verification." });
   const parsed = organizationVerificationRequestSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Provide the registered legal name, registration number and a secure evidence link." });
   const organization = await prisma.organization.update({ where: { id: req.organizationId! }, data: {
