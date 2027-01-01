@@ -18,7 +18,8 @@ const stages: Application["stage"][] = ["NEW", "SCREENING", "INTERVIEW", "OFFER"
 const jobStatuses: Job["status"][] = ["DRAFT", "OPEN", "ON_HOLD", "CLOSED"];
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
 
-export default function RecruitmentSection({ organizationId, organizationSlug }: { organizationId?: string; organizationSlug?: string }) {
+export default function RecruitmentSection({ organizationId, organizationSlug, role }: { organizationId?: string; organizationSlug?: string; role?: string }) {
+  const canManageVerification = role === "OWNER" || role === "ADMIN";
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [analytics, setAnalytics] = useState<RecruitmentAnalytics | null>(null);
@@ -69,7 +70,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       if (requestId !== loadSequence.current) return;
       setJobs(jobResult.jobs);
       setApplications(applicationResult.applications);
-      const verificationResult = await apiRequest<{ verification: NonNullable<typeof verification> }>("/api/organization/verification", {}, organizationId).catch(() => null);
+      const verificationResult = canManageVerification ? await apiRequest<{ verification: NonNullable<typeof verification> }>("/api/organization/verification", {}, organizationId).catch(() => null) : null;
       if (requestId === loadSequence.current && verificationResult?.verification) {
         setVerification(verificationResult.verification);
         setVerificationLegalName(verificationResult.verification.verificationLegalName || "");
@@ -82,7 +83,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     } finally {
       if (requestId === loadSequence.current) setLoading(false);
     }
-  }, [organizationId]);
+  }, [organizationId, canManageVerification]);
 
   useEffect(() => {
     setJobs([]); setApplications([]); setAnalytics(null); setSelectedJob("ALL"); setNotice("");
@@ -188,6 +189,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   return <section className="workspace-view recruitment-view">
     <div className="view-intro"><div><h2>Recruitment & applicant tracking</h2><p>Manage job openings, build your candidate pipeline and track hiring decisions in one workspace.</p></div><span className="demo-tag">TALENT ACQUISITION</span></div>
     {notice && <div className="recruitment-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
+    {canManageVerification && (
     <section className="panel simple-panel recruitment-verification">
       <div><span className="demo-tag">EMPLOYER TRUST</span><h3>Organisation verification</h3><p>Verified employers receive a trust marker on public Nexora vacancies after the platform team checks their registration details.</p></div>
       <div className={"recruitment-verification-status " + (verification?.verificationStatus || "NOT_SUBMITTED").toLowerCase()}>{label(verification?.verificationStatus || "NOT_SUBMITTED")}</div>
@@ -199,6 +201,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
         <button className="btn secondary" disabled={verificationSaving || verification?.verificationStatus === "PENDING"}>{verificationSaving ? "Submitting…" : verification?.verificationStatus === "PENDING" ? "Awaiting review" : "Submit for verification"}</button>
       </form>}
     </section>
+    )}
     <div className="view-summary recruitment-summary">
       <div><span>Open positions</span><strong>{totals.openings}</strong></div>
       <div><span>Total applicants</span><strong>{totals.applicants}</strong></div>
