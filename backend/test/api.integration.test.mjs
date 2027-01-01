@@ -1642,6 +1642,25 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(publicJobs.data.organization.verificationStatus, "NOT_SUBMITTED");
   assert.equal(publicJobs.data.jobs.find(item => item.id === job.data.job.id).workArrangement, "REMOTE");
   assert.equal("applications" in publicJobs.data, false, "Public careers pages must never expose applicant records.");
+  const verificationRequest = await api("/api/organization/verification", {
+    token: tenantA.token, organizationId: tenantA.organizationId, method: "POST",
+    body: { legalName: "CI Workspace Tenant A Limited", registrationNumber: "CI-REG-2027-001", evidenceUrl: "https://example.com/registration-proof.pdf" },
+  });
+  assert.equal(verificationRequest.response.status, 202, JSON.stringify(verificationRequest.data));
+  const deniedVerificationQueue = await api("/api/platform/organization-verifications", { token: tenantB.token });
+  assert.equal(deniedVerificationQueue.response.status, 403, "Only platform administrators can review employer verification requests.");
+  const verificationQueue = await api("/api/platform/organization-verifications", { token: tenantA.token });
+  assert.equal(verificationQueue.response.status, 200);
+  assert.ok(verificationQueue.data.organizations.some(item => item.id === tenantA.organizationId));
+  const verificationDecision = await api("/api/platform/organization-verifications/" + tenantA.organizationId, {
+    token: tenantA.token, method: "PATCH", body: { decision: "VERIFIED", note: "CI verified the registration details and evidence link." },
+  });
+  assert.equal(verificationDecision.response.status, 200, JSON.stringify(verificationDecision.data));
+  const verifiedCareers = await api("/api/public/careers/" + publicOrg.slug);
+  assert.equal(verifiedCareers.data.organization.verificationStatus, "VERIFIED");
+  const verifiedBoard = await api("/api/public/jobs");
+  assert.equal(verifiedBoard.data.jobs.find(item => item.id === job.data.job.id).organization.verificationStatus, "VERIFIED");
+
   const publicApplication = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
     method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf", consent: true },
   });
