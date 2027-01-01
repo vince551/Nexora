@@ -331,7 +331,7 @@ const jobOpeningSchema = z.object({
   description: z.string().trim().min(20).max(8000),
   requirements: z.string().trim().max(8000).default(""),
   closingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00.000Z"); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Enter a real calendar date.").nullable().optional(),
-});
+}).refine(data => data.salaryMin == null || data.salaryMax == null || data.salaryMin <= data.salaryMax, { message: "Minimum salary cannot exceed maximum salary." });
 const jobOpeningStatusSchema = z.object({
   status: z.enum(["DRAFT", "OPEN", "ON_HOLD", "CLOSED"]),
 });
