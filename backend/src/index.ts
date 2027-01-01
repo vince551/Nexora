@@ -337,7 +337,7 @@ const publicJobApplicationSchema = z.object({
   fullName: z.string().trim().min(2).max(140),
   email: z.string().trim().email().max(254),
   phone: z.string().trim().max(40).default(""),
-  resumeUrl: z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.").default(""),
+  resumeUrl: z.union([z.literal(""), z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.")]).default(""),
   website: z.string().max(300).optional().default(""),
   consent: z.literal(true),
 });
