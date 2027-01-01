@@ -5291,7 +5291,7 @@ app.get("/api/recruitment/applications/:applicationId/attachments/:attachmentInd
   const file = application.attachments[Number(req.params.attachmentIndex)] as Record<string, unknown> | undefined;
   if (!file || typeof file.objectKey !== "string" || file.scanStatus !== "CLEAN" || !file.objectKey.startsWith("quarantine/" + req.organizationId + "/")) return res.status(404).json({ success: false, message: "Applicant document is unavailable." });
   const url = await getSignedUrl(recruitmentStorage, new GetObjectCommand({ Bucket: recruitmentBucket, Key: file.objectKey, ResponseContentDisposition: "attachment; filename*=UTF-8''" + encodeURIComponent(String(file.fileName || "applicant-document")), ResponseContentType: String(file.mimeType || "application/octet-stream") }), { expiresIn: 300 });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_DOCUMENT_DOWNLOADED", entityType: "JobApplication", entityId: application.id, metadata: { fileName: file.fileName } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_DOCUMENT_DOWNLOADED", entityType: "JobApplication", entityId: application.id, metadata: { fileName: String(file.fileName || "Applicant document") } } });
   return res.json({ success: true, url, expiresInSeconds: 300 });
 }));
 
