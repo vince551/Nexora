@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, MessageCircle, ShieldCheck, Users } from "lucide-react";
-import nexoraLogo from "../logo.jpg";
+import nexoraLogo from "../logo.jpg";\nimport "./auth-visual.css";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { apiRequest } from "./lib/api";
 
@@ -102,7 +102,22 @@ function AuthScreen({ children }: Props) {
   if (user && activeOrganization) return <Fragment key={activeOrganization.id}>{children}</Fragment>;
   if (user && !activeOrganization) return <main className="auth-screen"><section className="auth-card"><Brand/><h1>No workspace access.</h1><p>Your account is not currently a member of an organization. Ask an organization owner to invite you.</p><button className="auth-submit" onClick={() => void logout()}>Sign out</button></section></main>;
 
-  return <main className="auth-screen"><section className="auth-card">
+  return <main className="auth-screen auth-split-screen"><aside className="auth-showcase" aria-label="About Nexora">
+      <div className="auth-showcase-top"><div className="auth-showcase-brand"><Brand/></div></div>
+      <div className="auth-showcase-main auth-human-main">
+        <div className="auth-showcase-copy">
+          <span className="auth-showcase-eyebrow">WORK SHOULD WORK BETTER</span>
+          <h2>People first.<br/><span>Work made simpler.</span></h2>
+          <p>Keep employee details, attendance and everyday HR tasks organised in one place. So your team can focus on the work that matters.</p>
+          <div className="auth-human-points">
+            <span><Users size={16}/> Employee records</span>
+            <span><ShieldCheck size={16}/> Attendance</span>
+            <span><ArrowRight size={16}/> Team updates</span>
+          </div>
+        </div>
+      </div>
+      <div className="auth-showcase-bottom"><span>Tools that make looking after people simpler.</span></div>
+    </aside><section className="auth-card">
     <Brand/><span className="auth-kicker">NEXORA WORKFORCE</span>
     <h1>{mode === "invite" || mode === "join" ? "Join your team." : mode === "signup" ? "Create your workspace." : "Welcome back."}</h1>
     <p>{mode === "join" ? (joinOrganization ? "Request employee access to " + joinOrganization + ". HR approval is required before you can sign in." : "Use the organisation join link provided by your HR team.") : mode === "invite" ? "Create your employee account to join your organization’s Nexora workspace." : mode === "signup" ? "Create your account and your organization's private HR workspace." : "Sign in to continue to your people and operations."}</p>
