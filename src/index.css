@@ -3399,3 +3399,81 @@ table thead th,
   .auth-entry-actions{grid-template-columns:1fr;gap:8px}
   .auth-entry-actions button{min-height:54px}
 }
+
+
+/* Nexora split-screen authentication experience */
+.auth-split-screen{
+  min-height:100vh;
+  display:grid;
+  grid-template-columns:minmax(300px, .92fr) minmax(420px, 1.08fr);
+  align-items:stretch;
+  gap:clamp(24px,5vw,76px);
+  padding:clamp(22px,4vw,58px);
+  background:#f5f8fc;
+}
+.auth-showcase{
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  min-height:calc(100vh - clamp(44px,8vw,116px));
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  padding:clamp(28px,4vw,58px);
+  border-radius:28px;
+  color:#fff;
+  background:linear-gradient(145deg,#0c1b32 0%,#102c45 56%,#0c493e 100%);
+  box-shadow:0 24px 70px rgba(12,32,55,.18);
+}
+.auth-showcase:before,.auth-showcase:after{content:"";position:absolute;z-index:-1;border-radius:50%;pointer-events:none}
+.auth-showcase:before{width:440px;height:440px;right:-190px;top:12%;border:1px solid rgba(80,220,165,.22);box-shadow:0 0 0 38px rgba(80,220,165,.035),0 0 0 82px rgba(80,220,165,.025)}
+.auth-showcase:after{width:300px;height:300px;left:-160px;bottom:-120px;background:radial-gradient(circle,rgba(37,99,235,.28),transparent 70%)}
+.auth-showcase-brand .auth-brand{margin:0}
+.auth-showcase-brand .auth-brand img{width:52px;height:52px;object-fit:cover;border-radius:14px}
+.auth-showcase-brand .auth-brand>span{color:#fff}
+.auth-showcase-brand .auth-brand small{color:#6ee7b7}
+.auth-showcase-copy{max-width:560px;margin:auto 0;padding:70px 0}
+.auth-showcase-eyebrow{display:inline-flex;align-items:center;gap:9px;color:#6ee7b7;font-size:10px;font-weight:800;letter-spacing:2px}
+.auth-showcase-eyebrow:before{content:"";width:24px;height:1px;background:#6ee7b7}
+.auth-showcase-copy h2{margin:22px 0 18px;font:800 clamp(38px,5vw,66px)/1.08 Manrope,sans-serif;letter-spacing:-2.8px;color:#fff}
+.auth-showcase-copy h2 span{color:#6ee7b7}
+.auth-showcase-copy>p{max-width:410px;margin:0;color:#c0d0dc;font-size:14px;line-height:1.85}
+.auth-showcase-points{display:grid;gap:17px;margin-top:38px}
+.auth-showcase-points span{display:flex;align-items:center;gap:12px;color:#e1edf2;font-size:12px;font-weight:600}
+.auth-showcase-points svg{color:#6ee7b7}
+.auth-showcase-footer{display:flex;align-items:center;gap:12px;color:#91a9b8}
+.auth-showcase-footer small{font-size:9px;font-weight:800;letter-spacing:2px}
+.auth-showcase-orbit{width:28px;height:28px;border:1px solid rgba(110,231,183,.55);border-radius:50%;position:relative}
+.auth-showcase-orbit:before{content:"";position:absolute;inset:6px;border-radius:50%;background:#6ee7b7;box-shadow:0 0 18px #6ee7b7}
+.auth-split-screen>.auth-card{align-self:center;justify-self:center;width:min(100%,510px);margin:0}
+.auth-split-screen .auth-brand{display:none}
+.auth-split-screen .auth-card h1{font-size:clamp(28px,3vw,36px)}
+@media(max-width:900px){
+  .auth-split-screen{grid-template-columns:minmax(250px,.8fr) minmax(370px,1.2fr);gap:22px;padding:20px}
+  .auth-showcase{padding:30px 24px}
+  .auth-showcase-copy h2{font-size:clamp(34px,5vw,48px)}
+  .auth-showcase-copy>p{font-size:12px}
+}
+@media(max-width:700px){
+  .auth-split-screen{display:flex;flex-direction:column;gap:0;padding:0;min-height:100vh;background:#f5f8fc}
+  .auth-showcase{min-height:0;flex:none;padding:20px 22px 25px;border-radius:0 0 24px 24px}
+  .auth-showcase-brand .auth-brand img{width:42px;height:42px}
+  .auth-showcase-copy{padding:24px 0 16px}
+  .auth-showcase-eyebrow{font-size:8px}
+  .auth-showcase-copy h2{font-size:30px;letter-spacing:-1.2px;margin:10px 0 8px}
+  .auth-showcase-copy>p{font-size:11px;line-height:1.55;max-width:460px}
+  .auth-showcase-points{display:flex;flex-wrap:wrap;gap:8px 15px;margin-top:15px}
+  .auth-showcase-points span{font-size:9px;gap:6px}
+  .auth-showcase-points svg{width:14px;height:14px}
+  .auth-showcase-footer{display:none}
+  .auth-split-screen>.auth-card{width:min(100%,540px);padding:26px 22px 30px;border:0;border-radius:0;background:transparent;box-shadow:none}
+  .auth-split-screen .auth-brand{display:none}
+}
+@media(max-width:380px){
+  .auth-showcase{padding:17px 17px 21px}
+  .auth-showcase-copy h2{font-size:27px}
+  .auth-split-screen>.auth-card{padding:23px 17px 26px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .auth-showcase-copy h2 span{background:linear-gradient(90deg,#6ee7b7,#a7f3d0);background-clip:text;-webkit-background-clip:text;color:transparent}
+}
