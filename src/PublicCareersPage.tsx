@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import "./public-careers.css";
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:4000";
-type Job = { id: string; title: string; department: string; employmentType: string; location: string; description: string; requirements: string; closingDate: string | null; createdAt: string };
-type CareerData = { organization: { name: string; logoData: string | null }; jobs: Job[] };
+type Job = { id: string; title: string; department: string; employmentType: string; location: string; workArrangement: string; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string; description: string; requirements: string; closingDate: string | null; createdAt: string };
+type CareerData = { organization: { name: string; logoData: string | null; verificationStatus?: string }; jobs: Job[] };
 const pretty = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
 
 export default function PublicCareersPage() {
@@ -89,7 +89,7 @@ export default function PublicCareersPage() {
       <article className="public-careers-job-detail">
         <span className="public-careers-eyebrow">OPEN POSITION</span>
         <h2>{selectedJob.title}</h2>
-        <p className="public-careers-meta">{selectedJob.department} · {pretty(selectedJob.employmentType)}{selectedJob.location ? " · " + selectedJob.location : ""}</p>
+        <p className="public-careers-meta">{selectedJob.department} · {pretty(selectedJob.employmentType)}{selectedJob.location ? " · " + selectedJob.location : ""} · {pretty(selectedJob.workArrangement || "ON_SITE")}{selectedJob.salaryMin != null || selectedJob.salaryMax != null ? " · " + (selectedJob.salaryMin != null ? selectedJob.salaryMin.toLocaleString() : "—") + "–" + (selectedJob.salaryMax != null ? selectedJob.salaryMax.toLocaleString() : "—") + " " + (selectedJob.salaryCurrency || "KES") : ""}</p>
         {selectedJob.closingDate && <p className="public-careers-meta">Applications close {new Date(selectedJob.closingDate).toLocaleDateString()}</p>}
         <h3>About the role</h3><p className="public-careers-copy">{selectedJob.description}</p>
         {selectedJob.requirements && <><h3>What we're looking for</h3><p className="public-careers-copy">{selectedJob.requirements}</p></>}
@@ -116,8 +116,8 @@ export default function PublicCareersPage() {
     </section> : selectedJobId ? <section className="public-careers-empty"><h2>This vacancy is no longer accepting applications</h2><p>This job may have been closed, paused or removed. You can still view other current opportunities.</p><a href={"/careers/" + encodeURIComponent(organizationSlug)}>View all vacancies</a></section> : <section className="public-careers-list">
       <div className="public-careers-list-heading"><div><h2>Current opportunities</h2><p>{data.jobs.length} open {data.jobs.length === 1 ? "position" : "positions"}</p></div></div>
       {data.jobs.length ? <div className="public-careers-grid">{data.jobs.map(job => <article className="public-careers-card" key={job.id}>
-        <span className="public-careers-card-tag">{pretty(job.employmentType)}</span>
-        <h3>{job.title}</h3><p>{job.department}{job.location ? " · " + job.location : ""}</p>
+        <span className="public-careers-card-tag">{pretty(job.employmentType)} · {pretty(job.workArrangement || "ON_SITE")}</span>
+        <h3>{job.title}</h3><p>{job.department}{job.location ? " · " + job.location : ""}{job.salaryMin != null || job.salaryMax != null ? " · " + (job.salaryMin != null ? job.salaryMin.toLocaleString() : "—") + "–" + (job.salaryMax != null ? job.salaryMax.toLocaleString() : "—") + " " + (job.salaryCurrency || "KES") : ""}</p>
         <p className="public-careers-card-description">{job.description.slice(0, 180)}{job.description.length > 180 ? "…" : ""}</p>
         <a href={"/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id)}>View position & apply →</a>
       </article>)}</div> : <div className="public-careers-empty"><h3>No open vacancies right now</h3><p>There are no published opportunities at the moment. Please check back later.</p></div>}
