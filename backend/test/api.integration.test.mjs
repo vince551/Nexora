@@ -1639,6 +1639,8 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const publicJobs = await api("/api/public/careers/" + publicOrg.slug);
   assert.equal(publicJobs.response.status, 200);
   assert.equal(publicJobs.data.jobs.some(item => item.id === job.data.job.id), true);
+  assert.equal(publicJobs.data.organization.verificationStatus, "NOT_SUBMITTED");
+  assert.equal(publicJobs.data.jobs.find(item => item.id === job.data.job.id).workArrangement, "REMOTE");
   assert.equal("applications" in publicJobs.data, false, "Public careers pages must never expose applicant records.");
   const publicApplication = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
     method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf", consent: true },
