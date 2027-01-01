@@ -2,3 +2,5 @@
 .recruitment-document-links{display:grid;gap:5px;min-width:120px}.recruitment-document-links a{font-size:12px;color:var(--accent,#2563eb);overflow-wrap:anywhere}.recruitment-document-links a small{display:block;color:var(--muted,#64748b)}
 
 .recruitment-document-links button{display:block;width:fit-content;max-width:100%;padding:0;border:0;background:transparent;color:var(--accent,#2563eb);font:inherit;font-size:12px;text-align:left;text-decoration:underline;overflow-wrap:anywhere;cursor:pointer}.recruitment-document-links button small{display:block;color:var(--muted,#64748b);text-decoration:none}
+
+.recruitment-document-warning{color:#a16207!important;font-weight:700}

@@ -5204,7 +5204,7 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
   const job = await prisma.jobOpening.findFirst({ where: { id: String(req.params.jobId), organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] }, select: { id: true } });
   if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
   if (parsed.data.attachments.length && !recruitmentStorageReady()) return res.status(503).json({ success: false, message: "Document uploads are temporarily unavailable." });
-  const stored: Array<{ fileName: string; mimeType: string; sizeBytes: number; objectKey: string; scanStatus: "CLEAN" }> = [];
+  const stored: Array<{ fileName: string; mimeType: string; sizeBytes: number; objectKey: string; scanStatus: "UNSCANNED" }> = [];
   let totalBytes = 0;
   try {
     for (const item of parsed.data.attachments) {
@@ -5223,13 +5223,8 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
         await recruitmentStorage.send(new DeleteObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
         return res.status(400).json({ success: false, message: "A document does not match its selected file type." });
       }
-      const scan = await scanDocumentWithClamAV(content);
-      if (scan.status !== "clean") {
-        await recruitmentStorage.send(new DeleteObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
-        if (scan.status === "infected") return res.status(400).json({ success: false, code: "DOCUMENT_MALWARE_DETECTED", message: "A document was blocked because a malware threat was detected." });
-        return res.status(503).json({ success: false, code: "DOCUMENT_SCAN_UNAVAILABLE", message: "Document scanning is temporarily unavailable. Please try again later." });
-      }
-      stored.push({ fileName: claims.fileName, mimeType: claims.mimeType, sizeBytes: content.length, objectKey: claims.objectKey, scanStatus: "CLEAN" });
+      // Recruitment attachments are accepted without a malware scanner. Keep them private and explicitly unverified.
+      stored.push({ fileName: claims.fileName, mimeType: claims.mimeType, sizeBytes: content.length, objectKey: claims.objectKey, scanStatus: "UNSCANNED" });
     }
     await prisma.jobApplication.create({ data: { organizationId: organization.id, jobId: job.id, fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(), phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, attachments: stored.length ? stored : Prisma.JsonNull, notes: "", privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01" } });
     return res.status(201).json({ success: true, message: "Your application has been submitted successfully." });
@@ -5299,9 +5294,9 @@ app.get("/api/recruitment/applications/:applicationId/attachments/:attachmentInd
   const application = await prisma.jobApplication.findFirst({ where: { id: String(req.params.applicationId), organizationId: req.organizationId! }, select: { id: true, attachments: true } });
   if (!application || !Array.isArray(application.attachments)) return res.status(404).json({ success: false, message: "Applicant document not found." });
   const file = application.attachments[Number(req.params.attachmentIndex)] as Record<string, unknown> | undefined;
-  if (!file || typeof file.objectKey !== "string" || file.scanStatus !== "CLEAN" || !file.objectKey.startsWith("quarantine/" + req.organizationId + "/")) return res.status(404).json({ success: false, message: "Applicant document is unavailable." });
+  if (!file || typeof file.objectKey !== "string" || !["CLEAN", "UNSCANNED"].includes(String(file.scanStatus)) || !file.objectKey.startsWith("quarantine/" + req.organizationId + "/")) return res.status(404).json({ success: false, message: "Applicant document is unavailable." });
   const url = await getSignedUrl(recruitmentStorage, new GetObjectCommand({ Bucket: recruitmentBucket, Key: file.objectKey, ResponseContentDisposition: "attachment; filename*=UTF-8''" + encodeURIComponent(String(file.fileName || "applicant-document")), ResponseContentType: String(file.mimeType || "application/octet-stream") }), { expiresIn: 300 });
-  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_DOCUMENT_DOWNLOADED", entityType: "JobApplication", entityId: application.id, metadata: { fileName: String(file.fileName || "Applicant document") } } });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_DOCUMENT_DOWNLOADED", entityType: "JobApplication", entityId: application.id, metadata: { fileName: String(file.fileName || "Applicant document"), scanStatus: String(file.scanStatus || "UNKNOWN") } } });
   return res.json({ success: true, url, expiresInSeconds: 300 });
 }));
 

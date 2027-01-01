@@ -1,5 +1,0 @@
-ALTER TABLE "Organization"
-  ADD COLUMN "timezone" TEXT NOT NULL DEFAULT 'UTC',
-  ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'KES',
-  ADD COLUMN "emailNotifications" BOOLEAN NOT NULL DEFAULT true,
-  ADD COLUMN "weeklySummary" BOOLEAN NOT NULL DEFAULT false;

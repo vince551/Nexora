@@ -1,1 +1,0 @@
-ALTER TABLE "EmployeeDocument" ADD COLUMN "expiresAt" DATE;
