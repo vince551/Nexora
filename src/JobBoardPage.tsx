@@ -43,6 +43,18 @@ export default function JobBoardPage() {
     return next;
   });
 
+  useEffect(() => {
+    if (!trackingToken.trim()) return;
+    let active = true;
+    setTrackingBusy(true); setTrackingError("");
+    fetch(API_URL + "/api/public/applications/track?token=" + encodeURIComponent(trackingToken.trim()))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.message || "Tracking details could not be loaded."); return result; })
+      .then(result => { if (active) { setTracking(result.application); localStorage.setItem("nexora:application-tracking", trackingToken.trim()); } })
+      .catch(reason => { if (active) setTrackingError(reason instanceof Error ? reason.message : "Tracking details could not be loaded."); })
+      .finally(() => { if (active) setTrackingBusy(false); });
+    return () => { active = false; };
+  }, [trackingToken]);
+
   const checkTracking = async () => {
     if (!trackingToken.trim()) return;
     setTrackingBusy(true); setTrackingError(""); setTracking(null);
