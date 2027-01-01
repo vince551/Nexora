@@ -1665,6 +1665,13 @@ test("health check, request protections, tenant isolation, asset custody and rol
     method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf", consent: true },
   });
   assert.equal(publicApplication.response.status, 201, JSON.stringify(publicApplication.data));
+  assert.equal(typeof publicApplication.data.trackingToken, "string");
+  const trackedApplication = await api("/api/public/applications/track?token=" + encodeURIComponent(publicApplication.data.trackingToken));
+  assert.equal(trackedApplication.response.status, 200, JSON.stringify(trackedApplication.data));
+  assert.equal(trackedApplication.data.application.stage, "NEW");
+  assert.equal(trackedApplication.data.application.jobTitle, "CI Test Engineer");
+  const invalidTrackingToken = await api("/api/public/applications/track?token=invalid-token");
+  assert.equal(invalidTrackingToken.response.status, 401);
   const legacyBase64Upload = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
     method: "POST",
     body: { fullName: "Legacy Upload Candidate", email: "legacy.upload@nexora.test", attachments: [{ fileName: "candidate-cv.pdf", mimeType: "application/pdf", fileBase64: "JVBERi0xLjQ=" }], consent: true },
