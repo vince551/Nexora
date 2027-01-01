@@ -102,7 +102,26 @@ function AuthScreen({ children }: Props) {
   if (user && activeOrganization) return <Fragment key={activeOrganization.id}>{children}</Fragment>;
   if (user && !activeOrganization) return <main className="auth-screen"><section className="auth-card"><Brand/><h1>No workspace access.</h1><p>Your account is not currently a member of an organization. Ask an organization owner to invite you.</p><button className="auth-submit" onClick={() => void logout()}>Sign out</button></section></main>;
 
-  return <main className="auth-screen auth-split-screen"><aside className="auth-showcase" aria-label="About Nexora"><div className="auth-showcase-brand"><Brand/></div><div className="auth-showcase-copy"><span className="auth-showcase-eyebrow">THE WORKFORCE, IN SYNC</span><h2>Great teams.<br/><span>Better workdays.</span></h2><p>One connected space to manage your people, support your teams and move your organisation forward.</p><div className="auth-showcase-points"><span><ShieldCheck size={17}/> Secure people operations</span><span><Users size={17}/> Your whole workforce, connected</span><span><ArrowRight size={17}/> Clarity from hire to growth</span></div></div><div className="auth-showcase-footer"><span className="auth-showcase-orbit" aria-hidden="true"></span><small>PEOPLE, MOVING FORWARD.</small></div></aside><section className="auth-card">
+  return <main className="auth-screen auth-split-screen"><aside className="auth-showcase" aria-label="About Nexora">
+      <div className="auth-showcase-top"><div className="auth-showcase-brand"><Brand/></div><span className="auth-live-pill"><i/> WORKFORCE, IN SYNC</span></div>
+      <div className="auth-showcase-main">
+        <div className="auth-showcase-copy">
+          <span className="auth-showcase-eyebrow">A CLEARER WAY TO WORK</span>
+          <h2>People first.<br/><span>Progress always.</span></h2>
+          <p>Bring your people, teams and everyday operations together in one beautifully organised workspace.</p>
+        </div>
+        <div className="auth-workspace-preview" aria-label="Illustrative workforce dashboard preview">
+          <div className="auth-preview-head"><div><small>YOUR WORKSPACE</small><strong>Team overview</strong></div><span className="auth-preview-dots">•••</span></div>
+          <div className="auth-preview-stats">
+            <div><small>TEAM MEMBERS</small><strong>248</strong><em>Across your organisation</em></div>
+            <div><small>AT WORK TODAY</small><strong>92%</strong><em><b/> Team is active</em></div>
+          </div>
+          <div className="auth-preview-lower"><div className="auth-preview-activity"><small>TEAM ACTIVITY</small><div className="auth-preview-bars"><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/></div><div className="auth-preview-days"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span></div></div><div className="auth-preview-ring"><span>92<small>%</small></span></div></div>
+          <div className="auth-preview-foot"><span><i/> All systems operational</span><small>UPDATED JUST NOW</small></div>
+        </div>
+      </div>
+      <div className="auth-showcase-bottom"><span className="auth-showcase-orbit" aria-hidden="true"/><span>PEOPLE, MOVING FORWARD.</span><small>SECURE · CONNECTED · HUMAN</small></div>
+    </aside><section className="auth-card">
     <Brand/><span className="auth-kicker">NEXORA WORKFORCE</span>
     <h1>{mode === "invite" || mode === "join" ? "Join your team." : mode === "signup" ? "Create your workspace." : "Welcome back."}</h1>
     <p>{mode === "join" ? (joinOrganization ? "Request employee access to " + joinOrganization + ". HR approval is required before you can sign in." : "Use the organisation join link provided by your HR team.") : mode === "invite" ? "Create your employee account to join your organization’s Nexora workspace." : mode === "signup" ? "Create your account and your organization's private HR workspace." : "Sign in to continue to your people and operations."}</p>
