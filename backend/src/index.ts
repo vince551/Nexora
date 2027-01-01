@@ -338,6 +338,11 @@ const publicJobApplicationSchema = z.object({
   email: z.string().trim().email().max(254),
   phone: z.string().trim().max(40).default(""),
   resumeUrl: z.union([z.literal(""), z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.")]).default(""),
+  attachments: z.array(z.object({
+    fileName: z.string().trim().min(1).max(180),
+    mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]),
+    fileBase64: z.string().min(1).max(5_600_000),
+  })).max(5).default([]),
   website: z.string().max(300).optional().default(""),
   consent: z.literal(true),
 });
@@ -5152,7 +5157,7 @@ app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, async
 
 app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
   const parsed = publicJobApplicationSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "Check your name, email, phone and secure CV link." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check your details and upload supported documents (PDF, DOCX, JPG, PNG or TXT)."});
   if (parsed.data.website) return res.status(202).json({ success: true, message: "Your application has been received." });
   const organization = await prisma.organization.findUnique({
     where: { slug: String(req.params.organizationSlug).toLowerCase() },
@@ -5166,12 +5171,42 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
     select: { id: true, title: true },
   });
   if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
+  const allowedMimeTypes = new Set(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]);
+  const storedAttachments: Array<{ fileName: string; mimeType: string; sizeBytes: number; fileBase64: string }> = [];
+  let totalAttachmentBytes = 0;
+  for (const file of parsed.data.attachments) {
+    if (!allowedMimeTypes.has(file.mimeType)) return res.status(400).json({ success: false, message: "One of the uploaded document types is not supported." });
+    const base64 = file.fileBase64.replace(/^data:[^,]+,/, "");
+    const content = Buffer.from(base64, "base64");
+    if (!content.length || content.toString("base64").replace(/=+$/, "") !== base64.replace(/=+$/, "")) {
+      return res.status(400).json({ success: false, message: "An uploaded document is empty or invalid." });
+    }
+    const signatureValid =
+      (file.mimeType === "application/pdf" && content.subarray(0, 5).toString("ascii") === "%PDF-") ||
+      (file.mimeType === "image/jpeg" && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff) ||
+      (file.mimeType === "image/png" && content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) ||
+      (file.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) ||
+      (file.mimeType === "text/plain" && !content.includes(0));
+    if (!signatureValid) return res.status(400).json({ success: false, message: "An uploaded file does not match its selected file type." });
+    totalAttachmentBytes += content.length;
+    if (totalAttachmentBytes > DOCUMENT_MAX_BYTES) return res.status(413).json({ success: false, message: "Please keep all uploaded documents together under 4 MB." });
+    const scan = await scanDocumentWithClamAV(content);
+    if (scan.status === "infected") return res.status(400).json({ success: false, code: "DOCUMENT_MALWARE_DETECTED", message: "An uploaded document was blocked because a malware threat was detected." });
+    if (scan.status === "unavailable" || (scan.status === "not_configured" && process.env.REQUIRE_DOCUMENT_MALWARE_SCAN === "true")) {
+      return res.status(503).json({ success: false, code: "DOCUMENT_SCAN_UNAVAILABLE", message: "Document scanning is temporarily unavailable. Please try again later." });
+    }
+    storedAttachments.push({
+      fileName: file.fileName.replaceAll("/", "_").replaceAll("\\\\", "_").replace(/[\\x00-\\x1f\\x7f]/g, "_").slice(0, 180),
+      mimeType: file.mimeType, sizeBytes: content.length, fileBase64: content.toString("base64"),
+    });
+  }
   try {
     await prisma.jobApplication.create({
       data: {
         organizationId: organization.id, jobId: job.id,
         fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(),
-        phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, notes: "",
+        phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl,
+        attachments: storedAttachments.length ? storedAttachments : Prisma.JsonNull, notes: "",
         privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01",
       },
     });
