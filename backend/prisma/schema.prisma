@@ -951,6 +951,8 @@ model JobApplication {
   notes          String           @default("") @db.Text
   stage          ApplicationStage @default(NEW)
   employeeId     String?          @unique
+  privacyConsentAt DateTime?
+  privacyNoticeVersion String?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
