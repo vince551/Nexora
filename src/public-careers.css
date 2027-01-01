@@ -5,3 +5,78 @@
 
 .public-careers-empty{max-width:760px;margin:36px auto;padding:28px;border:1px solid var(--public-border,#dbe3ef);border-radius:18px;background:#fff;text-align:center}
 .public-careers-empty h2{margin-top:0}.public-careers-empty p{color:#64748b}.public-careers-empty a{display:inline-flex;margin-top:10px;color:#2563eb;font-weight:700}
+
+
+/* Public application experience: warm, calm and focused on completing the form. */
+.public-careers-shell{background:#f4f7f8;color:#172b3b;padding-bottom:42px}
+.public-careers-header{height:78px;border-bottom-color:#e1e9e7}
+.public-careers-brand{gap:12px}
+.public-careers-brand img,.public-careers-mark{width:44px;height:44px;border-radius:12px}
+.public-careers-brand strong{font:800 14px Manrope,Inter,sans-serif;letter-spacing:-.2px;color:#203449}
+.public-careers-brand small{margin-top:3px;font-size:10px;letter-spacing:.04em}
+.public-careers-powered{font-size:11px;font-weight:650;color:#83918f}
+.public-careers-hero{position:relative;overflow:hidden;margin:34px auto 34px;padding:48px 50px;border:1px solid #173e36;border-radius:22px;background:linear-gradient(115deg,#102d2b 0%,#17483d 58%,#24634d 100%);box-shadow:0 18px 42px rgba(17,54,46,.12)}
+.public-careers-hero:after{content:"";position:absolute;width:260px;height:260px;right:-70px;top:-115px;border:1px solid rgba(255,255,255,.13);border-radius:50%;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025);pointer-events:none}
+.public-careers-eyebrow{color:#548d78;font-size:9px;letter-spacing:.16em}
+.public-careers-hero .public-careers-eyebrow{color:#b4d8c7}
+.public-careers-hero h1{max-width:650px;margin:17px 0 12px;font:800 clamp(34px,5vw,56px)/1.08 Manrope,Inter,sans-serif;letter-spacing:-1.8px}
+.public-careers-hero p{margin:0;color:#d0e4da;font-size:14px;line-height:1.7}
+.public-careers-list-heading h2{font:800 23px Manrope,Inter,sans-serif;letter-spacing:-.7px;color:#203449}
+.public-careers-list-heading p{margin:6px 0 0;font-size:11px}
+.public-careers-grid{gap:14px}
+.public-careers-card,.public-careers-job-detail,.public-careers-form,.public-careers-empty{border-color:#e4ebe8;border-radius:15px;box-shadow:0 8px 24px rgba(25,55,46,.045)}
+.public-careers-card{padding:22px;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.public-careers-card:hover{transform:translateY(-2px);border-color:#c8ddd2;box-shadow:0 13px 30px rgba(25,55,46,.08)}
+.public-careers-card-tag{display:inline-flex;background:#edf6f0;color:#28704f;font-size:9px;letter-spacing:.03em}
+.public-careers-card h3{margin:17px 0 7px;color:#203449;font:750 17px Manrope,Inter,sans-serif;letter-spacing:-.3px}
+.public-careers-card p{font-size:11px;line-height:1.55}
+.public-careers-card-description{min-height:54px;color:#667b78!important}
+.public-careers-card a,.public-careers-back,.public-careers-empty a{color:#17744f;font-size:11px}
+.public-careers-card a{display:inline-flex;margin-top:8px;align-items:center;gap:5px}
+.public-careers-detail{grid-template-columns:minmax(0,1fr) minmax(340px,.88fr);gap:18px;align-items:start}
+.public-careers-job-detail{padding:28px}
+.public-careers-job-detail h2{margin:13px 0 9px;color:#203449;font:800 clamp(24px,3vw,32px)/1.18 Manrope,Inter,sans-serif;letter-spacing:-.9px}
+.public-careers-job-detail h3{margin:26px 0 8px;color:#29483f;font:750 13px Manrope,Inter,sans-serif}
+.public-careers-meta{font-size:11px;line-height:1.6}
+.public-careers-copy{color:#526761;font-size:12px;line-height:1.8}
+.public-careers-form{position:relative;padding:25px;display:flex;flex-direction:column;gap:0}
+.public-careers-form h2{margin:0;color:#203449;font:800 21px Manrope,Inter,sans-serif;letter-spacing:-.55px}
+.public-careers-form>p{margin:7px 0 13px;font-size:11px;line-height:1.6}
+.public-careers-form label{margin-top:14px;color:#40564f;font-size:10px;font-weight:750;line-height:1.5}
+.public-careers-form input:not([type="checkbox"]){min-height:43px;margin-top:7px;padding:11px 12px;border:1px solid #dce6e1;border-radius:9px;background:#fbfdfc;color:#203449;font-size:12px;transition:border-color .15s ease,box-shadow .15s ease}
+.public-careers-form input:not([type="checkbox"]):focus{outline:0;border-color:#80b69b;background:#fff;box-shadow:0 0 0 3px rgba(34,131,84,.1)}
+.public-careers-form input[type="file"]{padding:10px;background:#f7faf8;font-size:10px}
+.public-careers-optional{display:block;margin-top:3px;color:#84938e;font-size:9px;line-height:1.5}
+.public-careers-form .public-careers-consent{display:flex;gap:9px;margin-top:18px;padding:12px;border:1px solid #e2ece6;border-radius:10px;background:#f7fbf8;color:#536b61;font-size:10px}
+.public-careers-form .public-careers-consent input{width:17px;height:17px;flex:0 0 17px;margin:1px 0 0;accent-color:#198052}
+.public-careers-form>button{min-height:45px;margin-top:17px;border-radius:9px;background:#16764e;color:#fff;font:750 12px Manrope,Inter,sans-serif;box-shadow:0 6px 14px rgba(22,118,78,.16);transition:background .15s ease,transform .15s ease}
+.public-careers-form>button:hover:not(:disabled){background:#105f3e;transform:translateY(-1px)}
+.public-careers-form>button:disabled{opacity:.65}
+.public-careers-form>small{margin-top:11px;color:#899790;font-size:9px;line-height:1.6}
+.public-careers-notice{margin:5px 0 8px;padding:11px 12px;border:1px solid #d5eadc;border-radius:9px;background:#f1faf3;color:#286b45;font-size:11px;line-height:1.55}
+.public-careers-file-list{gap:7px}
+.public-careers-file-list li{padding:9px 10px;border-color:#e2eae5;border-radius:9px;background:#fbfdfc;font-size:10px}
+.public-careers-file-list li button{font-size:10px}
+.public-careers-back{display:inline-flex;margin-bottom:1px}
+.public-careers-footer{margin-top:42px;color:#8b9893;font-size:10px}
+.public-careers-footer a{color:#267653}
+@media(max-width:760px){
+  .public-careers-shell{padding:0 14px 28px}
+  .public-careers-header{height:66px}
+  .public-careers-hero{margin:22px auto 25px;padding:30px 23px;border-radius:17px}
+  .public-careers-hero h1{font-size:clamp(32px,9vw,43px);letter-spacing:-1.1px}
+  .public-careers-hero p{font-size:12px;max-width:420px}
+  .public-careers-detail{grid-template-columns:minmax(0,1fr);gap:12px}
+  .public-careers-job-detail{padding:21px}
+  .public-careers-form{padding:20px}
+  .public-careers-list-heading h2{font-size:20px}
+  .public-careers-grid{grid-template-columns:minmax(0,1fr)}
+  .public-careers-card{padding:19px}
+  .public-careers-card-description{min-height:0}
+}
+@media(max-width:380px){
+  .public-careers-shell{padding-left:11px;padding-right:11px}
+  .public-careers-powered{font-size:9px}
+  .public-careers-form{padding:17px}
+}
+@media(prefers-reduced-motion:reduce){.public-careers-card,.public-careers-form>button{transition:none}.public-careers-card:hover,.public-careers-form>button:hover{transform:none}}
