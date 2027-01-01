@@ -43,9 +43,6 @@ export default function PublicCareersPage() {
   async function submitApplication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedJob) return;
-    if (documents.length > 5) { setNotice("You can attach up to 5 documents."); return; }
-    if (documents.some(file => file.size > 100 * 1024 * 1024)) { setNotice("Each document must be 100 MB or smaller."); return; }
-    if (documents.reduce((total, file) => total + file.size, 0) > 250 * 1024 * 1024) { setNotice("The combined documents must be 250 MB or smaller."); return; }
     setSubmitting(true); setNotice(""); setUploadProgress("");
     try {
       const attachments: Array<{ uploadToken: string }> = [];
@@ -103,15 +100,11 @@ export default function PublicCareersPage() {
         <label>Full name<input required minLength={2} maxLength={140} autoComplete="name" value={name} onChange={event => setName(event.target.value)} /></label>
         <label>Email address<input required type="email" maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Phone number<input maxLength={40} autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="+254…" /></label>
-        <label>Upload CV / supporting documents <span className="public-careers-optional">(PDF, DOCX, JPG, PNG or TXT · up to 5 files · 100 MB each)</span><input type="file" multiple accept=".pdf,.docx,.jpg,.jpeg,.png,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,text/plain" onChange={event => {
+        <label>Upload CV / supporting documents <span className="public-careers-optional">(PDF, DOCX, JPG, PNG or TXT · no Nexora file-count or combined-size cap; 5 GiB maximum per file from storage provider)</span><input type="file" multiple accept=".pdf,.docx,.jpg,.jpeg,.png,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,text/plain" onChange={event => {
           const selected = Array.from(event.target.files ?? []);
-          const combined = [...documents, ...selected];
-          if (combined.length > 5) { setNotice("You can attach up to 5 documents."); event.target.value = ""; return; }
-          if (selected.some(file => file.size > 100 * 1024 * 1024)) { setNotice("Each document must be 100 MB or smaller."); event.target.value = ""; return; }
-          if (combined.reduce((total, file) => total + file.size, 0) > 250 * 1024 * 1024) { setNotice("The combined documents must be 250 MB or smaller."); event.target.value = ""; return; }
-          setDocuments(combined); setNotice(""); event.target.value = "";
+          setDocuments(current => [...current, ...selected]); setNotice(""); event.target.value = "";
         }} /></label>
-        {documents.length > 0 && <ul className="public-careers-file-list">{documents.map((file, index) => <li key={file.name + file.lastModified}>{file.name} <span>{(file.size / 1024).toFixed(0)} KB</span><button type="button" onClick={() => setDocuments(current => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={"Remove " + file.name}>Remove</button></li>)}</ul>}
+        {documents.length > 0 && <ul className="public-careers-file-list">{documents.map((file, index) => <li key={file.name + file.lastModified}>{file.name} <span>{file.size >= 1024 * 1024 * 1024 ? (file.size / (1024 * 1024 * 1024)).toFixed(2) + " GB" : file.size >= 1024 * 1024 ? (file.size / (1024 * 1024)).toFixed(1) + " MB" : (file.size / 1024).toFixed(0) + " KB"}</span><button type="button" onClick={() => setDocuments(current => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={"Remove " + file.name}>Remove</button></li>)}</ul>}
         <label>CV / portfolio link <span className="public-careers-optional">(optional · secure link alternative)</span><input type="url" maxLength={1000} value={resumeUrl} onChange={event => setResumeUrl(event.target.value)} placeholder="https://…" /></label>
 <label className="public-careers-consent"><input type="checkbox" required checked={consent} onChange={event => setConsent(event.target.checked)} /> I consent to my application information being reviewed by {data.organization.name} for this recruitment process.</label>
         <div className="public-careers-trap" aria-hidden="true"><label>Leave this field empty<input tabIndex={-1} autoComplete="off" value={website} onChange={event => setWebsite(event.target.value)} /></label></div>
