@@ -13,6 +13,7 @@ appleTouchIconLink.href = "/pwa-icon.svg";
 
 const App = lazy(() => import("./App"));
 const PlatformPortal = lazy(() => import("./PlatformPortal"));
+const PublicCareersPage = lazy(() => import("./PublicCareersPage"));
 
 function BootScreen() {
   const [slow, setSlow] = useState(false);
@@ -39,7 +40,7 @@ function BootScreen() {
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <Suspense fallback={<BootScreen />}>
-      {window.location.pathname.startsWith("/platform") ? <PlatformPortal /> : <AuthGate><App /></AuthGate>}
+      {window.location.pathname.startsWith("/platform") ? <PlatformPortal /> : window.location.pathname.startsWith("/careers/") ? <PublicCareersPage /> : <AuthGate><App /></AuthGate>}
     </Suspense>
   </React.StrictMode>,
 );
