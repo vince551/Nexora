@@ -3,9 +3,9 @@ import "./public-careers.css";
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:4000";
 type BoardJob = {
-  id: string; title: string; department: string; employmentType: string; location: string;
+  id: string; title: string; department: string; employmentType: string; location: string; workArrangement: string; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string;
   description: string; closingDate: string | null; createdAt: string;
-  organization: { name: string; slug: string; logoData: string | null };
+  organization: { name: string; slug: string; logoData: string | null; verificationStatus?: string };
 };
 const pretty = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
 const dateValue = (value: string) => {
@@ -156,9 +156,9 @@ export default function JobBoardPage() {
           return <article className="job-board-listing" key={job.id}>
             <div className="job-board-listing-brand">{job.organization.logoData ? <img src={job.organization.logoData} alt={job.organization.name + " logo"} /> : <span>{job.organization.name.slice(0,1).toUpperCase()}</span>}</div>
             <div className="job-board-listing-main">
-              <div className="job-board-listing-top"><strong>{job.organization.name}</strong>{index < 3 && sort === "newest" && <span className="job-board-new-tag">Recently posted</span>}</div>
+              <div className="job-board-listing-top"><strong>{job.organization.name}</strong>{job.organization.verificationStatus === "VERIFIED" && <span className="job-board-verified">Verified employer</span>}{index < 3 && sort === "newest" && <span className="job-board-new-tag">Recently posted</span>}</div>
               <h3>{job.title}</h3>
-              <div className="job-board-meta"><span>{job.department || "General"}</span><i /> <span>{job.location || "Location not specified"}</span><i /> <span>{pretty(job.employmentType)}</span></div>
+              <div className="job-board-meta"><span>{job.department || "General"}</span><i /> <span>{job.location || "Location not specified"}</span><i /> <span>{pretty(job.employmentType)}</span><i /><span>{pretty(job.workArrangement || "ON_SITE")}</span>{(job.salaryMin != null || job.salaryMax != null) && <><i /><span>{job.salaryMin != null ? job.salaryMin.toLocaleString() : "—"}–{job.salaryMax != null ? job.salaryMax.toLocaleString() : "—"} {job.salaryCurrency || "KES"}</span></>}</div>
               <p className="job-board-description">{job.description.slice(0, 210)}{job.description.length > 210 ? "…" : ""}</p>
               <div className="job-board-listing-foot"><span>{posted ? "Posted " + dateLabel(job.createdAt) : "Open opportunity"}{closing && <><i />{daysLeft !== null && daysLeft <= 5 && daysLeft >= 0 ? <b className="job-board-closing-soon">Closes in {daysLeft === 0 ? "less than a day" : daysLeft + (daysLeft === 1 ? " day" : " days")}</b> : "Closes " + dateLabel(job.closingDate!)}</>}</span></div>
             </div>
