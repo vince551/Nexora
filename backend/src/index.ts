@@ -339,6 +339,7 @@ const publicJobApplicationSchema = z.object({
   phone: z.string().trim().max(40).default(""),
   resumeUrl: z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.").default(""),
   website: z.string().max(300).optional().default(""),
+  consent: z.literal(true),
 });
 const jobApplicationUpdateSchema = z.object({
   stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"]).optional(),
@@ -5171,6 +5172,7 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
         organizationId: organization.id, jobId: job.id,
         fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(),
         phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, notes: "",
+        privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01",
       },
     });
     return res.status(201).json({ success: true, message: "Your application has been submitted successfully." });
