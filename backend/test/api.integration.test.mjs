@@ -1627,6 +1627,19 @@ test("health check, request protections, tenant isolation, asset custody and rol
   assert.equal(job.response.status, 201, JSON.stringify(job.data));
   const openJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "OPEN" } });
   assert.equal(openJob.response.status, 200);
+  const publicOrg = await prisma.organization.findUnique({ where: { id: tenantA.organizationId }, select: { slug: true } });
+  const publicJobs = await api("/api/public/careers/" + publicOrg.slug);
+  assert.equal(publicJobs.response.status, 200);
+  assert.equal(publicJobs.data.jobs.some(item => item.id === job.data.job.id), true);
+  assert.equal("applications" in publicJobs.data, false, "Public careers pages must never expose applicant records.");
+  const publicApplication = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
+    method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf" },
+  });
+  assert.equal(publicApplication.response.status, 201, JSON.stringify(publicApplication.data));
+  const publicDuplicate = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
+    method: "POST", body: { fullName: "Public Candidate", email: "PUBLIC.CANDIDATE@NEXORA.TEST" },
+  });
+  assert.equal(publicDuplicate.response.status, 409);
   const applicant = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { jobId: job.data.job.id, fullName: "CI Applicant", email: "CI.APPLICANT@NEXORA.TEST" } });
   assert.equal(applicant.response.status, 201, JSON.stringify(applicant.data));
   assert.equal(applicant.data.application.email, "ci.applicant@nexora.test");
