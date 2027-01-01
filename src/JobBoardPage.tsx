@@ -25,6 +25,7 @@ export default function JobBoardPage() {
   const [sort, setSort] = useState("newest");
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [trackingToken, setTrackingToken] = useState("");
+  const [autoTrackToken, setAutoTrackToken] = useState("");
   const [tracking, setTracking] = useState<{ reference: string; stage: string; submittedAt: string; updatedAt: string; jobTitle: string; organizationName: string } | null>(null);
   const [trackingError, setTrackingError] = useState("");
   const [trackingBusy, setTrackingBusy] = useState(false);
@@ -36,6 +37,7 @@ export default function JobBoardPage() {
     const savedToken = localStorage.getItem("nexora:application-tracking") || "";
     const initialToken = emailToken || savedToken;
     setTrackingToken(initialToken);
+    if (initialToken) setAutoTrackToken(initialToken);
     if (emailToken) {
       localStorage.setItem("nexora:application-tracking", emailToken);
       window.history.replaceState({}, "", window.location.pathname);
@@ -43,16 +45,16 @@ export default function JobBoardPage() {
   }, []);
 
   useEffect(() => {
-    if (!trackingToken.trim()) return;
+    if (!autoTrackToken.trim()) return;
     let active = true;
     setTrackingBusy(true); setTrackingError("");
-    fetch(API_URL + "/api/public/applications/track?token=" + encodeURIComponent(trackingToken.trim()))
+    fetch(API_URL + "/api/public/applications/track?token=" + encodeURIComponent(autoTrackToken.trim()))
       .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.message || "Tracking details could not be loaded."); return result; })
-      .then(result => { if (active) { setTracking(result.application); localStorage.setItem("nexora:application-tracking", trackingToken.trim()); } })
+      .then(result => { if (active) { setTracking(result.application); localStorage.setItem("nexora:application-tracking", autoTrackToken.trim()); } })
       .catch(reason => { if (active) setTrackingError(reason instanceof Error ? reason.message : "Tracking details could not be loaded."); })
       .finally(() => { if (active) setTrackingBusy(false); });
     return () => { active = false; };
-  }, [trackingToken]);
+  }, [autoTrackToken]);
 
   const toggleSaved = (id: string) => setSavedIds(current => {
     const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
