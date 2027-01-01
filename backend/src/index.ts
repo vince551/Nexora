@@ -333,6 +333,13 @@ const jobApplicationSchema = z.object({
   resumeUrl: z.string().trim().max(1000).default(""),
   notes: z.string().trim().max(5000).default(""),
 });
+const publicJobApplicationSchema = z.object({
+  fullName: z.string().trim().min(2).max(140),
+  email: z.string().trim().email().max(254),
+  phone: z.string().trim().max(40).default(""),
+  resumeUrl: z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.").default(""),
+  website: z.string().max(0).optional().default(""),
+});
 const jobApplicationUpdateSchema = z.object({
   stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"]).optional(),
   notes: z.string().trim().max(5000).optional(),
@@ -5122,6 +5129,58 @@ app.post("/api/compensation", requireAuth, requireOrganization, requireFeature("
 
 
 
+
+const publicRecruitmentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
+
+app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
+  const organization = await prisma.organization.findUnique({
+    where: { slug: String(req.params.organizationSlug).toLowerCase() },
+    select: { id: true, name: true, logoData: true, isSuspended: true },
+  });
+  if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "Careers page not found." });
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const jobs = await prisma.jobOpening.findMany({
+    where: { organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] },
+    select: { id: true, title: true, department: true, employmentType: true, location: true, description: true, requirements: true, closingDate: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData }, jobs });
+}));
+
+app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
+  const parsed = publicJobApplicationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check your name, email, phone and secure CV link." });
+  if (parsed.data.website) return res.status(202).json({ success: true, message: "Your application has been received." });
+  const organization = await prisma.organization.findUnique({
+    where: { slug: String(req.params.organizationSlug).toLowerCase() },
+    select: { id: true, isSuspended: true },
+  });
+  if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "This vacancy is no longer available." });
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const job = await prisma.jobOpening.findFirst({
+    where: { id: String(req.params.jobId), organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] },
+    select: { id: true, title: true },
+  });
+  if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
+  try {
+    await prisma.jobApplication.create({
+      data: {
+        organizationId: organization.id, jobId: job.id,
+        fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(),
+        phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, notes: "",
+      },
+    });
+    return res.status(201).json({ success: true, message: "Your application has been submitted successfully." });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "An application with this email has already been submitted for this vacancy." });
+    }
+    throw error;
+  }
+}));
 
 const canManageRecruitment = (role?: MembershipRole) => Boolean(role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(role));
 
