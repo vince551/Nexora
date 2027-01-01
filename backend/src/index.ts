@@ -8,6 +8,8 @@ import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import webpush from "web-push";
+import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
 import { Prisma, PrismaClient, MembershipRole } from "@prisma/client";
 import { calculateKenyaMonthlyPayroll } from "./payroll/kenya-payroll.js";
@@ -16,6 +18,8 @@ import { scanDocumentWithClamAV } from "./security/clamav.js";
 
 const app = express();
 const prisma = new PrismaClient();
+const recruitmentBucket = process.env.NEXORA_RECRUITMENT_BUCKET || process.env.NEON_STORAGE_BUCKET || "";
+const recruitmentStorage = new S3Client({ endpoint: process.env.NEON_STORAGE_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3, region: process.env.NEON_STORAGE_REGION || process.env.AWS_REGION || "us-east-2", forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: process.env.NEON_STORAGE_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || "", secretAccessKey: process.env.NEON_STORAGE_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY || "" } });
 const isProduction = process.env.NODE_ENV === "production";
 const PORT = Number(process.env.PORT || 4000);
 const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET;
@@ -26,6 +30,9 @@ if (!ACCESS_TOKEN_SECRET || ACCESS_TOKEN_SECRET.length < 32) {
 }
 
 const allowedOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || "http://localhost:5173")
+  .split(",").map((origin) => origin.trim()).filter(Boolean);
+
+const previewOrigins = (process.env.NEXORA_PREVIEW_ORIGINS || "")
   .split(",").map((origin) => origin.trim()).filter(Boolean);
 
 const apiLimiter = rateLimit({
@@ -39,7 +46,7 @@ app.set("trust proxy", 1);
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    if (!origin || allowedOrigins.includes(origin) || previewOrigins.includes(origin)) return callback(null, true);
     return callback(new Error("Origin is not allowed by CORS."));
   },
   credentials: true,
@@ -332,6 +339,15 @@ const jobApplicationSchema = z.object({
   source: z.enum(["DIRECT", "REFERRAL", "LINKEDIN", "JOB_BOARD", "CAREER_PAGE", "OTHER"]).default("DIRECT"),
   resumeUrl: z.string().trim().max(1000).default(""),
   notes: z.string().trim().max(5000).default(""),
+});
+const publicJobApplicationSchema = z.object({
+  fullName: z.string().trim().min(2).max(140),
+  email: z.string().trim().email().max(254),
+  phone: z.string().trim().max(40).default(""),
+  resumeUrl: z.union([z.literal(""), z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.")]).default(""),
+  attachments: z.array(z.object({ uploadToken: z.string().min(40).max(3000) })).default([]),
+  website: z.string().max(300).optional().default(""),
+  consent: z.literal(true),
 });
 const jobApplicationUpdateSchema = z.object({
   stage: z.enum(["NEW", "SCREENING", "INTERVIEW", "OFFER", "REJECTED", "WITHDRAWN"]).optional(),
@@ -5123,6 +5139,102 @@ app.post("/api/compensation", requireAuth, requireOrganization, requireFeature("
 
 
 
+const publicRecruitmentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
+
+app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
+  const organization = await prisma.organization.findUnique({
+    where: { slug: String(req.params.organizationSlug).toLowerCase() },
+    select: { id: true, name: true, logoData: true, isSuspended: true },
+  });
+  if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "Careers page not found." });
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const jobs = await prisma.jobOpening.findMany({
+    where: { organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] },
+    select: { id: true, title: true, department: true, employmentType: true, location: true, description: true, requirements: true, closingDate: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData }, jobs });
+}));
+
+const recruitmentFileTypes = new Set(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]);
+const RECRUITMENT_FILE_MAX_BYTES = 5 * 1024 * 1024 * 1024; // Neon Object Storage single-request PUT maximum
+const recruitmentUploadSchema = z.object({ fileName: z.string().trim().min(1).max(180), mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]), sizeBytes: z.number().int().min(1).max(RECRUITMENT_FILE_MAX_BYTES) });
+const recruitmentStorageReady = () => Boolean(recruitmentBucket && (process.env.NEON_STORAGE_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3) && (process.env.NEON_STORAGE_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID) && (process.env.NEON_STORAGE_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY));
+const safeRecruitmentFileName = (name: string) => name.replaceAll("/", "_").replaceAll("\\", "_").replace(/[\x00-\x1f\x7f]/g, "_").slice(0, 180) || "application-document";
+const validRecruitmentFileSignature = (content: Buffer, mime: string) =>
+  (mime === "application/pdf" && content.subarray(0, 5).toString("ascii") === "%PDF-") ||
+  (mime === "image/jpeg" && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff) ||
+  (mime === "image/png" && content.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) ||
+  (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50,0x4b,0x03,0x04]))) ||
+  (mime === "text/plain" && !content.includes(0));
+
+let recruitmentCorsConfigured = false;
+async function ensureRecruitmentStorageCors() {
+  if (recruitmentCorsConfigured) return;
+  await recruitmentStorage.send(new PutBucketCorsCommand({ Bucket: recruitmentBucket, CORSConfiguration: { CORSRules: [{
+    AllowedOrigins: [...new Set([...allowedOrigins, ...previewOrigins])], AllowedMethods: ["PUT", "GET", "HEAD"], AllowedHeaders: ["*"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 900,
+  }] } }));
+  recruitmentCorsConfigured = true;
+}
+
+app.post("/api/public/careers/:organizationSlug/jobs/:jobId/uploads", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
+  const parsed = recruitmentUploadSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a supported document. Individual files can be up to 5 GiB (storage-provider maximum)." });
+  if (!recruitmentStorageReady()) return res.status(503).json({ success: false, message: "Document uploads are temporarily unavailable." });
+  const organization = await prisma.organization.findUnique({ where: { slug: String(req.params.organizationSlug).toLowerCase() }, select: { id: true, isSuspended: true } });
+  if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "Careers page not found." });
+  const today = new Date(); today.setUTCHours(0,0,0,0);
+  const job = await prisma.jobOpening.findFirst({ where: { id: String(req.params.jobId), organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] }, select: { id: true } });
+  if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
+  await ensureRecruitmentStorageCors();
+  const objectKey = "quarantine/" + organization.id + "/" + job.id + "/" + randomUUID();
+  const claims = { type: "recruitment_upload", organizationId: organization.id, jobId: job.id, objectKey, fileName: safeRecruitmentFileName(parsed.data.fileName), mimeType: parsed.data.mimeType, sizeBytes: parsed.data.sizeBytes };
+  const uploadToken = jwt.sign(claims, ACCESS_TOKEN_SECRET!, { expiresIn: "30m", issuer: "nexora-upload", audience: "nexora-recruitment" });
+  const uploadUrl = await getSignedUrl(recruitmentStorage, new PutObjectCommand({ Bucket: recruitmentBucket, Key: objectKey, ContentType: parsed.data.mimeType }), { expiresIn: 900 });
+  return res.json({ success: true, uploadUrl, uploadToken, method: "PUT", headers: { "Content-Type": parsed.data.mimeType }, expiresInSeconds: 900 });
+}));
+
+app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
+  const parsed = publicJobApplicationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check your details and upload supported documents." });
+  if (parsed.data.website) return res.status(202).json({ success: true, message: "Your application has been received." });
+  const organization = await prisma.organization.findUnique({ where: { slug: String(req.params.organizationSlug).toLowerCase() }, select: { id: true, isSuspended: true } });
+  if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "This vacancy is no longer available." });
+  const today = new Date(); today.setUTCHours(0,0,0,0);
+  const job = await prisma.jobOpening.findFirst({ where: { id: String(req.params.jobId), organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] }, select: { id: true } });
+  if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
+  if (parsed.data.attachments.length && !recruitmentStorageReady()) return res.status(503).json({ success: false, message: "Document uploads are temporarily unavailable." });
+  const stored: Array<{ fileName: string; mimeType: string; sizeBytes: number; objectKey: string; scanStatus: "UNSCANNED" }> = [];
+  try {
+    for (const item of parsed.data.attachments) {
+      let claims: jwt.JwtPayload;
+      try { claims = jwt.verify(item.uploadToken, ACCESS_TOKEN_SECRET!, { issuer: "nexora-upload", audience: "nexora-recruitment" }) as jwt.JwtPayload; }
+      catch { return res.status(400).json({ success: false, message: "An uploaded document has expired. Please upload it again." }); }
+      if (claims.type !== "recruitment_upload" || claims.organizationId !== organization.id || claims.jobId !== job.id || typeof claims.objectKey !== "string" || !claims.objectKey.startsWith("quarantine/" + organization.id + "/" + job.id + "/") || typeof claims.fileName !== "string" || typeof claims.mimeType !== "string" || !recruitmentFileTypes.has(claims.mimeType) || typeof claims.sizeBytes !== "number" || claims.sizeBytes < 1 || claims.sizeBytes > RECRUITMENT_FILE_MAX_BYTES) return res.status(400).json({ success: false, message: "An uploaded document is invalid. Please upload it again." });
+      const head = await recruitmentStorage.send(new HeadObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
+      if (head.ContentLength !== claims.sizeBytes || head.ContentType !== claims.mimeType) return res.status(400).json({ success: false, message: "An uploaded document is incomplete or does not match its details." });
+      // Inspect only the first 4 KiB. Never pull a potentially multi-gigabyte CV into the small API container.
+      const object = await recruitmentStorage.send(new GetObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey, Range: "bytes=0-4095" }));
+      if (!object.Body || !("transformToByteArray" in object.Body)) throw new Error("Uploaded document could not be read.");
+      const sample = Buffer.from(await object.Body.transformToByteArray());
+      if (!validRecruitmentFileSignature(sample, claims.mimeType)) {
+        await recruitmentStorage.send(new DeleteObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
+        return res.status(400).json({ success: false, message: "A document does not match its selected file type." });
+      }
+      // Recruitment attachments are accepted without a malware scanner. Keep them private and explicitly unverified.
+      stored.push({ fileName: claims.fileName, mimeType: claims.mimeType, sizeBytes: claims.sizeBytes, objectKey: claims.objectKey, scanStatus: "UNSCANNED" });
+    }
+    await prisma.jobApplication.create({ data: { organizationId: organization.id, jobId: job.id, fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(), phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, attachments: stored.length ? stored : Prisma.JsonNull, notes: "", privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01" } });
+    return res.status(201).json({ success: true, message: "Your application has been submitted successfully." });
+  } catch (error) {
+    await Promise.all(stored.map(file => recruitmentStorage.send(new DeleteObjectCommand({ Bucket: recruitmentBucket, Key: file.objectKey })).catch(() => undefined)));
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "An application with this email has already been submitted for this vacancy." });
+    throw error;
+  }
+}));
+
 const canManageRecruitment = (role?: MembershipRole) => Boolean(role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(role));
 
 app.get("/api/recruitment/jobs", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
@@ -5173,7 +5285,19 @@ app.get("/api/recruitment/applications", requireAuth, requireOrganization, requi
     orderBy: { createdAt: "desc" },
     take: 500,
   });
-  return res.json({ success: true, applications });
+  const safeApplications = applications.map(application => ({ ...application, attachments: Array.isArray(application.attachments) ? (application.attachments as Array<Record<string, unknown>>).map(file => ({ fileName: String(file.fileName || "Document"), mimeType: String(file.mimeType || "application/octet-stream"), sizeBytes: Number(file.sizeBytes || 0), scanStatus: String(file.scanStatus || "LEGACY") })) : [] }));
+  return res.json({ success: true, applications: safeApplications });
+}));
+
+app.get("/api/recruitment/applications/:applicationId/attachments/:attachmentIndex/download", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to download applicant documents." });
+  const application = await prisma.jobApplication.findFirst({ where: { id: String(req.params.applicationId), organizationId: req.organizationId! }, select: { id: true, attachments: true } });
+  if (!application || !Array.isArray(application.attachments)) return res.status(404).json({ success: false, message: "Applicant document not found." });
+  const file = application.attachments[Number(req.params.attachmentIndex)] as Record<string, unknown> | undefined;
+  if (!file || typeof file.objectKey !== "string" || !["CLEAN", "UNSCANNED"].includes(String(file.scanStatus)) || !file.objectKey.startsWith("quarantine/" + req.organizationId + "/")) return res.status(404).json({ success: false, message: "Applicant document is unavailable." });
+  const url = await getSignedUrl(recruitmentStorage, new GetObjectCommand({ Bucket: recruitmentBucket, Key: file.objectKey, ResponseContentDisposition: "attachment; filename*=UTF-8''" + encodeURIComponent(String(file.fileName || "applicant-document")), ResponseContentType: String(file.mimeType || "application/octet-stream") }), { expiresIn: 300 });
+  await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_DOCUMENT_DOWNLOADED", entityType: "JobApplication", entityId: application.id, metadata: { fileName: String(file.fileName || "Applicant document"), scanStatus: String(file.scanStatus || "UNKNOWN") } } });
+  return res.json({ success: true, url, expiresInSeconds: 300 });
 }));
 
 app.post("/api/recruitment/applications", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {

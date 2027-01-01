@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, RefreshCw } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
 type Renewal = {
@@ -26,7 +26,7 @@ export default function ContractRenewalsSection({ organizationId }: Props) {
   }, [organizationId]);
   useEffect(() => { void load(); }, [load]);
   return <section className="panel workspace-view">
-    <div className="panel-title"><div><h2>Contract renewals</h2><p>Track expired and upcoming employment contract end dates across the next 90 days.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    <div className="panel-title"><div><h2>Contract renewals</h2><p>Track expired and upcoming employment contract end dates across the next 90 days.</p></div></div>
     {error && <div className="form-error" role="alert">{error}</div>}
     {loading ? <p>Loading contract renewals…</p> : renewals.length === 0 ? <div className="empty-state"><CalendarClock size={26}/><strong>No contracts need attention</strong><p>Employees with contract end dates within the next 90 days will appear here.</p></div> :
       <div className="table-wrap"><table className="data-table"><thead><tr><th>Employee</th><th>Department</th><th>Employment type</th><th>Manager</th><th>Contract ends</th><th>Status</th></tr></thead><tbody>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clipboard, LoaderCircle, RefreshCw, ShieldCheck, UserCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Clipboard, Link2, LoaderCircle, ShieldCheck, UserCheck, XCircle } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
 type JoinRequest = { id: string; name: string; email: string; createdAt: string; employee: { name: string; jobTitle: string; department: string; email: string } };
@@ -55,13 +55,13 @@ export default function EmployeeAccessSection({ organizationId }: Props) {
   }
 
   return <section className="workspace-view">
-    <div className="view-intro"><div><h2>Employee access</h2><p>Let employees request their own Nexora accounts while HR retains approval control.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    <div className="view-intro"><div><h2>Employee access</h2><p>Let employees request their own Nexora accounts while HR retains approval control.</p></div></div>
     {error && <div className="auth-message error" role="alert">{error}</div>}
     {notice && <div className="auth-message success" role="status">{notice}</div>}
     <div className="panel simple-panel">
       <div className="view-intro"><div><span className="eyebrow">SELF-SERVICE REGISTRATION</span><h3>Organisation join link</h3><p>Share one reusable link or QR code with your staff. Employees must verify their work email and HR must approve access.</p></div><span className={enabled ? "status active" : "status inactive"}>{enabled ? "Registration open" : "Registration paused"}</span></div>
       <div className="settings-actions">
-        <button className="btn primary" onClick={() => void rotateCode()} disabled={saving}>{saving ? <LoaderCircle size={15} className="spin"/> : <RefreshCw size={15}/>} {configured ? "Rotate join code" : "Generate join link"}</button>
+        <button className="btn primary" onClick={() => void rotateCode()} disabled={saving}>{saving ? <LoaderCircle size={15} className="spin"/> : <Link2 size={15}/>} {configured ? "Rotate join code" : "Generate join link"}</button>
         <button className="btn secondary" onClick={() => void toggleJoin()} disabled={saving || !configured}>{enabled ? "Pause registration" : "Open registration"}</button>
       </div>
       {joinUrl && <div className="join-link-card"><label>Share this employee join link</label><div><input readOnly value={joinUrl}/><button className="btn secondary" onClick={() => { void navigator.clipboard.writeText(joinUrl); setNotice("Join link copied."); }}><Clipboard size={15}/> Copy</button></div><small>Keep this link within your organisation. Rotating the code invalidates the previous link.</small></div>}
