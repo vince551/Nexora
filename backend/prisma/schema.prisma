@@ -948,6 +948,7 @@ model JobApplication {
   phone          String           @default("")
   source         String           @default("DIRECT")
   resumeUrl      String           @default("")
+  attachments    Json?
   notes          String           @default("") @db.Text
   stage          ApplicationStage @default(NEW)
   employeeId     String?          @unique
