@@ -8,7 +8,7 @@ import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import webpush from "web-push";
-import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
 import { Prisma, PrismaClient, MembershipRole } from "@prisma/client";
@@ -19,7 +19,7 @@ import { scanDocumentWithClamAV } from "./security/clamav.js";
 const app = express();
 const prisma = new PrismaClient();
 const recruitmentBucket = process.env.NEXORA_RECRUITMENT_BUCKET || process.env.NEON_STORAGE_BUCKET || "";
-const recruitmentStorage = new S3Client({ endpoint: process.env.NEON_STORAGE_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3, region: process.env.NEON_STORAGE_REGION || process.env.AWS_REGION || "us-east-2", forcePathStyle: true, credentials: { accessKeyId: process.env.NEON_STORAGE_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || "", secretAccessKey: process.env.NEON_STORAGE_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY || "" } });
+const recruitmentStorage = new S3Client({ endpoint: process.env.NEON_STORAGE_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3, region: process.env.NEON_STORAGE_REGION || process.env.AWS_REGION || "us-east-2", forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: process.env.NEON_STORAGE_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || "", secretAccessKey: process.env.NEON_STORAGE_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY || "" } });
 const isProduction = process.env.NODE_ENV === "production";
 const PORT = Number(process.env.PORT || 4000);
 const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET;
@@ -5168,6 +5168,15 @@ const validRecruitmentFileSignature = (content: Buffer, mime: string) =>
   (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && content.subarray(0, 4).equals(Buffer.from([0x50,0x4b,0x03,0x04]))) ||
   (mime === "text/plain" && !content.includes(0));
 
+let recruitmentCorsConfigured = false;
+async function ensureRecruitmentStorageCors() {
+  if (recruitmentCorsConfigured) return;
+  await recruitmentStorage.send(new PutBucketCorsCommand({ Bucket: recruitmentBucket, CORSConfiguration: { CORSRules: [{
+    AllowedOrigins: allowedOrigins, AllowedMethods: ["PUT", "GET", "HEAD"], AllowedHeaders: ["*"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 900,
+  }] } }));
+  recruitmentCorsConfigured = true;
+}
+
 app.post("/api/public/careers/:organizationSlug/jobs/:jobId/uploads", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
   const parsed = recruitmentUploadSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a supported document no larger than 100 MB." });
@@ -5177,6 +5186,7 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/uploads", publicRecr
   const today = new Date(); today.setUTCHours(0,0,0,0);
   const job = await prisma.jobOpening.findFirst({ where: { id: String(req.params.jobId), organizationId: organization.id, status: "OPEN", OR: [{ closingDate: null }, { closingDate: { gte: today } }] }, select: { id: true } });
   if (!job) return res.status(404).json({ success: false, message: "This vacancy is no longer accepting applications." });
+  await ensureRecruitmentStorageCors();
   const objectKey = "quarantine/" + organization.id + "/" + job.id + "/" + randomUUID();
   const claims = { type: "recruitment_upload", organizationId: organization.id, jobId: job.id, objectKey, fileName: safeRecruitmentFileName(parsed.data.fileName), mimeType: parsed.data.mimeType, sizeBytes: parsed.data.sizeBytes };
   const uploadToken = jwt.sign(claims, ACCESS_TOKEN_SECRET!, { expiresIn: "30m", issuer: "nexora-upload", audience: "nexora-recruitment" });
