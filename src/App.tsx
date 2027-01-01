@@ -2223,7 +2223,7 @@ export default function App() {
         <small className="demo-note"><ShieldCheck size={13}/> Documents are served through authenticated, organization-scoped endpoints. Uploads and downloads are recorded in the audit log.</small>
       </section>;
     }
-    if (active === "Recruitment") return <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><RecruitmentSection organizationId={activeOrganization?.id} organizationSlug={activeOrganization?.slug}/></Suspense>;
+    if (active === "Recruitment") return <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><RecruitmentSection organizationId={activeOrganization?.id} organizationSlug={activeOrganization?.slug} role={activeOrganization?.role}/></Suspense>;
     if (active === "Probation") return <Suspense fallback={<div className="panel simple-panel">Loading probation reviews…</div>}><ProbationSection organizationId={activeOrganization?.id} role={activeOrganization?.role}/></Suspense>;
     if (active === "Contract renewals") return <Suspense fallback={<div className="panel simple-panel">Loading contract renewals…</div>}><ContractRenewalsSection organizationId={activeOrganization?.id}/></Suspense>;
     if (active === "Shifts & Timesheets") return <Suspense fallback={<div className="panel simple-panel">Loading section…</div>}><ShiftsSection organizationId={activeOrganization?.id} role={activeOrganization?.role} timesheetsEnabled={entitlementInfo?.featureAccess.timesheets === true} onOpenEmployeeProfile={openEmployeeProfile}/></Suspense>;
