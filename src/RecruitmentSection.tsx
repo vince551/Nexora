@@ -17,7 +17,7 @@ const stages: Application["stage"][] = ["NEW", "SCREENING", "INTERVIEW", "OFFER"
 const jobStatuses: Job["status"][] = ["DRAFT", "OPEN", "ON_HOLD", "CLOSED"];
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
 
-export default function RecruitmentSection({ organizationId }: { organizationId?: string }) {
+export default function RecruitmentSection({ organizationId, organizationSlug }: { organizationId?: string; organizationSlug?: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [selectedJob, setSelectedJob] = useState("ALL");
@@ -178,7 +178,7 @@ export default function RecruitmentSection({ organizationId }: { organizationId?
       <div className="recruitment-job-top"><span className={"recruitment-job-status " + job.status.toLowerCase()}>{label(job.status)}</span><span>{job._count?.applications ?? applications.filter(item => item.jobId === job.id).length} applicants</span></div>
       <h3>{job.title}</h3><p>{job.department} · {label(job.employmentType)}{job.location ? " · " + job.location : ""}</p>
       <small>{job.closingDate ? "Closes " + new Date(job.closingDate).toLocaleDateString() : "No closing date"}</small>
-      <div className="recruitment-job-actions"><select aria-label={"Status for " + job.title} value={job.status} onChange={event => void changeJobStatus(job, event.target.value as Job["status"])}>{jobStatuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select><button className="btn secondary" type="button" onClick={() => { setSelectedJob(job.id); document.getElementById("recruitment-applicants")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>View applicants</button></div>
+      <div className="recruitment-job-actions"><select aria-label={"Status for " + job.title} value={job.status} onChange={event => void changeJobStatus(job, event.target.value as Job["status"])}>{jobStatuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select><button className="btn secondary" type="button" onClick={() => { setSelectedJob(job.id); document.getElementById("recruitment-applicants")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>View applicants</button>{job.status === "OPEN" && organizationSlug && <><a className="btn secondary" href={"/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id)} target="_blank" rel="noreferrer">Preview public page</a><button className="btn secondary" type="button" onClick={() => { const link = window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id); void navigator.clipboard.writeText(link).then(() => setNotice("Public application link copied."), () => setNotice("Copy this link: " + link)); }}>Copy application link</button></>}</div>
     </article>)}</div>}
     <div className="recruitment-toolbar recruitment-applicant-toolbar" id="recruitment-applicants">
       <div><h3>Candidate pipeline</h3><p>Track each applicant from initial review through the final hiring decision.</p></div>
