@@ -97,7 +97,7 @@ export default function PlatformAnnouncements() {
       </fieldset>
       <button type="submit" className="platform-org-action reactivate" disabled={busy}>{busy?"Sending…":"Send announcement"}</button>
     </form>
-    <div className="platform-section-head"><div><h3>Announcement history</h3><p>Review recipients, read activity and email delivery results.</p></div><button type="button" className="platform-user-details" onClick={()=>void refresh()}>Refresh</button></div>
+    <div className="platform-section-head"><div><h3>Announcement history</h3><p>Review recipients, read activity and email delivery results.</p></div></div>
     {loading?<p className="platform-muted">Loading announcements…</p>:<div className="platform-table-wrap"><table className="platform-table"><thead><tr><th>Announcement</th><th>Audience</th><th>Recipients</th><th>Read</th><th>Email delivery</th><th>Sent</th><th>Details</th></tr></thead><tbody>
       {announcements.map(item=><tr key={item.id}><td><strong>{item.title}</strong><small>{item.category} · {item.channel.replace("+"," + ")}</small></td><td>{item.audience==="ALL"?"All users":item.audience==="USERS"?"Selected users":"Selected organizations"}</td><td>{item.recipientCount}</td><td>{item.readCount}</td><td>{item.emailSentCount} sent · {item.emailFailedCount} failed · {item.emailNotConfiguredCount} not configured</td><td>{new Date(item.createdAt).toLocaleString()}</td><td><button type="button" className="platform-user-details" onClick={()=>void showRecipients(item.id)}>Recipients</button></td></tr>)}
       {!announcements.length&&<tr><td colSpan={7} className="platform-empty">No announcements have been sent.</td></tr>}
