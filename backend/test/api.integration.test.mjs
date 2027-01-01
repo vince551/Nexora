@@ -1636,19 +1636,12 @@ test("health check, request protections, tenant isolation, asset custody and rol
     method: "POST", body: { fullName: "Public Candidate", email: "public.candidate@nexora.test", phone: "+254700000000", resumeUrl: "https://example.com/cv.pdf", consent: true },
   });
   assert.equal(publicApplication.response.status, 201, JSON.stringify(publicApplication.data));
-  const uploadedPdf = Buffer.from("%PDF-1.4\\nNexora recruitment CV upload test\\n%%EOF").toString("base64");
-  const uploadedApplication = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
+  const legacyBase64Upload = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
     method: "POST",
-    body: { fullName: "Uploaded CV Candidate", email: "uploaded.cv@nexora.test", phone: "+254711000000", attachments: [{ fileName: "candidate-cv.pdf", mimeType: "application/pdf", fileBase64: uploadedPdf }], consent: true },
+    body: { fullName: "Legacy Upload Candidate", email: "legacy.upload@nexora.test", attachments: [{ fileName: "candidate-cv.pdf", mimeType: "application/pdf", fileBase64: "JVBERi0xLjQ=" }], consent: true },
   });
-  assert.equal(uploadedApplication.response.status, 201, JSON.stringify(uploadedApplication.data));
-  const recruiterApplications = await api("/api/recruitment/applications", { token: tenantA.token, organizationId: tenantA.organizationId });
-  assert.equal(recruiterApplications.response.status, 200);
-  const storedUpload = recruiterApplications.data.applications.find(item => item.email === "uploaded.cv@nexora.test");
-  assert.ok(storedUpload, "A candidate can submit a CV file without providing a link.");
-  assert.equal(storedUpload.attachments[0].fileName, "candidate-cv.pdf");
-  assert.equal(storedUpload.attachments[0].mimeType, "application/pdf");
-  assert.equal(Buffer.from(storedUpload.attachments[0].fileBase64, "base64").toString("ascii", 0, 5), "%PDF-");
+  assert.equal(legacyBase64Upload.response.status, 400, "Applicant documents must use the private presigned-storage flow, not base64 JSON.");
+
   const publicDuplicate = await api("/api/public/careers/" + publicOrg.slug + "/jobs/" + job.data.job.id + "/applications", {
     method: "POST", body: { fullName: "Public Candidate", email: "PUBLIC.CANDIDATE@NEXORA.TEST", consent: true },
   });
