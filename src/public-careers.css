@@ -108,3 +108,6 @@
 
 
 .job-board-verified{display:inline-flex;align-items:center;margin-left:8px;padding:3px 8px;border-radius:999px;background:#e8f7ee;color:#176b3a;font-size:9px;font-weight:800;letter-spacing:.03em}
+
+
+.public-careers-verified{display:inline-flex;vertical-align:middle;margin-left:10px;padding:5px 9px;border-radius:999px;background:#e8f7ee;color:#176b3a;font-size:11px;font-weight:800;letter-spacing:.02em}
