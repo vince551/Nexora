@@ -5238,7 +5238,7 @@ app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, async
     orderBy: { createdAt: "desc" },
   });
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
-  return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData }, jobs });
+  return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData, verificationStatus: organization.verificationStatus }, jobs });
 }));
 
 const recruitmentFileTypes = new Set(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]);
