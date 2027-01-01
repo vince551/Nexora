@@ -8,6 +8,11 @@ type BoardJob = {
   organization: { name: string; slug: string; logoData: string | null };
 };
 const pretty = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+const dateValue = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+const dateLabel = (value: string) => dateValue(value)?.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) ?? "Date not set";
 
 export default function JobBoardPage() {
   const [jobs, setJobs] = useState<BoardJob[]>([]);
@@ -16,6 +21,7 @@ export default function JobBoardPage() {
   const [search, setSearch] = useState("");
   const [location, setLocation] = useState("all");
   const [type, setType] = useState("all");
+  const [sort, setSort] = useState("newest");
 
   useEffect(() => {
     let active = true;
@@ -34,41 +40,81 @@ export default function JobBoardPage() {
   const locations = useMemo(() => Array.from(new Set(jobs.map(job => job.location.trim()).filter(Boolean))).sort(), [jobs]);
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return jobs.filter(job => {
+    const matches = jobs.filter(job => {
       const searchable = [job.title, job.department, job.location, job.organization.name, job.description].join(" ").toLowerCase();
       return (!term || searchable.includes(term)) &&
         (location === "all" || job.location === location) &&
         (type === "all" || job.employmentType === type);
     });
-  }, [jobs, search, location, type]);
+    return matches.sort((a, b) => {
+      if (sort === "closing") {
+        const aDate = dateValue(a.closingDate || "")?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        const bDate = dateValue(b.closingDate || "")?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        return aDate - bDate;
+      }
+      return (dateValue(b.createdAt)?.getTime() ?? 0) - (dateValue(a.createdAt)?.getTime() ?? 0);
+    });
+  }, [jobs, search, location, type, sort]);
+
+  const organisationCount = useMemo(() => new Set(jobs.map(job => job.organization.slug)).size, [jobs]);
+  const clearFilters = () => { setSearch(""); setLocation("all"); setType("all"); setSort("newest"); };
+  const hasFilters = Boolean(search.trim()) || location !== "all" || type !== "all";
 
   return <main className="public-careers-shell job-board-shell">
     <header className="public-careers-header">
-      <a className="public-careers-brand" href="/"><span className="public-careers-mark">N</span><span><strong>Nexora</strong><small>Job Board</small></span></a>
-      <a className="job-board-employer-link" href="/">For employers · Sign in</a>
+      <a className="public-careers-brand" href="/"><span className="public-careers-mark">N</span><span><strong>Nexora</strong><small>Career marketplace</small></span></a>
+      <a className="job-board-employer-link" href="/">Hiring with Nexora? <span>Sign in →</span></a>
     </header>
+
     <section className="job-board-hero">
-      <span className="public-careers-eyebrow">NEXORA CAREER OPPORTUNITIES</span>
-      <h1>Find work that<br/>moves you forward.</h1>
-      <p>Explore open roles from organisations using Nexora. Find the right opportunity and apply directly.</p>
-      <div className="job-board-search">
-        <label><span>Search roles or organisations</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="e.g. HR Officer, Finance, organisation…" /></label>
-        <label><span>Location</span><select value={location} onChange={event => setLocation(event.target.value)}><option value="all">All locations</option>{locations.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
-        <label><span>Employment type</span><select value={type} onChange={event => setType(event.target.value)}><option value="all">All types</option>{["FULL_TIME","PART_TIME","CONTRACT","INTERN","TEMPORARY"].map(item => <option key={item} value={item}>{pretty(item)}</option>)}</select></label>
+      <div className="job-board-hero-copy">
+        <span className="public-careers-eyebrow">THE NEXORA JOB BOARD</span>
+        <h1>Your next opportunity<br/><em>starts here.</em></h1>
+        <p>Discover roles from organisations using Nexora. Explore opportunities, find a team that fits and apply directly.</p>
+        <div className="job-board-proof">
+          <span><strong>{loading ? "—" : jobs.length}</strong><small>Open roles</small></span>
+          <i />
+          <span><strong>{loading ? "—" : organisationCount}</strong><small>Organisations</small></span>
+          <i />
+          <span><strong>Free</strong><small>To explore</small></span>
+        </div>
+      </div>
+      <div className="job-board-search-panel">
+        <div className="job-board-search-title"><span>Find your fit</span><small>Search open opportunities</small></div>
+        <label className="job-board-keyword"><span>Keyword</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Job title, skill or organisation" /></label>
+        <div className="job-board-filter-row">
+          <label><span>Location</span><select value={location} onChange={event => setLocation(event.target.value)}><option value="all">Anywhere</option>{locations.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+          <label><span>Employment</span><select value={type} onChange={event => setType(event.target.value)}><option value="all">All types</option>{["FULL_TIME","PART_TIME","CONTRACT","INTERN","TEMPORARY"].map(item => <option key={item} value={item}>{pretty(item)}</option>)}</select></label>
+        </div>
+        <p className="job-board-search-hint">Tip: search by role, department or organisation name.</p>
       </div>
     </section>
+
     <section className="job-board-results">
-      <div className="public-careers-list-heading"><div><h2>Open opportunities</h2><p>{loading ? "Finding current vacancies…" : error ? "Unable to load vacancies" : filtered.length + (filtered.length === 1 ? " position available" : " positions available")}</p></div></div>
-      {loading ? <div className="public-careers-empty"><p>Loading current opportunities…</p></div> : error ? <div className="public-careers-empty"><h3>Job board unavailable</h3><p>{error}</p><button type="button" onClick={() => window.location.reload()}>Try again</button></div> : filtered.length ? <div className="public-careers-grid">{filtered.map(job => <article className="public-careers-card job-board-card" key={job.id}>
-        <div className="job-board-company">{job.organization.logoData ? <img src={job.organization.logoData} alt="" /> : <span>{job.organization.name.slice(0,1).toUpperCase()}</span>}<strong>{job.organization.name}</strong></div>
-        <span className="public-careers-card-tag">{pretty(job.employmentType)}</span>
-        <h3>{job.title}</h3>
-        <p>{job.department}{job.location ? " · " + job.location : ""}</p>
-        <p className="public-careers-card-description">{job.description.slice(0, 170)}{job.description.length > 170 ? "…" : ""}</p>
-        {job.closingDate && <small className="job-board-deadline">Closes {new Date(job.closingDate).toLocaleDateString()}</small>}
-        <a href={"/careers/" + encodeURIComponent(job.organization.slug) + "/" + encodeURIComponent(job.id)}>View role & apply →</a>
-      </article>)}</div> : <div className="public-careers-empty"><h3>No matching vacancies</h3><p>Try a different search or check back as organisations publish new opportunities.</p></div>}
+      <div className="job-board-toolbar">
+        <div><span className="public-careers-eyebrow job-board-section-kicker">EXPLORE CAREER OPPORTUNITIES</span><h2>Latest opportunities</h2><p>{loading ? "Finding current vacancies…" : error ? "We couldn't retrieve the vacancies." : `Showing ${filtered.length} of ${jobs.length} open ${jobs.length === 1 ? "role" : "roles"}`}</p></div>
+        <label className="job-board-sort"><span>Sort by</span><select value={sort} onChange={event => setSort(event.target.value)}><option value="newest">Recently posted</option><option value="closing">Closing soon</option></select></label>
+      </div>
+      {hasFilters && <div className="job-board-active-filters"><span>Filters applied</span>{search.trim() && <button type="button" onClick={() => setSearch("")}>“{search.trim()}” ×</button>}{location !== "all" && <button type="button" onClick={() => setLocation("all")}>{location} ×</button>}{type !== "all" && <button type="button" onClick={() => setType("all")}>{pretty(type)} ×</button>}<button className="job-board-clear" type="button" onClick={clearFilters}>Clear all</button></div>}
+      {loading ? <div className="job-board-state"><span className="job-board-state-mark">N</span><h3>Finding opportunities</h3><p>Loading the latest vacancies from Nexora organisations…</p></div> :
+        error ? <div className="public-careers-empty"><h3>Job board unavailable</h3><p>{error}</p><button type="button" onClick={() => window.location.reload()}>Try again</button></div> :
+        filtered.length ? <div className="job-board-list">{filtered.map((job, index) => {
+          const closing = dateValue(job.closingDate || "");
+          const daysLeft = closing ? Math.ceil((closing.getTime() - Date.now()) / 86400000) : null;
+          const posted = dateValue(job.createdAt);
+          return <article className="job-board-listing" key={job.id}>
+            <div className="job-board-listing-brand">{job.organization.logoData ? <img src={job.organization.logoData} alt={job.organization.name + " logo"} /> : <span>{job.organization.name.slice(0,1).toUpperCase()}</span>}</div>
+            <div className="job-board-listing-main">
+              <div className="job-board-listing-top"><strong>{job.organization.name}</strong>{index < 3 && sort === "newest" && <span className="job-board-new-tag">Recently posted</span>}</div>
+              <h3>{job.title}</h3>
+              <div className="job-board-meta"><span>{job.department || "General"}</span><i /> <span>{job.location || "Location not specified"}</span><i /> <span>{pretty(job.employmentType)}</span></div>
+              <p className="job-board-description">{job.description.slice(0, 210)}{job.description.length > 210 ? "…" : ""}</p>
+              <div className="job-board-listing-foot"><span>{posted ? "Posted " + dateLabel(job.createdAt) : "Open opportunity"}{closing && <><i />{daysLeft !== null && daysLeft <= 5 && daysLeft >= 0 ? <b className="job-board-closing-soon">Closes in {daysLeft === 0 ? "less than a day" : daysLeft + (daysLeft === 1 ? " day" : " days")}</b> : "Closes " + dateLabel(job.closingDate!)}</>}</span></div>
+            </div>
+            <div className="job-board-listing-action"><a href={"/careers/" + encodeURIComponent(job.organization.slug) + "/" + encodeURIComponent(job.id)}>View role <span>→</span></a></div>
+          </article>;
+        })}</div> : <div className="job-board-state"><span className="job-board-state-mark">⌕</span><h3>{hasFilters ? "No roles match those filters" : "No open roles just yet"}</h3><p>{hasFilters ? "Try broadening your search or clearing one of the filters." : "New opportunities will appear here as organisations publish vacancies."}</p>{hasFilters && <button type="button" onClick={clearFilters}>Clear filters</button>}</div>}
     </section>
-    <footer className="public-careers-footer">A shared place to discover opportunities · Powered by <a href="https://nexorastaff.co.ke">Nexora</a></footer>
+    <footer className="public-careers-footer job-board-footer">A shared place to discover opportunities · Powered by <a href="https://nexorastaff.co.ke">Nexora</a></footer>
   </main>;
 }
