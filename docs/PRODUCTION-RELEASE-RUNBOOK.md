@@ -17,7 +17,18 @@ This runbook reflects the release merged to `main` on 31 December 2026 and deplo
 - The snapshot has not been restore-tested. Do not describe it as a verified recovery point.
 - A schema-only Neon branch `nexora-ems-migration-check` exists for isolated checks. It is not a production data backup or rollback.
 - Production email is not ready: Render is missing `RESEND_API_KEY` and `EMAIL_FROM`; the connected Resend account has no sending domain configured. The `nexorastaff.co.ke` registration is not yet active.
-- No further production schema migration is authorized by this runbook.
+- The Recruitment 2.0 migration `20270101170000_recruitment_verification_and_salary` is the only additional schema migration approved for the current release, following the user's explicit instruction on 2 January 2027 to finish the outstanding Nexora work. It must still be applied only through the normal Render API startup migration command after the reviewed release is merged.
+
+## Recruitment 2.0 recovery preparation (2 January 2027)
+
+- The existing manual snapshot `pre-nexora-ems-release-2026-12-31` was restored to an isolated Neon branch and verified to connect, contain the expected Prisma migration history, and include the core organization, job and application tables. It predates the latest production data and is not the current pre-release backup.
+- Neon rejected a new snapshot because the project snapshot limit had been reached. The existing snapshot was preserved.
+- A current full-data Neon branch clone was created from production immediately before the Recruitment 2.0 migration: `nexora-pre-recruitment-release-backup-2027-01-02` (branch ID `br-shy-rain-bet6lv5g`, parent LSN `0/4294E38`). Do not modify this branch.
+- A child branch, `nexora-backup-restore-check-2027-01-02` (branch ID `br-polished-king-bewgck30`), was created from that backup branch and verified. Production, backup and restore-check branches each contained 7 organizations, 2 job openings, 1 application and 60 successfully applied Prisma migrations at the time of verification.
+- Branch protection is unavailable on the current Neon plan. Keep the backup branch untouched; it is a branch clone, not a Neon snapshot. The restore-check child is scheduled to expire on 30 January 2027.
+- The migration was also executed successfully on a separate isolated clone of current production data. Existing records remained intact; all 7 organizations received `NOT_SUBMITTED`, and both existing jobs received `ON_SITE` / `KES` defaults with null salary bounds.
+
+- No additional production schema migration is authorized by this runbook beyond the single Recruitment 2.0 migration explicitly approved above. Any later schema change requires separate review and approval.
 
 ## Environment configuration
 
