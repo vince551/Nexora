@@ -18,6 +18,7 @@ export default function PublicCareersPage() {
   const [phone, setPhone] = useState("");
   const [resumeUrl, setResumeUrl] = useState("");
   const [website, setWebsite] = useState("");
+  const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -44,12 +45,12 @@ export default function PublicCareersPage() {
     try {
       const response = await fetch(API_URL + "/api/public/careers/" + encodeURIComponent(organizationSlug) + "/jobs/" + encodeURIComponent(selectedJob.id) + "/applications", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName: name, email, phone, resumeUrl, website }),
+        body: JSON.stringify({ fullName: name, email, phone, resumeUrl, website, consent }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Your application could not be submitted.");
       setNotice(result.message || "Your application has been submitted.");
-      setName(""); setEmail(""); setPhone(""); setResumeUrl(""); setWebsite("");
+      setName(""); setEmail(""); setPhone(""); setResumeUrl(""); setWebsite(""); setConsent(false);
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : "Your application could not be submitted.");
     } finally { setSubmitting(false); }
@@ -89,6 +90,7 @@ export default function PublicCareersPage() {
         <label>Email address<input required type="email" maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Phone number<input maxLength={40} autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="+254…" /></label>
         <label>CV / portfolio link <span className="public-careers-optional">(optional · secure link)</span><input type="url" maxLength={1000} value={resumeUrl} onChange={event => setResumeUrl(event.target.value)} placeholder="https://…" /></label>
+<label className="public-careers-consent"><input type="checkbox" required checked={consent} onChange={event => setConsent(event.target.checked)} /> I consent to my application information being reviewed by {data.organization.name} for this recruitment process.</label>
         <div className="public-careers-trap" aria-hidden="true"><label>Leave this field empty<input tabIndex={-1} autoComplete="off" value={website} onChange={event => setWebsite(event.target.value)} /></label></div>
         <button type="submit" disabled={submitting}>{submitting ? "Submitting…" : "Submit application"}</button>
         <small>By submitting, you confirm that the information provided is accurate and may be reviewed by the hiring team.</small>
