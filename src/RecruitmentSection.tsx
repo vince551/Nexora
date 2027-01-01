@@ -3,10 +3,11 @@ import { apiRequest } from "./lib/api";
 import "./recruitment.css";
 
 type Job = {
-  id: string; title: string; department: string; employmentType: string; location: string;
+  id: string; title: string; department: string; employmentType: string; location: string; workArrangement: string; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string;
   description: string; requirements: string; status: "DRAFT" | "OPEN" | "ON_HOLD" | "CLOSED";
   closingDate: string | null; createdAt: string; _count?: { applications: number };
 };
+type RecruitmentAnalytics = { totalApplications: number; stages: Record<string, number>; openJobs: number; hires: number; averageDaysToHire: number | null; jobs: Array<{ id: string; title: string; status: string; applications: number }> };
 type Application = {
   id: string; jobId: string; fullName: string; email: string; phone: string; source: string;
   resumeUrl: string; attachments?: Array<{ fileName: string; mimeType: string; sizeBytes: number; scanStatus: string }>; notes: string; employeeId?: string | null; stage: "NEW" | "SCREENING" | "INTERVIEW" | "OFFER" | "HIRED" | "REJECTED" | "WITHDRAWN";
@@ -17,9 +18,11 @@ const stages: Application["stage"][] = ["NEW", "SCREENING", "INTERVIEW", "OFFER"
 const jobStatuses: Job["status"][] = ["DRAFT", "OPEN", "ON_HOLD", "CLOSED"];
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
 
-export default function RecruitmentSection({ organizationId, organizationSlug }: { organizationId?: string; organizationSlug?: string }) {
+export default function RecruitmentSection({ organizationId, organizationSlug, role }: { organizationId?: string; organizationSlug?: string; role?: string }) {
+  const canManageVerification = role === "OWNER" || role === "ADMIN";
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [analytics, setAnalytics] = useState<RecruitmentAnalytics | null>(null);
   const [selectedJob, setSelectedJob] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,9 +34,18 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   const [department, setDepartment] = useState("");
   const [employmentType, setEmploymentType] = useState("FULL_TIME");
   const [location, setLocation] = useState("");
+  const [workArrangement, setWorkArrangement] = useState("ON_SITE");
+  const [salaryMin, setSalaryMin] = useState("");
+  const [salaryMax, setSalaryMax] = useState("");
+  const [salaryCurrency, setSalaryCurrency] = useState("KES");
   const [description, setDescription] = useState("");
   const [requirements, setRequirements] = useState("");
   const [closingDate, setClosingDate] = useState("");
+  const [verification, setVerification] = useState<{ verificationStatus: string; verificationLegalName: string | null; verificationRegistrationNumber: string | null; verificationEvidenceUrl: string | null; verificationReviewNote: string | null } | null>(null);
+  const [verificationLegalName, setVerificationLegalName] = useState("");
+  const [verificationRegistrationNumber, setVerificationRegistrationNumber] = useState("");
+  const [verificationEvidenceUrl, setVerificationEvidenceUrl] = useState("");
+  const [verificationSaving, setVerificationSaving] = useState(false);
   const [applicantJobId, setApplicantJobId] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -46,7 +58,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   const loadData = useCallback(async () => {
     const requestId = ++loadSequence.current;
     if (!organizationId) {
-      setJobs([]); setApplications([]); setLoading(false);
+      setJobs([]); setApplications([]); setAnalytics(null); setLoading(false);
       return;
     }
     setLoading(true);
@@ -58,16 +70,23 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       if (requestId !== loadSequence.current) return;
       setJobs(jobResult.jobs);
       setApplications(applicationResult.applications);
+      const verificationResult = canManageVerification ? await apiRequest<{ verification: NonNullable<typeof verification> }>("/api/organization/verification", {}, organizationId).catch(() => null) : null;
+      if (requestId === loadSequence.current && verificationResult?.verification) {
+        setVerification(verificationResult.verification);
+        setVerificationLegalName(verificationResult.verification.verificationLegalName || "");
+        setVerificationRegistrationNumber(verificationResult.verification.verificationRegistrationNumber || "");
+        setVerificationEvidenceUrl(verificationResult.verification.verificationEvidenceUrl || "");
+      }
       setNotice("");
     } catch (error) {
       if (requestId === loadSequence.current) setNotice(error instanceof Error ? error.message : "Recruitment data could not be loaded.");
     } finally {
       if (requestId === loadSequence.current) setLoading(false);
     }
-  }, [organizationId]);
+  }, [organizationId, canManageVerification]);
 
   useEffect(() => {
-    setJobs([]); setApplications([]); setSelectedJob("ALL"); setNotice("");
+    setJobs([]); setApplications([]); setAnalytics(null); setSelectedJob("ALL"); setNotice("");
     void loadData();
     return () => { loadSequence.current += 1; };
   }, [loadData]);
@@ -84,6 +103,21 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     offers: applications.filter(application => application.stage === "OFFER").length,
   };
 
+  async function submitVerification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!organizationId) return;
+    setVerificationSaving(true); setNotice("");
+    try {
+      const result = await apiRequest<{ verification: NonNullable<typeof verification> }>("/api/organization/verification", {
+        method: "POST",
+        body: JSON.stringify({ legalName: verificationLegalName.trim(), registrationNumber: verificationRegistrationNumber.trim(), evidenceUrl: verificationEvidenceUrl.trim() }),
+      }, organizationId);
+      setVerification(result.verification);
+      setNotice("Verification request submitted. Nexora's platform team will review the details.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Verification request could not be submitted."); }
+    finally { setVerificationSaving(false); }
+  }
+
   async function createJob(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!organizationId) return;
@@ -91,10 +125,10 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     try {
       await apiRequest("/api/recruitment/jobs", { method: "POST", body: JSON.stringify({
         title: jobTitle.trim(), department: department.trim() || "Unassigned", employmentType,
-        location: location.trim(), description: description.trim(), requirements: requirements.trim(),
+        location: location.trim(), workArrangement, salaryMin: salaryMin === "" ? null : Number(salaryMin), salaryMax: salaryMax === "" ? null : Number(salaryMax), salaryCurrency, description: description.trim(), requirements: requirements.trim(),
         closingDate: closingDate || null,
       }) }, organizationId);
-      setJobTitle(""); setDepartment(""); setEmploymentType("FULL_TIME"); setLocation("");
+      setJobTitle(""); setDepartment(""); setEmploymentType("FULL_TIME"); setLocation(""); setWorkArrangement("ON_SITE"); setSalaryMin(""); setSalaryMax(""); setSalaryCurrency("KES");
       setDescription(""); setRequirements(""); setClosingDate(""); setShowJobForm(false);
       setNotice("Job opening created as a draft. Publish it by changing its status to Open.");
       await loadData();
@@ -155,12 +189,30 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   return <section className="workspace-view recruitment-view">
     <div className="view-intro"><div><h2>Recruitment & applicant tracking</h2><p>Manage job openings, build your candidate pipeline and track hiring decisions in one workspace.</p></div><span className="demo-tag">TALENT ACQUISITION</span></div>
     {notice && <div className="recruitment-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
+    {canManageVerification && (
+    <section className="panel simple-panel recruitment-verification">
+      <div><span className="demo-tag">EMPLOYER TRUST</span><h3>Organisation verification</h3><p>Verified employers receive a trust marker on public Nexora vacancies after the platform team checks their registration details.</p></div>
+      <div className={"recruitment-verification-status " + (verification?.verificationStatus || "NOT_SUBMITTED").toLowerCase()}>{label(verification?.verificationStatus || "NOT_SUBMITTED")}</div>
+      {verification?.verificationStatus === "VERIFIED" ? <p>Your organisation is verified. The employer badge will appear on public job listings.</p> : <form className="recruitment-verification-form" onSubmit={submitVerification}>
+        <label>Registered legal name<input required minLength={3} maxLength={180} value={verificationLegalName} onChange={event => setVerificationLegalName(event.target.value)} /></label>
+        <label>Registration number<input required minLength={3} maxLength={100} value={verificationRegistrationNumber} onChange={event => setVerificationRegistrationNumber(event.target.value)} /></label>
+        <label className="recruitment-wide">Evidence link (HTTPS)<input required type="url" pattern="https://.*" value={verificationEvidenceUrl} onChange={event => setVerificationEvidenceUrl(event.target.value)} placeholder="https://..." /></label>
+        {verification?.verificationReviewNote && <p className="recruitment-verification-note">Review note: {verification.verificationReviewNote}</p>}
+        <button className="btn secondary" disabled={verificationSaving || verification?.verificationStatus === "PENDING"}>{verificationSaving ? "Submitting…" : verification?.verificationStatus === "PENDING" ? "Awaiting review" : "Submit for verification"}</button>
+      </form>}
+    </section>
+    )}
     <div className="view-summary recruitment-summary">
       <div><span>Open positions</span><strong>{totals.openings}</strong></div>
       <div><span>Total applicants</span><strong>{totals.applicants}</strong></div>
       <div><span>Interviews</span><strong>{totals.interviews}</strong></div>
       <div><span>Offers</span><strong>{totals.offers}</strong></div>
     </div>
+    <section className="recruitment-analytics panel" aria-label="Recruitment analytics">
+      <div className="recruitment-analytics-heading"><div><span className="demo-tag">HIRING INSIGHTS</span><h3>Recruitment overview</h3><p>Live pipeline performance for this organisation.</p></div><div className="recruitment-hire-time"><strong>{analytics?.averageDaysToHire ?? "—"}</strong><span>Average days to hire</span></div></div>
+      <div className="recruitment-stage-bars">{["NEW","SCREENING","INTERVIEW","OFFER","HIRED","REJECTED","WITHDRAWN"].map(stage => { const count = analytics?.stages[stage] ?? 0; const percent = analytics?.totalApplications ? Math.round(count / analytics.totalApplications * 100) : 0; return <div className="recruitment-stage-row" key={stage}><span>{label(stage)}</span><div><i style={{ width: percent + "%" }} /></div><strong>{count}</strong></div>; })}</div>
+      {analytics?.jobs.length ? <div className="recruitment-top-jobs"><strong>Vacancy performance</strong>{analytics.jobs.slice(0,4).map(job => <div key={job.id}><span>{job.title}</span><b>{job.applications} applicants</b></div>)}</div> : null}
+    </section>
     <div className="recruitment-toolbar">
       <div><h3>Job openings</h3><p>Create and publish roles before adding applicants.</p></div>
       <button className="btn primary" type="button" onClick={() => setShowJobForm(value => !value)}>{showJobForm ? "Close form" : "Create job opening"}</button>
@@ -170,6 +222,10 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       <label>Department<input maxLength={100} value={department} onChange={event => setDepartment(event.target.value)} placeholder="e.g. People & Culture"/></label>
       <label>Employment type<select value={employmentType} onChange={event => setEmploymentType(event.target.value)}><option value="FULL_TIME">Full time</option><option value="PART_TIME">Part time</option><option value="CONTRACT">Contract</option><option value="INTERN">Internship</option><option value="TEMPORARY">Temporary</option></select></label>
       <label>Location<input maxLength={140} value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Nairobi / Hybrid / Remote"/></label>
+      <label>Work arrangement<select value={workArrangement} onChange={event => setWorkArrangement(event.target.value)}><option value="ON_SITE">On-site</option><option value="HYBRID">Hybrid</option><option value="REMOTE">Remote</option></select></label>
+      <label>Minimum salary<input type="number" min="0" step="1" value={salaryMin} onChange={event => setSalaryMin(event.target.value)} placeholder="Optional"/></label>
+      <label>Maximum salary<input type="number" min="0" step="1" value={salaryMax} onChange={event => setSalaryMax(event.target.value)} placeholder="Optional"/></label>
+      <label>Salary currency<select value={salaryCurrency} onChange={event => setSalaryCurrency(event.target.value)}><option value="KES">KES</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="UGX">UGX</option><option value="TZS">TZS</option><option value="ZAR">ZAR</option></select></label>
       <label>Closing date<input type="date" value={closingDate} onChange={event => setClosingDate(event.target.value)}/></label>
       <label className="recruitment-wide">Job description<textarea required minLength={20} maxLength={8000} rows={4} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the role, responsibilities and expected outcomes."/></label>
       <label className="recruitment-wide">Requirements<textarea maxLength={8000} rows={3} value={requirements} onChange={event => setRequirements(event.target.value)} placeholder="Skills, experience, qualifications and other requirements."/></label>
@@ -177,7 +233,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
     </form>}
     {loading ? <div className="panel simple-panel">Loading recruitment records…</div> : jobs.length === 0 ? <div className="panel simple-panel recruitment-empty"><h3>No job openings yet</h3><p>Create your first job opening to start building a candidate pipeline.</p></div> : <div className="recruitment-job-grid">{jobs.map(job => <article className="panel recruitment-job-card" key={job.id}>
       <div className="recruitment-job-top"><span className={"recruitment-job-status " + job.status.toLowerCase()}>{label(job.status)}</span><span>{job._count?.applications ?? applications.filter(item => item.jobId === job.id).length} applicants</span></div>
-      <h3>{job.title}</h3><p>{job.department} · {label(job.employmentType)}{job.location ? " · " + job.location : ""}</p>
+      <h3>{job.title}</h3><p>{job.department} · {label(job.employmentType)} · {label(job.workArrangement || "ON_SITE")}{job.location ? " · " + job.location : ""}{job.salaryMin != null || job.salaryMax != null ? " · " + (job.salaryMin ?? "—") + "–" + (job.salaryMax ?? "—") + " " + (job.salaryCurrency || "KES") : ""}</p>
       <small>{job.closingDate ? "Closes " + new Date(job.closingDate).toLocaleDateString() : "No closing date"}</small>
       <div className="recruitment-job-actions"><select aria-label={"Status for " + job.title} value={job.status} onChange={event => void changeJobStatus(job, event.target.value as Job["status"])}>{jobStatuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select><button className="btn secondary" type="button" onClick={() => { setSelectedJob(job.id); document.getElementById("recruitment-applicants")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>View applicants</button>{job.status === "OPEN" && organizationSlug && <><a className="btn secondary" href={"/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id)} target="_blank" rel="noreferrer">Preview public page</a><button className="btn secondary" type="button" onClick={() => { const link = window.location.origin + "/careers/" + encodeURIComponent(organizationSlug) + "/" + encodeURIComponent(job.id); void navigator.clipboard.writeText(link).then(() => setNotice("Public application link copied."), () => setNotice("Copy this link: " + link)); }}>Copy application link</button><button className="btn secondary" type="button" onClick={() => setQrJob(job)}>Job QR code</button></>}</div>
     </article>)}</div>}

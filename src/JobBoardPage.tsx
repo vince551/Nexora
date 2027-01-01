@@ -4,8 +4,9 @@ import "./public-careers.css";
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:4000";
 type BoardJob = {
   id: string; title: string; department: string; employmentType: string; location: string;
+  workArrangement: string; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string;
   description: string; closingDate: string | null; createdAt: string;
-  organization: { name: string; slug: string; logoData: string | null };
+  organization: { name: string; slug: string; logoData: string | null; verificationStatus?: string };
 };
 const pretty = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
 const dateValue = (value: string) => {
@@ -22,6 +23,57 @@ export default function JobBoardPage() {
   const [location, setLocation] = useState("all");
   const [type, setType] = useState("all");
   const [sort, setSort] = useState("newest");
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [trackingToken, setTrackingToken] = useState("");
+  const [autoTrackToken, setAutoTrackToken] = useState("");
+  const [tracking, setTracking] = useState<{ reference: string; stage: string; submittedAt: string; updatedAt: string; jobTitle: string; organizationName: string } | null>(null);
+  const [trackingError, setTrackingError] = useState("");
+  const [trackingBusy, setTrackingBusy] = useState(false);
+
+  useEffect(() => {
+    try { setSavedIds(JSON.parse(localStorage.getItem("nexora:saved-jobs") || "[]")); } catch { setSavedIds([]); }
+    const params = new URLSearchParams(window.location.search);
+    const emailToken = params.get("track");
+    const savedToken = localStorage.getItem("nexora:application-tracking") || "";
+    const initialToken = emailToken || savedToken;
+    setTrackingToken(initialToken);
+    if (initialToken) setAutoTrackToken(initialToken);
+    if (emailToken) {
+      localStorage.setItem("nexora:application-tracking", emailToken);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!autoTrackToken.trim()) return;
+    let active = true;
+    setTrackingBusy(true); setTrackingError("");
+    fetch(API_URL + "/api/public/applications/track?token=" + encodeURIComponent(autoTrackToken.trim()))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.message || "Tracking details could not be loaded."); return result; })
+      .then(result => { if (active) { setTracking(result.application); localStorage.setItem("nexora:application-tracking", autoTrackToken.trim()); } })
+      .catch(reason => { if (active) setTrackingError(reason instanceof Error ? reason.message : "Tracking details could not be loaded."); })
+      .finally(() => { if (active) setTrackingBusy(false); });
+    return () => { active = false; };
+  }, [autoTrackToken]);
+
+  const toggleSaved = (id: string) => setSavedIds(current => {
+    const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
+    localStorage.setItem("nexora:saved-jobs", JSON.stringify(next));
+    return next;
+  });
+
+  const checkTracking = async () => {
+    if (!trackingToken.trim()) return;
+    setTrackingBusy(true); setTrackingError(""); setTracking(null);
+    try {
+      const response = await fetch(API_URL + "/api/public/applications/track?token=" + encodeURIComponent(trackingToken.trim()));
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Tracking details could not be loaded.");
+      setTracking(result.application);
+      localStorage.setItem("nexora:application-tracking", trackingToken.trim());
+    } catch (reason) { setTrackingError(reason instanceof Error ? reason.message : "Tracking details could not be loaded."); }
+    finally { setTrackingBusy(false); }
+  };
 
   useEffect(() => {
     let active = true;
@@ -59,6 +111,7 @@ export default function JobBoardPage() {
   const organisationCount = useMemo(() => new Set(jobs.map(job => job.organization.slug)).size, [jobs]);
   const clearFilters = () => { setSearch(""); setLocation("all"); setType("all"); setSort("newest"); };
   const hasFilters = Boolean(search.trim()) || location !== "all" || type !== "all";
+  const savedJobs = jobs.filter(job => savedIds.includes(job.id));
 
   return <main className="public-careers-shell job-board-shell">
     <header className="public-careers-header">
@@ -90,6 +143,20 @@ export default function JobBoardPage() {
       </div>
     </section>
 
+    <section className="job-board-candidate-tools">
+      <div className="job-board-tool-card">
+        <div><span className="public-careers-eyebrow">YOUR SHORTLIST</span><h2>Saved opportunities <small>{savedJobs.length}</small></h2><p>Saved on this device, without needing an account.</p></div>
+        {savedJobs.length ? <ul>{savedJobs.map(job => <li key={job.id}><a href={"/careers/" + encodeURIComponent(job.organization.slug) + "/" + encodeURIComponent(job.id)}>{job.title}</a><button type="button" onClick={() => toggleSaved(job.id)} aria-label={"Remove saved job " + job.title}>Remove</button></li>)}</ul> : <p className="job-board-tool-empty">Tap “Save” on a role to keep it here.</p>}
+      </div>
+      <div className="job-board-tool-card">
+        <div><span className="public-careers-eyebrow">APPLICATION UPDATES</span><h2>Track an application</h2><p>Use the private tracking token provided after you apply.</p></div>
+        <label>Private tracking token<input value={trackingToken} onChange={event => setTrackingToken(event.target.value)} placeholder="Paste your tracking token" /></label>
+        <button type="button" disabled={trackingBusy || !trackingToken.trim()} onClick={checkTracking}>{trackingBusy ? "Checking…" : "Check application"}</button>
+        {trackingError && <p className="job-board-tracking-error" role="alert">{trackingError}</p>}
+        {tracking && <div className="job-board-tracking-result"><strong>{tracking.jobTitle}</strong><span>{tracking.organizationName}</span><b>{pretty(tracking.stage)}</b><small>Reference {tracking.reference} · Updated {dateLabel(tracking.updatedAt)}</small></div>}
+      </div>
+    </section>
+
     <section className="job-board-results">
       <div className="job-board-toolbar">
         <div><span className="public-careers-eyebrow job-board-section-kicker">EXPLORE CAREER OPPORTUNITIES</span><h2>Latest opportunities</h2><p>{loading ? "Finding current vacancies…" : error ? "We couldn't retrieve the vacancies." : `Showing ${filtered.length} of ${jobs.length} open ${jobs.length === 1 ? "role" : "roles"}`}</p></div>
@@ -105,13 +172,13 @@ export default function JobBoardPage() {
           return <article className="job-board-listing" key={job.id}>
             <div className="job-board-listing-brand">{job.organization.logoData ? <img src={job.organization.logoData} alt={job.organization.name + " logo"} /> : <span>{job.organization.name.slice(0,1).toUpperCase()}</span>}</div>
             <div className="job-board-listing-main">
-              <div className="job-board-listing-top"><strong>{job.organization.name}</strong>{index < 3 && sort === "newest" && <span className="job-board-new-tag">Recently posted</span>}</div>
+              <div className="job-board-listing-top"><strong>{job.organization.name}</strong>{job.organization.verificationStatus === "VERIFIED" && <span className="job-board-verified">Verified employer</span>}{index < 3 && sort === "newest" && <span className="job-board-new-tag">Recently posted</span>}</div>
               <h3>{job.title}</h3>
-              <div className="job-board-meta"><span>{job.department || "General"}</span><i /> <span>{job.location || "Location not specified"}</span><i /> <span>{pretty(job.employmentType)}</span></div>
+              <div className="job-board-meta"><span>{job.department || "General"}</span><i /> <span>{job.location || "Location not specified"}</span><i /> <span>{pretty(job.employmentType)}</span><i /> <span>{pretty(job.workArrangement || "ON_SITE")}</span>{(job.salaryMin != null || job.salaryMax != null) && <><i /><span>{job.salaryMin != null ? job.salaryMin.toLocaleString() : "—"}–{job.salaryMax != null ? job.salaryMax.toLocaleString() : "—"} {job.salaryCurrency || "KES"}</span></>}</div>
               <p className="job-board-description">{job.description.slice(0, 210)}{job.description.length > 210 ? "…" : ""}</p>
               <div className="job-board-listing-foot"><span>{posted ? "Posted " + dateLabel(job.createdAt) : "Open opportunity"}{closing && <><i />{daysLeft !== null && daysLeft <= 5 && daysLeft >= 0 ? <b className="job-board-closing-soon">Closes in {daysLeft === 0 ? "less than a day" : daysLeft + (daysLeft === 1 ? " day" : " days")}</b> : "Closes " + dateLabel(job.closingDate!)}</>}</span></div>
             </div>
-            <div className="job-board-listing-action"><a href={"/careers/" + encodeURIComponent(job.organization.slug) + "/" + encodeURIComponent(job.id)}>View role <span>→</span></a></div>
+            <div className="job-board-listing-action"><button type="button" className={savedIds.includes(job.id) ? "is-saved" : ""} onClick={() => toggleSaved(job.id)}>{savedIds.includes(job.id) ? "Saved ✓" : "Save +"}</button><a href={"/careers/" + encodeURIComponent(job.organization.slug) + "/" + encodeURIComponent(job.id)}>View role <span>→</span></a></div>
           </article>;
         })}</div> : <div className="job-board-state"><span className="job-board-state-mark">⌕</span><h3>{hasFilters ? "No roles match those filters" : "No open roles just yet"}</h3><p>{hasFilters ? "Try broadening your search or clearing one of the filters." : "New opportunities will appear here as organisations publish vacancies."}</p>{hasFilters && <button type="button" onClick={clearFilters}>Clear filters</button>}</div>}
     </section>
