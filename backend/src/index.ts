@@ -5247,13 +5247,29 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
       // Recruitment attachments are accepted without a malware scanner. Keep them private and explicitly unverified.
       stored.push({ fileName: claims.fileName, mimeType: claims.mimeType, sizeBytes: claims.sizeBytes, objectKey: claims.objectKey, scanStatus: "UNSCANNED" });
     }
-    await prisma.jobApplication.create({ data: { organizationId: organization.id, jobId: job.id, fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(), phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, attachments: stored.length ? stored : Prisma.JsonNull, notes: "", privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01" } });
-    return res.status(201).json({ success: true, message: "Your application has been submitted successfully." });
+    const application = await prisma.jobApplication.create({ data: { organizationId: organization.id, jobId: job.id, fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(), phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, attachments: stored.length ? stored : Prisma.JsonNull, notes: "", privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01" } });
+    const trackingToken = jwt.sign({ type: "candidate_application_tracking", applicationId: application.id, emailHash: createHash("sha256").update(application.email).digest("hex") }, ACCESS_TOKEN_SECRET!, { expiresIn: "180d", issuer: "nexora-candidate", audience: "nexora-public-tracking" });
+    return res.status(201).json({ success: true, message: "Your application has been submitted successfully.", trackingToken, trackingExpiresInDays: 180 });
   } catch (error) {
     await Promise.all(stored.map(file => recruitmentStorage.send(new DeleteObjectCommand({ Bucket: recruitmentBucket, Key: file.objectKey })).catch(() => undefined)));
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return res.status(409).json({ success: false, message: "An application with this email has already been submitted for this vacancy." });
     throw error;
   }
+}));
+
+app.get("/api/public/applications/track", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
+  const token = typeof req.query.token === "string" ? req.query.token : "";
+  if (!token || token.length > 3000) return res.status(400).json({ success: false, message: "Enter a valid application tracking link." });
+  let claims: jwt.JwtPayload;
+  try { claims = jwt.verify(token, ACCESS_TOKEN_SECRET!, { issuer: "nexora-candidate", audience: "nexora-public-tracking" }) as jwt.JwtPayload; }
+  catch { return res.status(401).json({ success: false, message: "This tracking link is invalid or has expired." }); }
+  if (claims.type !== "candidate_application_tracking" || typeof claims.applicationId !== "string" || typeof claims.emailHash !== "string") return res.status(401).json({ success: false, message: "This tracking link is invalid or has expired." });
+  const application = await prisma.jobApplication.findUnique({
+    where: { id: claims.applicationId },
+    select: { id: true, email: true, stage: true, createdAt: true, updatedAt: true, job: { select: { title: true } }, organization: { select: { name: true, isSuspended: true } } },
+  });
+  if (!application || application.organization.isSuspended || createHash("sha256").update(application.email).digest("hex") !== claims.emailHash) return res.status(404).json({ success: false, message: "Application tracking details could not be found." });
+  return res.json({ success: true, application: { reference: application.id.slice(-8).toUpperCase(), stage: application.stage, submittedAt: application.createdAt, updatedAt: application.updatedAt, jobTitle: application.job.title, organizationName: application.organization.name } });
 }));
 
 const canManageRecruitment = (role?: MembershipRole) => Boolean(role && (["OWNER", "ADMIN", "HR_MANAGER"] as MembershipRole[]).includes(role));
@@ -5291,6 +5307,19 @@ app.patch("/api/recruitment/jobs/:jobId/status", requireAuth, requireOrganizatio
   const job = await prisma.jobOpening.update({ where: { id: existing.id }, data: { status: parsed.data.status }, include: { _count: { select: { applications: true } } } });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_JOB_STATUS_UPDATED", entityType: "JobOpening", entityId: job.id, metadata: { from: existing.status, to: job.status } } });
   return res.json({ success: true, job });
+}));
+
+app.get("/api/recruitment/analytics", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
+  if (!canManageRecruitment(req.role)) return res.status(403).json({ success: false, message: "You do not have permission to view recruitment analytics." });
+  const organizationId = req.organizationId!;
+  const [total, stages, jobs, hired] = await Promise.all([
+    prisma.jobApplication.count({ where: { organizationId } }),
+    prisma.jobApplication.groupBy({ by: ["stage"], where: { organizationId }, _count: { _all: true } }),
+    prisma.jobOpening.findMany({ where: { organizationId }, select: { id: true, title: true, status: true, _count: { select: { applications: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.jobApplication.findMany({ where: { organizationId, stage: "HIRED" }, select: { createdAt: true, updatedAt: true } }),
+  ]);
+  const averageDaysToHire = hired.length ? Math.round(hired.reduce((sum, item) => sum + Math.max(0, item.updatedAt.getTime() - item.createdAt.getTime()) / 86400000, 0) / hired.length * 10) / 10 : null;
+  return res.json({ success: true, analytics: { totalApplications: total, stages: Object.fromEntries(stages.map(item => [item.stage, item._count._all])), openJobs: jobs.filter(job => job.status === "OPEN").length, jobs: jobs.map(job => ({ id: job.id, title: job.title, status: job.status, applications: job._count.applications })), hires: hired.length, averageDaysToHire } });
 }));
 
 app.get("/api/recruitment/applications", requireAuth, requireOrganization, requireFeature("recruitment"), asyncRoute(async (req, res) => {
@@ -5418,9 +5447,13 @@ app.patch("/api/recruitment/applications/:applicationId", requireAuth, requireOr
   const application = await prisma.jobApplication.update({
     where: { id: existing.id },
     data: { ...(parsed.data.stage !== undefined ? { stage: parsed.data.stage } : {}), ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}) },
-    include: { job: { select: { id: true, title: true, department: true, status: true } } },
+    include: { job: { select: { id: true, title: true, department: true, status: true }, organization: { select: { name: true } } } },
   });
   await prisma.auditLog.create({ data: { organizationId: req.organizationId!, userId: req.userId!, action: "RECRUITMENT_APPLICATION_UPDATED", entityType: "JobApplication", entityId: application.id, metadata: { jobId: existing.jobId, previousStage: existing.stage, stage: application.stage } } });
+  if (parsed.data.stage !== undefined && parsed.data.stage !== existing.stage) {
+    const stageLabels: Record<string, string> = { NEW: "Application received", SCREENING: "Under review", INTERVIEW: "Interview stage", OFFER: "Offer stage", HIRED: "Hired", REJECTED: "Application update", WITHDRAWN: "Application withdrawn" };
+    await sendNotificationEmail({ to: application.email, recipientName: application.fullName, organizationName: application.job.organization.name, title: stageLabels[application.stage] || "Application status updated", message: "Your application for " + application.job.title + " is now marked as " + application.stage.toLowerCase().replaceAll("_", " ") + ". Sign in to your private tracking link to view the latest status.", actionUrl: "https://nexorastaff.co.ke/jobs" });
+  }
   return res.json({ success: true, application });
 }));
 
