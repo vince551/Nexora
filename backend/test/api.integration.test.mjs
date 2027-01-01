@@ -1623,14 +1623,18 @@ test("health check, request protections, tenant isolation, asset custody and rol
   const holidayDelete = await api(`/api/holidays/${holiday.data.holiday.id}`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "DELETE" });
   assert.equal(holidayDelete.response.status, 200);
 
-  const job = await api("/api/recruitment/jobs", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { title: "CI Test Engineer", department: "Engineering", employmentType: "FULL_TIME", location: "Remote", description: "Build and maintain reliable workforce software for our team.", requirements: "TypeScript and API experience." } });
+  const job = await api("/api/recruitment/jobs", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { title: "CI Test Engineer", department: "Engineering", employmentType: "FULL_TIME", location: "Nairobi", workArrangement: "REMOTE", salaryMin: 50000, salaryMax: 80000, salaryCurrency: "KES", description: "Build and maintain reliable workforce software for our team.", requirements: "TypeScript and API experience." } });
   assert.equal(job.response.status, 201, JSON.stringify(job.data));
+  assert.equal(job.data.job.workArrangement, "REMOTE");
+  assert.equal(job.data.job.salaryMin, 50000);
+  const invalidSalaryRange = await api("/api/recruitment/jobs", { token: tenantA.token, organizationId: tenantA.organizationId, method: "POST", body: { title: "Invalid Salary Range", description: "This vacancy has an invalid compensation range for validation.", salaryMin: 90000, salaryMax: 40000 } });
+  assert.equal(invalidSalaryRange.response.status, 400, "Minimum salary must not exceed maximum salary.");
   const openJob = await api(`/api/recruitment/jobs/${job.data.job.id}/status`, { token: tenantA.token, organizationId: tenantA.organizationId, method: "PATCH", body: { status: "OPEN" } });
   assert.equal(openJob.response.status, 200);
   const publicOrg = await prisma.organization.findUnique({ where: { id: tenantA.organizationId }, select: { slug: true } });
   const centralBoard = await api("/api/public/jobs");
   assert.equal(centralBoard.response.status, 200, JSON.stringify(centralBoard.data));
-  assert.equal(centralBoard.data.jobs.some(item => item.id === job.data.job.id && item.organization.slug === publicOrg.slug), true, "Published vacancies must appear on the central Nexora Job Board with their organisation identity.");
+  assert.equal(centralBoard.data.jobs.some(item => item.id === job.data.job.id && item.organization.slug === publicOrg.slug && item.workArrangement === "REMOTE" && item.salaryMin === 50000 && item.salaryMax === 80000), true, "Published vacancies must appear on the central Nexora Job Board with their organisation identity.");
   assert.equal("applications" in centralBoard.data, false, "The public job board must never expose applicant records.");
   const publicJobs = await api("/api/public/careers/" + publicOrg.slug);
   assert.equal(publicJobs.response.status, 200);
