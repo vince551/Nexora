@@ -342,7 +342,7 @@ const publicJobApplicationSchema = z.object({
   email: z.string().trim().email().max(254),
   phone: z.string().trim().max(40).default(""),
   resumeUrl: z.union([z.literal(""), z.string().trim().url().max(1000).refine(value => value.startsWith("https://"), "Use a secure HTTPS link.")]).default(""),
-  attachments: z.array(z.object({ uploadToken: z.string().min(40).max(3000) })).max(5).default([]),
+  attachments: z.array(z.object({ uploadToken: z.string().min(40).max(3000) })).default([]),
   website: z.string().max(300).optional().default(""),
   consent: z.literal(true),
 });
@@ -5156,8 +5156,7 @@ app.get("/api/public/careers/:organizationSlug", publicRecruitmentLimiter, async
 }));
 
 const recruitmentFileTypes = new Set(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]);
-const RECRUITMENT_FILE_MAX_BYTES = 100 * 1024 * 1024;
-const RECRUITMENT_TOTAL_MAX_BYTES = 250 * 1024 * 1024;
+const RECRUITMENT_FILE_MAX_BYTES = 5 * 1024 * 1024 * 1024; // Neon Object Storage single-request PUT maximum
 const recruitmentUploadSchema = z.object({ fileName: z.string().trim().min(1).max(180), mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]), sizeBytes: z.number().int().min(1).max(RECRUITMENT_FILE_MAX_BYTES) });
 const recruitmentStorageReady = () => Boolean(recruitmentBucket && (process.env.NEON_STORAGE_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3) && (process.env.NEON_STORAGE_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID) && (process.env.NEON_STORAGE_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY));
 const safeRecruitmentFileName = (name: string) => name.replaceAll("/", "_").replaceAll("\\", "_").replace(/[\x00-\x1f\x7f]/g, "_").slice(0, 180) || "application-document";
@@ -5179,7 +5178,7 @@ async function ensureRecruitmentStorageCors() {
 
 app.post("/api/public/careers/:organizationSlug/jobs/:jobId/uploads", publicRecruitmentLimiter, asyncRoute(async (req, res) => {
   const parsed = recruitmentUploadSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a supported document no larger than 100 MB." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a supported document. Individual files can be up to 5 GiB (storage-provider maximum)." });
   if (!recruitmentStorageReady()) return res.status(503).json({ success: false, message: "Document uploads are temporarily unavailable." });
   const organization = await prisma.organization.findUnique({ where: { slug: String(req.params.organizationSlug).toLowerCase() }, select: { id: true, isSuspended: true } });
   if (!organization || organization.isSuspended) return res.status(404).json({ success: false, message: "Careers page not found." });
@@ -5212,19 +5211,18 @@ app.post("/api/public/careers/:organizationSlug/jobs/:jobId/applications", publi
       try { claims = jwt.verify(item.uploadToken, ACCESS_TOKEN_SECRET!, { issuer: "nexora-upload", audience: "nexora-recruitment" }) as jwt.JwtPayload; }
       catch { return res.status(400).json({ success: false, message: "An uploaded document has expired. Please upload it again." }); }
       if (claims.type !== "recruitment_upload" || claims.organizationId !== organization.id || claims.jobId !== job.id || typeof claims.objectKey !== "string" || !claims.objectKey.startsWith("quarantine/" + organization.id + "/" + job.id + "/") || typeof claims.fileName !== "string" || typeof claims.mimeType !== "string" || !recruitmentFileTypes.has(claims.mimeType) || typeof claims.sizeBytes !== "number" || claims.sizeBytes < 1 || claims.sizeBytes > RECRUITMENT_FILE_MAX_BYTES) return res.status(400).json({ success: false, message: "An uploaded document is invalid. Please upload it again." });
-      totalBytes += claims.sizeBytes;
-      if (totalBytes > RECRUITMENT_TOTAL_MAX_BYTES) return res.status(413).json({ success: false, message: "The combined documents exceed 250 MB." });
       const head = await recruitmentStorage.send(new HeadObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
       if (head.ContentLength !== claims.sizeBytes || head.ContentType !== claims.mimeType) return res.status(400).json({ success: false, message: "An uploaded document is incomplete or does not match its details." });
-      const object = await recruitmentStorage.send(new GetObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
+      // Inspect only the first 4 KiB. Never pull a potentially multi-gigabyte CV into the small API container.
+      const object = await recruitmentStorage.send(new GetObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey, Range: "bytes=0-4095" }));
       if (!object.Body || !("transformToByteArray" in object.Body)) throw new Error("Uploaded document could not be read.");
-      const content = Buffer.from(await object.Body.transformToByteArray());
-      if (content.length !== claims.sizeBytes || !validRecruitmentFileSignature(content, claims.mimeType)) {
+      const sample = Buffer.from(await object.Body.transformToByteArray());
+      if (!validRecruitmentFileSignature(sample, claims.mimeType)) {
         await recruitmentStorage.send(new DeleteObjectCommand({ Bucket: recruitmentBucket, Key: claims.objectKey }));
         return res.status(400).json({ success: false, message: "A document does not match its selected file type." });
       }
       // Recruitment attachments are accepted without a malware scanner. Keep them private and explicitly unverified.
-      stored.push({ fileName: claims.fileName, mimeType: claims.mimeType, sizeBytes: content.length, objectKey: claims.objectKey, scanStatus: "UNSCANNED" });
+      stored.push({ fileName: claims.fileName, mimeType: claims.mimeType, sizeBytes: claims.sizeBytes, objectKey: claims.objectKey, scanStatus: "UNSCANNED" });
     }
     await prisma.jobApplication.create({ data: { organizationId: organization.id, jobId: job.id, fullName: parsed.data.fullName, email: parsed.data.email.toLowerCase(), phone: parsed.data.phone, source: "CAREER_PAGE", resumeUrl: parsed.data.resumeUrl, attachments: stored.length ? stored : Prisma.JsonNull, notes: "", privacyConsentAt: new Date(), privacyNoticeVersion: "2027-01" } });
     return res.status(201).json({ success: true, message: "Your application has been submitted successfully." });
