@@ -3346,3 +3346,56 @@ table thead th,
 .employee-directory-card .btn{align-self:flex-start;margin-top:auto}
 @media(max-width:900px){.employee-directory-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.employee-profile-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:580px){.employee-directory-filters,.employee-profile-card-grid{grid-template-columns:1fr}.employee-directory-filters{padding:10px}.employee-directory-card{padding:13px}}
+
+
+/* Sign-in card: keep recovery close to the password and group entry paths. */
+.auth-card form>label .auth-forgot{
+  display:block;
+  justify-self:end;
+  margin:2px 0 0;
+  padding:4px 0;
+  border:0;
+  background:transparent;
+  color:#168653;
+  font-size:10px;
+  font-weight:800;
+}
+.auth-entry-actions{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  margin-top:17px;
+}
+.auth-entry-actions button{
+  display:flex;
+  min-width:0;
+  min-height:62px;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  gap:5px;
+  padding:11px 12px;
+  border:1px solid #dcebe4;
+  border-radius:11px;
+  background:#f8fcfa;
+  color:#168653;
+  text-align:left;
+}
+.auth-entry-actions button:hover{
+  border-color:#9dd8bd;
+  background:#f0faf5;
+}
+.auth-entry-actions strong{
+  font-size:11px;
+  font-weight:800;
+}
+.auth-entry-actions small{
+  color:#829487;
+  font-size:9px;
+  line-height:1.35;
+}
+.auth-card .auth-entry-actions+.auth-channel-link{margin-top:17px}
+@media(max-width:380px){
+  .auth-entry-actions{grid-template-columns:1fr;gap:8px}
+  .auth-entry-actions button{min-height:54px}
+}
