@@ -66,6 +66,14 @@ model Organization {
   name        String
   slug        String       @unique
   logoData    String?      @db.Text
+  verificationStatus OrganizationVerificationStatus @default(NOT_SUBMITTED)
+  verificationLegalName String?
+  verificationRegistrationNumber String?
+  verificationEvidenceUrl String?
+  verificationSubmittedAt DateTime?
+  verificationReviewedAt DateTime?
+  verificationReviewedById String?
+  verificationReviewNote String? @db.Text
   isSuspended Boolean      @default(false)
   suspendedAt DateTime?
   suspensionReason String? @db.Text
@@ -893,6 +901,19 @@ model PaymentRecord {
 }
 
 
+enum OrganizationVerificationStatus {
+  NOT_SUBMITTED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum JobWorkArrangement {
+  ON_SITE
+  HYBRID
+  REMOTE
+}
+
 enum JobOpeningStatus {
   DRAFT
   OPEN
@@ -925,6 +946,10 @@ model JobOpening {
   department     String           @default("Unassigned")
   employmentType JobEmploymentType @default(FULL_TIME)
   location       String           @default("")
+  workArrangement JobWorkArrangement @default(ON_SITE)
+  salaryMin      Int?
+  salaryMax      Int?
+  salaryCurrency String           @default("KES")
   description    String           @db.Text
   requirements   String           @default("") @db.Text
   status         JobOpeningStatus @default(DRAFT)
