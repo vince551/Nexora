@@ -32,6 +32,14 @@ if (!ACCESS_TOKEN_SECRET || ACCESS_TOKEN_SECRET.length < 32) {
 const allowedOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || "http://localhost:5173")
   .split(",").map((origin) => origin.trim()).filter(Boolean);
 
+function isNexoraVercelPreviewOrigin(origin?: string) {
+  if (!origin) return false;
+  try {
+    const url = new URL(origin);
+    return url.protocol === "https:" && !url.port && url.hostname.startsWith("nexora-workforce-") && url.hostname.endsWith("-v667225s-projects.vercel.app");
+  } catch { return false; }
+}
+
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: process.env.NODE_ENV === "test" ? 1000 : 300,
@@ -43,7 +51,7 @@ app.set("trust proxy", 1);
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    if (!origin || allowedOrigins.includes(origin) || isNexoraVercelPreviewOrigin(origin)) return callback(null, true);
     return callback(new Error("Origin is not allowed by CORS."));
   },
   credentials: true,
