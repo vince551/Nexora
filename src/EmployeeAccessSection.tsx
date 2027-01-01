@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clipboard, LoaderCircle, RefreshCw, ShieldCheck, UserCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Clipboard, LoaderCircle, ShieldCheck, UserCheck, XCircle } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
 type JoinRequest = { id: string; name: string; email: string; createdAt: string; employee: { name: string; jobTitle: string; department: string; email: string } };
@@ -55,7 +55,7 @@ export default function EmployeeAccessSection({ organizationId }: Props) {
   }
 
   return <section className="workspace-view">
-    <div className="view-intro"><div><h2>Employee access</h2><p>Let employees request their own Nexora accounts while HR retains approval control.</p></div><button className="btn secondary" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    <div className="view-intro"><div><h2>Employee access</h2><p>Let employees request their own Nexora accounts while HR retains approval control.</p></div></div>
     {error && <div className="auth-message error" role="alert">{error}</div>}
     {notice && <div className="auth-message success" role="status">{notice}</div>}
     <div className="panel simple-panel">
