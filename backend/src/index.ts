@@ -4280,7 +4280,7 @@ app.patch("/api/departments/:departmentId/employees/:employeeId", requireAuth, r
 app.get("/api/employee-join/info", asyncRoute(async (req, res) => {
   const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
   if (code.length < 16 || code.length > 64) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
-  const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(code) }, select: { id: true, name: true, logoData: true, employeeJoinEnabled: true, isSuspended: true } });
+  const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(code) }, select: { id: true, name: true, logoData: true, employeeJoinEnabled: true, isSuspended: true, verificationStatus: true } });
   if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
   return res.json({ success: true, organization: { name: organization.name, logoData: organization.logoData, verificationStatus: organization.verificationStatus } });
 }));
