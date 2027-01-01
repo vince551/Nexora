@@ -7,6 +7,7 @@ type Job = {
   description: string; requirements: string; status: "DRAFT" | "OPEN" | "ON_HOLD" | "CLOSED";
   closingDate: string | null; createdAt: string; _count?: { applications: number };
 };
+type RecruitmentAnalytics = { totalApplications: number; stages: Record<string, number>; openJobs: number; hires: number; averageDaysToHire: number | null; jobs: Array<{ id: string; title: string; status: string; applications: number }> };
 type Application = {
   id: string; jobId: string; fullName: string; email: string; phone: string; source: string;
   resumeUrl: string; attachments?: Array<{ fileName: string; mimeType: string; sizeBytes: number; scanStatus: string }>; notes: string; employeeId?: string | null; stage: "NEW" | "SCREENING" | "INTERVIEW" | "OFFER" | "HIRED" | "REJECTED" | "WITHDRAWN";
@@ -20,6 +21,7 @@ const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replac
 export default function RecruitmentSection({ organizationId, organizationSlug }: { organizationId?: string; organizationSlug?: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [analytics, setAnalytics] = useState<RecruitmentAnalytics | null>(null);
   const [selectedJob, setSelectedJob] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -46,7 +48,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   const loadData = useCallback(async () => {
     const requestId = ++loadSequence.current;
     if (!organizationId) {
-      setJobs([]); setApplications([]); setLoading(false);
+      setJobs([]); setApplications([]); setAnalytics(null); setLoading(false);
       return;
     }
     setLoading(true);
@@ -67,7 +69,7 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
   }, [organizationId]);
 
   useEffect(() => {
-    setJobs([]); setApplications([]); setSelectedJob("ALL"); setNotice("");
+    setJobs([]); setApplications([]); setAnalytics(null); setSelectedJob("ALL"); setNotice("");
     void loadData();
     return () => { loadSequence.current += 1; };
   }, [loadData]);
@@ -161,6 +163,11 @@ export default function RecruitmentSection({ organizationId, organizationSlug }:
       <div><span>Interviews</span><strong>{totals.interviews}</strong></div>
       <div><span>Offers</span><strong>{totals.offers}</strong></div>
     </div>
+    <section className="recruitment-analytics panel" aria-label="Recruitment analytics">
+      <div className="recruitment-analytics-heading"><div><span className="demo-tag">HIRING INSIGHTS</span><h3>Recruitment overview</h3><p>Live pipeline performance for this organisation.</p></div><div className="recruitment-hire-time"><strong>{analytics?.averageDaysToHire ?? "—"}</strong><span>Average days to hire</span></div></div>
+      <div className="recruitment-stage-bars">{["NEW","SCREENING","INTERVIEW","OFFER","HIRED","REJECTED","WITHDRAWN"].map(stage => { const count = analytics?.stages[stage] ?? 0; const percent = analytics?.totalApplications ? Math.round(count / analytics.totalApplications * 100) : 0; return <div className="recruitment-stage-row" key={stage}><span>{label(stage)}</span><div><i style={{ width: percent + "%" }} /></div><strong>{count}</strong></div>; })}</div>
+      {analytics?.jobs.length ? <div className="recruitment-top-jobs"><strong>Vacancy performance</strong>{analytics.jobs.slice(0,4).map(job => <div key={job.id}><span>{job.title}</span><b>{job.applications} applicants</b></div>)}</div> : null}
+    </section>
     <div className="recruitment-toolbar">
       <div><h3>Job openings</h3><p>Create and publish roles before adding applicants.</p></div>
       <button className="btn primary" type="button" onClick={() => setShowJobForm(value => !value)}>{showJobForm ? "Close form" : "Create job opening"}</button>
