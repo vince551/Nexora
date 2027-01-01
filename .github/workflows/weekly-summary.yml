@@ -1,0 +1,67 @@
+name: Nexora weekly HR summaries
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-weekly-hr-summary
+  cancel-in-progress: false
+
+jobs:
+  send-weekly-summaries:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required secrets
+        id: config
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+        shell: bash
+        run: |
+          if [[ -n "$DATABASE_URL" && -n "$RESEND_API_KEY" && -n "$EMAIL_FROM" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Weekly summaries skipped: configure DATABASE_URL, RESEND_API_KEY and EMAIL_FROM in GitHub Actions secrets."
+          fi
+
+      - name: Check out repository
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend dependencies
+        if: steps.config.outputs.ready == 'true'
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Prisma client
+        if: steps.config.outputs.ready == 'true'
+        working-directory: backend
+        run: npm run db:generate
+
+      - name: Build email module
+        if: steps.config.outputs.ready == 'true'
+        working-directory: backend
+        run: npm run build
+
+      - name: Send weekly summaries
+        if: steps.config.outputs.ready == 'true'
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+        run: npm run weekly:summary
