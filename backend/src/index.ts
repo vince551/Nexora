@@ -2438,7 +2438,8 @@ async function sendPushToUser(event: PushEvent): Promise<void> {
       (["SHIFT_SWAP_REQUEST", "SHIFT_SWAP_REVIEW", "SHIFT_ASSIGNED", "TIMESHEET_REVIEW", "TIMESHEET_REOPENED"].includes(event.type) && preferences.notifyShiftUpdates) ||
       (event.type === "EMPLOYEE_DOCUMENT" && preferences.notifyDocumentUpdates) ||
       (["PERFORMANCE_REVIEW", "ONBOARDING_TASK", "OFFBOARDING_TASK"].includes(event.type) && preferences.notifyPeopleUpdates) ||
-      (event.type === "PAYROLL_STATEMENT" && preferences.notifyPayrollUpdates);
+      (event.type === "PAYROLL_STATEMENT" && preferences.notifyPayrollUpdates) ||
+      event.type === "SUPPORT_REPLY";
 
     if (preferences.emailNotifications && categoryEnabled) {
       const emailResult = await sendNotificationEmail({
@@ -5906,8 +5907,15 @@ app.post("/api/support/tickets", requireAuth, supportTicketLimiter, asyncRoute(a
   const reference = `NX-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
   const ticket = await prisma.supportTicket.create({
     data: { name: user.name, email: user.email, category: parsed.data.category, subject: parsed.data.subject, message: parsed.data.message, userId: user.id, organizationId, reference, messages: { create: { senderRole: "CUSTOMER", senderName: user.name, body: parsed.data.message } } },
-    select: { id: true, reference: true, createdAt: true },
+    select: { id: true, reference: true, createdAt: true, subject: true },
   });
+  const platformAdmins = await prisma.platformAdmin.findMany({ include: { user: { select: { name: true, email: true } } } });
+  await Promise.allSettled(platformAdmins.map(admin => sendNotificationEmail({
+    to: admin.user.email, recipientName: admin.user.name, organizationName: "Nexora",
+    title: `New support request: ${ticket.subject}`,
+    message: `A customer submitted support request ${ticket.reference}. Open the Nexora Platform Admin Support Centre to review and reply.`,
+    actionUrl: process.env.FRONTEND_URL,
+  })));
   return res.status(201).json({ success: true, ticket });
 }));
 
