@@ -121,6 +121,7 @@ model Organization {
   paymentRecords PaymentRecord[]
   jobOpenings JobOpening[]
   jobApplications JobApplication[]
+  supportTickets SupportTicket[]
   shiftTemplates ShiftTemplate[]
   workShifts WorkShift[]
   timesheets Timesheet[]
