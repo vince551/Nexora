@@ -25,7 +25,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
  async function submit(event:FormEvent<HTMLFormElement>) {
   event.preventDefault();setBusy(true);setError("");setSuccess("");
   try { const result=await apiRequest<{ticket:Ticket}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?"Workspace: "+organizationName+"\n\n"+message:message})});
-   setSuccess("Your request has been recorded. Reference: "+result.ticket.reference);setSubject("");setMessage("");setView("mine");
+   setSuccess("Your request has been recorded. Reference: "+result.ticket.reference);setSubject("");setMessage("");setView(isPlatformAdmin?"admin":"mine");
   } catch(err){setError(err instanceof Error?err.message:"Your request could not be submitted.");} finally{setBusy(false);}
  }
  async function sendReply(event:FormEvent<HTMLFormElement>) {
