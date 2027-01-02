@@ -17,7 +17,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
  const selected=tickets.find(ticket=>ticket.id===selectedId) ?? null;
  async function loadTickets(keepSelection=true) {
   setLoading(true);setError("");
-  try { const path=view==="admin"?"/api/platform/support/tickets":"/api/support/tickets/mine"; const result=await apiRequest<{tickets:Ticket[]}>(path);setTickets(result.tickets);if(!keepSelection||!result.tickets.some(t=>t.id===selectedId))setSelectedId(result.tickets[0]?.id??""); }
+  try { const path=view==="admin"?"/api/platform/support/tickets":"/api/support/tickets/mine"; const result=await apiRequest<{tickets:Ticket[]}>(path);setTickets(result.tickets);setSelectedId(current=>(!keepSelection||!result.tickets.some(t=>t.id===current))?(result.tickets[0]?.id??""):current); }
   catch(err){setError(err instanceof Error?err.message:"Could not load support conversations.");}
   finally{setLoading(false);}
  }
