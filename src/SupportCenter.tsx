@@ -12,7 +12,7 @@ const dateLabel = (value:string) => new Date(value).toLocaleString([], {dateStyl
 const statusLabel = (status:Status,admin:boolean) => status==="WAITING_FOR_USER"&&admin?"Waiting for customer":statusLabels[status];
 export default function SupportCenter({onClose,userName,userEmail,organizationName,isPlatformAdmin=false}:Props) {
  const [view,setView]=useState<"new"|"mine"|"admin">(isPlatformAdmin?"admin":"new");
- const [name,setName]=useState(userName),[email,setEmail]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
+ const [name]=useState(userName),[email]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
  const [tickets,setTickets]=useState<Ticket[]>([]),[selectedId,setSelectedId]=useState(""),[reply,setReply]=useState("");
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState("");
  const selected=tickets.find(ticket=>ticket.id===selectedId) ?? null;
