@@ -5924,6 +5924,13 @@ app.post("/api/support/tickets/:ticketId/messages", requireAuth, asyncRoute(asyn
   if (ticket.status === "CLOSED") return res.status(409).json({ success: false, message: "This conversation is closed. Submit a new request if you need further help." });
   const message = await prisma.supportMessage.create({ data: { ticketId: ticket.id, senderRole: "CUSTOMER", senderName: user.name, body: parsed.data.message } });
   await prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: "REOPENED" } });
+  const admins = await prisma.platformAdmin.findMany({ include: { user: { select: { name: true, email: true } } } });
+  await Promise.allSettled(admins.map(admin => sendNotificationEmail({
+    to: admin.user.email, recipientName: admin.user.name, organizationName: "Nexora",
+    title: `Customer replied: ${ticket.id}`,
+    message: `A customer has replied to support ticket ${ticket.id}. Open the Nexora Platform Admin Support Centre to continue the conversation.`,
+    actionUrl: process.env.FRONTEND_URL,
+  })));
   return res.status(201).json({ success: true, message });
 }));
 
@@ -5956,13 +5963,17 @@ app.post("/api/platform/support/tickets/:ticketId/messages", requireAuth, requir
     data: { ticketId: ticket.id, senderRole: "ADMIN", senderName: admin?.name || "Nexora Support", body: parsed.data.message },
   });
   await prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: "WAITING_FOR_USER" } });
-  const emailResult = await sendNotificationEmail({
-    to: ticket.email, recipientName: ticket.name, organizationName: "Nexora",
-    title: `Nexora support replied: ${ticket.subject}`,
-    message: `A support administrator replied to ticket ${ticket.reference}:\n\n${parsed.data.message}\n\nSign in to Nexora and open My Support Requests to continue the conversation.`,
-    actionUrl: process.env.FRONTEND_URL,
-  });
-  return res.status(201).json({ success: true, message, emailStatus: emailResult.status });
+  let emailStatus = "queued";
+  try {
+    const emailResult = await sendNotificationEmail({
+      to: ticket.email, recipientName: ticket.name, organizationName: "Nexora",
+      title: `Nexora support replied: ${ticket.subject}`,
+      message: `A support administrator replied to ticket ${ticket.reference}:\n\n${parsed.data.message}\n\nSign in to Nexora and open My Support Requests to continue the conversation.`,
+      actionUrl: process.env.FRONTEND_URL,
+    });
+    emailStatus = emailResult.status;
+  } catch (error) { console.error("Support reply email could not be sent:", error); emailStatus = "failed"; }
+  return res.status(201).json({ success: true, message, emailStatus });
 }));
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
