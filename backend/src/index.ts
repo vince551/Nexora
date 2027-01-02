@@ -5889,27 +5889,81 @@ const supportTicketSchema = z.object({
   subject: z.string().trim().min(4).max(140),
   message: z.string().trim().min(15).max(4000),
 });
+const supportMessageSchema = z.object({ message: z.string().trim().min(2).max(4000) });
 const supportTicketLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 
 app.post("/api/support/tickets", supportTicketLimiter, asyncRoute(async (req, res) => {
   const parsed = supportTicketSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the support request and try again." });
   const reference = `NX-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
-  const ticket = await prisma.supportTicket.create({ data: { ...parsed.data, reference } });
-  return res.status(201).json({ success: true, ticket: { reference: ticket.reference, createdAt: ticket.createdAt } });
+  const ticket = await prisma.supportTicket.create({
+    data: { ...parsed.data, reference, messages: { create: { senderRole: "CUSTOMER", senderName: parsed.data.name, body: parsed.data.message } } },
+    select: { id: true, reference: true, createdAt: true },
+  });
+  return res.status(201).json({ success: true, ticket });
+}));
+
+app.get("/api/support/tickets/mine", requireAuth, asyncRoute(async (req, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { email: true } });
+  if (!user) return res.status(401).json({ success: false, message: "Account not found." });
+  const tickets = await prisma.supportTicket.findMany({
+    where: { email: { equals: user.email, mode: "insensitive" } },
+    include: { messages: { orderBy: { createdAt: "asc" } } },
+    orderBy: { updatedAt: "desc" }, take: 100,
+  });
+  return res.json({ success: true, tickets });
+}));
+
+app.post("/api/support/tickets/:ticketId/messages", requireAuth, asyncRoute(async (req, res) => {
+  const parsed = supportMessageSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a message of up to 4,000 characters." });
+  const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } });
+  if (!user) return res.status(401).json({ success: false, message: "Account not found." });
+  const ticket = await prisma.supportTicket.findFirst({
+    where: { id: req.params.ticketId, email: { equals: user.email, mode: "insensitive" } },
+    select: { id: true, status: true },
+  });
+  if (!ticket) return res.status(404).json({ success: false, message: "Support request not found." });
+  const message = await prisma.supportMessage.create({ data: { ticketId: ticket.id, senderRole: "CUSTOMER", senderName: user.name, body: parsed.data.message } });
+  await prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: ticket.status === "RESOLVED" || ticket.status === "CLOSED" ? "REOPENED" : "OPEN" } });
+  return res.status(201).json({ success: true, message });
 }));
 
 app.get("/api/platform/support/tickets", requireAuth, requirePlatformAdmin, asyncRoute(async (_req, res) => {
-  const tickets = await prisma.supportTicket.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
+  const tickets = await prisma.supportTicket.findMany({
+    include: { messages: { orderBy: { createdAt: "asc" } } },
+    orderBy: { updatedAt: "desc" }, take: 200,
+  });
   return res.json({ success: true, tickets });
 }));
 
 app.patch("/api/platform/support/tickets/:ticketId", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
-  const parsed = z.object({ status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED"]) }).safeParse(req.body);
+  const parsed = z.object({ status: z.enum(["OPEN", "IN_PROGRESS", "WAITING_FOR_USER", "RESOLVED", "REOPENED", "CLOSED"]) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, message: "Choose a valid ticket status." });
   const ticket = await prisma.supportTicket.updateMany({ where: { id: req.params.ticketId }, data: { status: parsed.data.status } });
   if (!ticket.count) return res.status(404).json({ success: false, message: "Support ticket not found." });
   return res.json({ success: true });
+}));
+
+app.post("/api/platform/support/tickets/:ticketId/messages", requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+  const parsed = supportMessageSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter a message of up to 4,000 characters." });
+  const [ticket, admin] = await Promise.all([
+    prisma.supportTicket.findUnique({ where: { id: req.params.ticketId } }),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true } }),
+  ]);
+  if (!ticket) return res.status(404).json({ success: false, message: "Support ticket not found." });
+  const message = await prisma.supportMessage.create({
+    data: { ticketId: ticket.id, senderRole: "ADMIN", senderName: admin?.name || "Nexora Support", body: parsed.data.message },
+  });
+  await prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: "WAITING_FOR_USER" } });
+  const emailResult = await sendNotificationEmail({
+    to: ticket.email, recipientName: ticket.name, organizationName: "Nexora Support",
+    title: `Nexora support replied: ${ticket.subject}`,
+    message: `A support administrator replied to ticket ${ticket.reference}:\n\n${parsed.data.message}\n\nSign in to Nexora and open My Support Requests to continue the conversation.`,
+    actionUrl: process.env.FRONTEND_URL,
+  });
+  return res.status(201).json({ success: true, message, emailStatus: emailResult.status });
 }));
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
