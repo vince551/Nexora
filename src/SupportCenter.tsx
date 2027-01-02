@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, CheckCircle2, Clock3, LifeBuoy, MessageCircle, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
+import { CheckCircle2, Clock3, LifeBuoy, MessageCircle, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
 type Props = { onClose: () => void; userName: string; userEmail: string; organizationName: string; isPlatformAdmin?: boolean };
