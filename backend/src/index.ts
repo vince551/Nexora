@@ -2610,7 +2610,7 @@ app.post("/api/auth/password-reset/request", authLimiter, asyncRoute(async (req,
 
 app.post("/api/auth/password-reset/confirm", authLimiter, asyncRoute(async (req, res) => {
   const parsed = passwordResetConfirmSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 10 characters." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Use a valid reset link and a password of at least 8 characters." });
   const tokenHash = hashToken(parsed.data.token);
   const reset = await prisma.passwordResetToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, usedAt: true } });
   if (!reset || reset.usedAt || reset.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This password reset link is invalid, expired or already used. Request a new link." });
@@ -2721,7 +2721,7 @@ app.get("/api/auth/me", requireAuth, asyncRoute(async (req, res) => {
 
 app.patch("/api/auth/password", requireAuth, asyncRoute(async (req, res) => {
   const parsed = passwordChangeSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "The new password must be at least 10 characters." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: "The new password must be at least 8 characters." });
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, passwordHash: true } });
   if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
     return res.status(400).json({ success: false, message: "Your current password is incorrect." });
@@ -4288,7 +4288,7 @@ app.get("/api/employee-join/info", asyncRoute(async (req, res) => {
 
 app.post("/api/employee-join/request", authLimiter, asyncRoute(async (req, res) => {
   const parsed = employeeJoinRequestSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter your full name, work email, join code and a password of at least 10 characters if you are creating a new Nexora account." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Enter your full name, work email, join code and a password of at least 8 characters if you are creating a new Nexora account." });
   const email = parsed.data.email.toLowerCase();
   const organization = await prisma.organization.findUnique({ where: { employeeJoinCodeHash: hashToken(parsed.data.code) }, select: { id: true, name: true, employeeJoinEnabled: true, isSuspended: true } });
   if (!organization || !organization.employeeJoinEnabled || organization.isSuspended) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
