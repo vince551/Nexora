@@ -38,11 +38,11 @@ export async function sendNotificationEmail(
   const safeName = escapeHtml(input.recipientName || "there");
   const safeOrganization = escapeHtml(input.organizationName);
   const actionUrl = input.actionUrl && /^https:\/\//i.test(input.actionUrl) ? input.actionUrl : (appUrl ? appUrl + "/" : undefined);
-  const logoUrl = (appUrl || "https://nexorastaff.co.ke") + "/logo.jpg";
   const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#17251f">
     <div style="padding:22px 24px;background:#102b22;color:#fff;border-radius:12px 12px 0 0">
-      <div style="display:inline-block;background:#fff;border-radius:8px;padding:7px 10px"><img src="${escapeHtml(logoUrl)}" alt="Nexora" width="112" style="display:block;width:112px;max-width:100%;height:auto;border:0" /></div>
-      <div style="font-size:12px;opacity:.85;margin-top:10px">${safeOrganization}</div>
+      <div style="font-size:27px;line-height:1;font-weight:800;letter-spacing:3px;color:#fff">NEXORA<span style="color:#6ee7b7">.</span></div>
+      <div style="font-size:10px;letter-spacing:2px;font-weight:700;opacity:.8;margin-top:8px">PEOPLE, MOVING FORWARD</div>
+      <div style="font-size:12px;opacity:.85;margin-top:14px">${safeOrganization}</div>
     </div>
     <div style="padding:26px 24px;border:1px solid #dce8e1;border-top:0;border-radius:0 0 12px 12px">
       <p>Hello ${safeName},</p><h2 style="font-size:19px">${safeTitle}</h2><p style="line-height:1.6">${safeMessage}</p>
