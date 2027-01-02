@@ -194,6 +194,14 @@ export default function App() {
     void (page as HTMLElement).offsetWidth;
     page.classList.add("page-enter");
   }, [active]);
+  useEffect(() => {
+    const navigate = (event: Event) => {
+      const destination = (event as CustomEvent<string>).detail;
+      if (destination === "Employees") setActive(destination);
+    };
+    window.addEventListener("nexora:navigate", navigate);
+    return () => window.removeEventListener("nexora:navigate", navigate);
+  }, []);
   const [workspaceSuspended, setWorkspaceSuspended] = useState(false);
   const [workspaceSuspensionMessage, setWorkspaceSuspensionMessage] = useState("This workspace has been suspended by Nexora.");
   const [platformAccess, setPlatformAccess] = useState<PlatformAccess | null>(null);
