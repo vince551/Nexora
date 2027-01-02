@@ -1342,7 +1342,8 @@ export default function App() {
       }
       setNotifications(current => current.map(item => item.id === notification.id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item));
       if (!notification.readAt) setNotificationUnreadCount(count => Math.max(0, count - 1));
-      if (notification.href) setActive(notification.href);
+      if (notification.type === "SUPPORT_REPLY") setHelpOpen(true);
+      else if (notification.href) setActive(notification.href);
       setNotificationOpen(false);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update notification.");
