@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CheckCircle2, Clock3, LifeBuoy, MessageCircle, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
 import { apiRequest } from "./lib/api";
 
-type Props = { onClose: () => void; userName: string; userEmail: string; organizationName: string; isPlatformAdmin?: boolean };
+type Props = { onClose: () => void; userName: string; userEmail: string; organizationName: string; organizationId?: string; isPlatformAdmin?: boolean };
 type Message = { id: string; senderRole: "CUSTOMER" | "ADMIN"; senderName: string; body: string; createdAt: string };
 type Status = "OPEN" | "IN_PROGRESS" | "WAITING_FOR_USER" | "RESOLVED" | "REOPENED" | "CLOSED";
 type Ticket = { id: string; reference: string; name: string; email: string; category: string; subject: string; message: string; status: Status; createdAt: string; updatedAt: string; messages: Message[] };
@@ -10,7 +10,7 @@ const categories = [{value:"ACCOUNT",label:"Account & access"},{value:"TECHNICAL
 const statusLabels: Record<Status,string> = {OPEN:"Open",IN_PROGRESS:"In progress",WAITING_FOR_USER:"Waiting for you",RESOLVED:"Resolved",REOPENED:"Reopened",CLOSED:"Closed"};
 const dateLabel = (value:string) => new Date(value).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
 const statusLabel = (status:Status,admin:boolean) => status==="WAITING_FOR_USER"&&admin?"Waiting for customer":statusLabels[status];
-export default function SupportCenter({onClose,userName,userEmail,organizationName,isPlatformAdmin=false}:Props) {
+export default function SupportCenter({onClose,userName,userEmail,organizationName,organizationId,isPlatformAdmin=false}:Props) {
  const [view,setView]=useState<"new"|"mine"|"admin">(isPlatformAdmin?"admin":"new");
  const [name]=useState(userName),[email]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
  const [tickets,setTickets]=useState<Ticket[]>([]),[selectedId,setSelectedId]=useState(""),[reply,setReply]=useState("");
@@ -25,7 +25,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
  useEffect(()=>{if(view==="new")return;void loadTickets(false);const poll=window.setInterval(()=>void loadTickets(true),20000);return()=>window.clearInterval(poll);},[view]);
  async function submit(event:FormEvent<HTMLFormElement>) {
   event.preventDefault();setBusy(true);setError("");setSuccess("");
-  try { const result=await apiRequest<{ticket:Ticket}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?"Workspace: "+organizationName+"\n\n"+message:message})});
+  try { const result=await apiRequest<{ticket:Ticket}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?"Workspace: "+organizationName+"\n\n"+message:message,organizationId})});
    setSuccess("Your request has been recorded. Reference: "+result.ticket.reference);setSubject("");setMessage("");setView(isPlatformAdmin?"admin":"mine");
   } catch(err){setError(err instanceof Error?err.message:"Your request could not be submitted.");} finally{setBusy(false);}
  }
