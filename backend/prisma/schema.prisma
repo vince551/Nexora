@@ -1128,6 +1128,18 @@ model SupportTicket {
   status    String   @default("OPEN")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  messages  SupportMessage[]
   @@index([status, createdAt])
   @@index([email, createdAt])
+}
+
+model SupportMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  senderRole String
+  senderName String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  @@index([ticketId, createdAt])
 }
