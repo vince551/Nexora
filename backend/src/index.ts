@@ -4278,6 +4278,9 @@ app.patch("/api/departments/:departmentId/employees/:employeeId", requireAuth, r
   return res.json({ success: true, employee: updated });
 }));
 
+// Retire the legacy public join-code API. Employee access is invitation-only.
+app.use("/api/employee-join", (_req, res) => res.status(410).json({ success: false, code: "EMPLOYEE_INVITATIONS_ONLY", message: "Employee access is invitation-only. Ask your HR team to send you a Nexora invitation." }));
+
 app.get("/api/employee-join/info", asyncRoute(async (req, res) => {
   const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
   if (code.length < 16 || code.length > 64) return res.status(404).json({ success: false, message: "This organisation join link is invalid or unavailable." });
