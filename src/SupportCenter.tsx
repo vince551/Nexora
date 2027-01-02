@@ -21,7 +21,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
   catch(err){setError(err instanceof Error?err.message:"Could not load support conversations.");}
   finally{setLoading(false);}
  }
- useEffect(()=>{if(view!=="new")void loadTickets(false);},[view]);
+ useEffect(()=>{if(view==="new")return;void loadTickets(false);const poll=window.setInterval(()=>void loadTickets(true),20000);return()=>window.clearInterval(poll);},[view]);
  async function submit(event:FormEvent<HTMLFormElement>) {
   event.preventDefault();setBusy(true);setError("");setSuccess("");
   try { const result=await apiRequest<{ticket:Ticket}>("/api/support/tickets",{method:"POST",body:JSON.stringify({name,email,category,subject,message:organizationName?"Workspace: "+organizationName+"\n\n"+message:message})});
@@ -51,7 +51,7 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
    </div>
    {error&&<p className="form-error" role="alert">{error}</p>}{success&&<p className="support-success-note"><CheckCircle2 size={16}/>{success}</p>}
    {view==="new"&&<form onSubmit={submit} className="support-form">
-    <div className="support-form-grid"><label>Your name<input required minLength={2} maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="Full name"/></label><label>Email address<input required type="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.com"/></label></div>
+    <div className="support-form-grid"><label>Your name<input required minLength={2} maxLength={100} value={name} readOnly placeholder="Full name"/></label><label>Email address<input required type="email" maxLength={254} value={email} readOnly placeholder="you@company.com"/></label></div>
     <label>What do you need help with?<select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
     <label>Subject<input required minLength={4} maxLength={140} value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Briefly describe your inquiry"/></label>
     <label>Message<textarea required minLength={15} maxLength={4000} rows={5} value={message} onChange={e=>setMessage(e.target.value)} placeholder="Tell us what happened or what you need help with…"/></label>
