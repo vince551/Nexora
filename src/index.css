@@ -3457,3 +3457,11 @@ table thead th,
 @media(max-width:700px){.support-modal-wide{padding:23px 15px}.support-workspace{grid-template-columns:1fr}.support-list{border-right:0;border-bottom:1px solid #e9edf4;max-height:205px;overflow:auto}.support-thread{min-height:340px}.support-message{max-width:96%}.support-form-grid{grid-template-columns:1fr}.support-thread-head{flex-direction:column}.support-tabs{flex-wrap:wrap}}
 
 .footer-support-link{border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0}.footer-support-link:hover{color:var(--accent,#2563eb)}
+
+
+/* Nexora page transitions: subtle directional motion without logo-based loaders. */
+.page-enter{animation:nexora-page-enter .32s cubic-bezier(.2,.75,.25,1) both;}
+@keyframes nexora-page-enter{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+.auth-wordmark{display:block;color:#132d25;font-size:27px;font-weight:850;letter-spacing:3px;line-height:1}.auth-wordmark span{color:#15966b}.auth-brand>small{display:block;margin-top:5px;color:#819187;font-size:8px;font-weight:800;letter-spacing:1.8px}
+.nexora-boot-wordmark{font-size:30px;font-weight:850;letter-spacing:5px;color:#f5fff9}
+@media(prefers-reduced-motion:reduce){.page-enter{animation:none}}
