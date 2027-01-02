@@ -1131,6 +1131,8 @@ model SupportTicket {
   updatedAt DateTime @updatedAt
   userId    String?
   user      User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organizationId String?
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   messages  SupportMessage[]
   @@index([status, createdAt])
   @@index([email, createdAt])
