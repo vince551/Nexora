@@ -187,6 +187,13 @@ export default function App() {
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
   const [active, setActive] = useState(() => window.location.pathname.replace(/\/+$/, "") === "/platform" ? "Super Admin" : "Overview");
+  useEffect(() => {
+    const page = document.querySelector(".content");
+    if (!page) return;
+    page.classList.remove("page-enter");
+    void (page as HTMLElement).offsetWidth;
+    page.classList.add("page-enter");
+  }, [active]);
   const [workspaceSuspended, setWorkspaceSuspended] = useState(false);
   const [workspaceSuspensionMessage, setWorkspaceSuspensionMessage] = useState("This workspace has been suspended by Nexora.");
   const [platformAccess, setPlatformAccess] = useState<PlatformAccess | null>(null);
