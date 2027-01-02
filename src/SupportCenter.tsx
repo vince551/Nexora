@@ -9,6 +9,7 @@ type Ticket = { id: string; reference: string; name: string; email: string; cate
 const categories = [{value:"ACCOUNT",label:"Account & access"},{value:"TECHNICAL",label:"Technical issue"},{value:"BILLING",label:"Subscription & billing"},{value:"ONBOARDING",label:"Getting started"},{value:"OTHER",label:"Other inquiry"}];
 const statusLabels: Record<Status,string> = {OPEN:"Open",IN_PROGRESS:"In progress",WAITING_FOR_USER:"Waiting for you",RESOLVED:"Resolved",REOPENED:"Reopened",CLOSED:"Closed"};
 const dateLabel = (value:string) => new Date(value).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+const statusLabel = (status:Status,admin:boolean) => status==="WAITING_FOR_USER"&&admin?"Waiting for customer":statusLabels[status];
 export default function SupportCenter({onClose,userName,userEmail,organizationName,isPlatformAdmin=false}:Props) {
  const [view,setView]=useState<"new"|"mine"|"admin">(isPlatformAdmin?"admin":"new");
  const [name,setName]=useState(userName),[email,setEmail]=useState(userEmail),[category,setCategory]=useState("TECHNICAL"),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
@@ -65,13 +66,13 @@ export default function SupportCenter({onClose,userName,userEmail,organizationNa
      {loading&&!tickets.length&&<p className="support-empty">Loading conversations…</p>}
      {!loading&&!tickets.length&&<p className="support-empty">No support requests yet.</p>}
      {tickets.map(ticket=><button type="button" className={"support-list-item "+(selectedId===ticket.id?"selected":"")} key={ticket.id} onClick={()=>setSelectedId(ticket.id)}>
-      <span className="support-list-item-top"><strong>{ticket.subject}</strong><small>{statusLabels[ticket.status]}</small></span>
+      <span className="support-list-item-top"><strong>{ticket.subject}</strong><small>{statusLabel(ticket.status,view==="admin")}</small></span>
       <span>{view==="admin"?ticket.name+" · ":""}{ticket.reference}</span><small>{dateLabel(ticket.updatedAt||ticket.createdAt)}</small>
      </button>)}
     </aside>
     <section className="support-thread">
      {!selected?<div className="support-empty support-thread-empty"><LifeBuoy size={28}/><strong>Select a conversation</strong><span>Choose a request to read its messages.</span></div>:<>
-      <div className="support-thread-head"><div><strong>{selected.subject}</strong><span>{selected.reference} · {selected.name} · {selected.email}</span></div><span className={"support-status "+selected.status.toLowerCase()}>{statusLabels[selected.status]}</span></div>
+      <div className="support-thread-head"><div><strong>{selected.subject}</strong><span>{selected.reference} · {selected.name} · {selected.email}</span></div><span className={"support-status "+selected.status.toLowerCase()}>{statusLabel(selected.status,view==="admin")}</span></div>
       {view==="admin"&&<div className="support-status-control"><label>Ticket status<select value={selected.status} disabled={busy} onChange={e=>void changeStatus(e.target.value as Status)}>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div>}
       <div className="support-messages">{(selected.messages?.length?selected.messages:[{id:"original",senderRole:"CUSTOMER" as const,senderName:selected.name,body:selected.message,createdAt:selected.createdAt}]).map(item=><article key={item.id} className={"support-message "+(item.senderRole==="ADMIN"?"from-admin":"from-customer")}><div className="support-message-meta"><strong>{item.senderRole==="ADMIN"?"Nexora Support":item.senderName}</strong><time>{dateLabel(item.createdAt)}</time></div><p>{item.body}</p></article>)}</div>
       {selected.status!=="CLOSED"&&<form className="support-reply" onSubmit={sendReply}><label htmlFor="support-reply">Write a reply</label><textarea id="support-reply" rows={3} maxLength={4000} minLength={2} value={reply} onChange={e=>setReply(e.target.value)} placeholder="Type your message…"/><div><small><Clock3 size={12}/> Replies are saved to this conversation.</small><button className="btn primary" disabled={busy||reply.trim().length<2}><Send size={14}/>{busy?"Sending…":"Send reply"}</button></div></form>}
