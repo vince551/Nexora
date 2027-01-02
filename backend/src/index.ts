@@ -2329,7 +2329,7 @@ app.get("/api/notifications", requireAuth, requireOrganization, asyncRoute(async
     ...(preferences.inAppNotifications && preferences.notifyDocumentUpdates ? ["EMPLOYEE_DOCUMENT"] : []),
     ...(preferences.inAppNotifications && preferences.notifyPeopleUpdates ? ["PERFORMANCE_REVIEW", "ONBOARDING_TASK"] : []),
     ...(preferences.inAppNotifications && preferences.notifyPayrollUpdates ? ["PAYROLL_STATEMENT"] : []),
-    "ROLE_PROMOTION", "DEPARTMENT_HEAD_APPOINTMENT",
+    "ROLE_PROMOTION", "DEPARTMENT_HEAD_APPOINTMENT", "SUPPORT_REPLY",
   ];
   if (!enabledTypes.length) return res.json({ success: true, notifications: [], unreadCount: 0 });
   const where = { organizationId: req.organizationId!, userId: req.userId!, type: { in: enabledTypes } };
