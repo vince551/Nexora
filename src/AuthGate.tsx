@@ -12,7 +12,6 @@ export default function AuthGate({ children }: Props) {
 function AuthScreen({ children }: Props) {
   const { user, activeOrganization, loading, login, register, acceptInvitation, acceptExistingInvitation, logout } = useAuth();
   const invitationToken = new URLSearchParams(window.location.search).get("token") ?? "";
-  const isVerifyPath = window.location.pathname === "/join/verify";
   const isResetPath = window.location.pathname === "/reset-password";
   const resetToken = new URLSearchParams(window.location.search).get("token") ?? "";
   const [mode, setMode] = useState<"signin" | "signup" | "invite">(invitationToken ? "invite" : "signin");
@@ -23,26 +22,7 @@ function AuthScreen({ children }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [joinCode, setJoinCode] = useState(joinCodeFromUrl);
-  const [joinOrganization, setJoinOrganization] = useState("");
-  const [joinMessage, setJoinMessage] = useState("");
-  const [joinChecking, setJoinChecking] = useState(false);
-  useEffect(() => {
-    if (!isJoinPath || !joinCode) return;
-    setJoinChecking(true);
-    apiRequest<{ organization: { name: string } }>("/api/employee-join/info?code=" + encodeURIComponent(joinCode))
-      .then(result => setJoinOrganization(result.organization.name))
-      .catch(cause => setError(cause instanceof Error ? cause.message : "This organisation join link is unavailable."))
-      .finally(() => setJoinChecking(false));
-  }, [isJoinPath, joinCode]);
-  useEffect(() => {
-    if (!isVerifyPath || !verificationToken) return;
-    setBusy(true);
-    apiRequest<{ message: string }>("/api/employee-join/verify?token=" + encodeURIComponent(verificationToken))
-      .then(result => setJoinMessage(result.message))
-      .catch(cause => setError(cause instanceof Error ? cause.message : "Email verification failed."))
-      .finally(() => setBusy(false));
-  }, [isVerifyPath, verificationToken]);
+
 
   // Platform administrators may not belong to a customer workspace. Restore their
   // dedicated console when an existing session is resumed instead of showing
@@ -91,7 +71,7 @@ function AuthScreen({ children }: Props) {
     </div>
   </main>;
   if (isResetPath) return <PasswordResetScreen token={resetToken}/>;
-  if (user && invitationToken && !isVerifyPath) return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">EMPLOYEE INVITATION</span><h1>Join your team.</h1><p>You are signed in as {user.email}. Accept this invitation only if this is the email address registered for the employee record.</p>{error && <div className="auth-message error" role="alert">{error}</div>}<button className="auth-submit" disabled={busy} onClick={async()=>{setError("");setBusy(true);try{await acceptExistingInvitation(invitationToken);window.history.replaceState({}, "", window.location.pathname);}catch(cause){setError(cause instanceof Error?cause.message:"Could not accept this invitation.");}finally{setBusy(false);}}}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Accepting invitation…":"Accept invitation"}</span></button><button className="auth-switch" onClick={()=>void logout()}>Sign out and use a different account</button></section></main>;
+  if (user && invitationToken) return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">EMPLOYEE INVITATION</span><h1>Join your team.</h1><p>You are signed in as {user.email}. Accept this invitation only if this is the email address registered for the employee record.</p>{error && <div className="auth-message error" role="alert">{error}</div>}<button className="auth-submit" disabled={busy} onClick={async()=>{setError("");setBusy(true);try{await acceptExistingInvitation(invitationToken);window.history.replaceState({}, "", window.location.pathname);}catch(cause){setError(cause instanceof Error?cause.message:"Could not accept this invitation.");}finally{setBusy(false);}}}>{busy?<LoaderCircle size={17} className="spin"/>:<ArrowRight size={17}/>}<span>{busy?"Accepting invitation…":"Accept invitation"}</span></button><button className="auth-switch" onClick={()=>void logout()}>Sign out and use a different account</button></section></main>;
   if (user && activeOrganization) return <Fragment key={activeOrganization.id}>{children}</Fragment>;
   if (user && !activeOrganization) return <main className="auth-screen"><section className="auth-card"><Brand/><h1>No workspace access.</h1><p>Your account is not currently a member of an organization. Ask an organization owner to invite you.</p><button className="auth-submit" onClick={() => void logout()}>Sign out</button></section></main>;
 
@@ -154,7 +134,7 @@ function PasswordResetScreen({ token }: { token: string }) {
   }
   return <main className="auth-screen"><section className="auth-card"><Brand/><span className="auth-kicker">ACCOUNT SECURITY</span><h1>Choose a new password.</h1><p>Use at least 8 characters. Changing your password signs out other active sessions.</p>
     {error && <div className="auth-message error" role="alert">{error}</div>}{message && <div className="auth-message success" role="status">{message}</div>}
-    {!message && <form onSubmit={submit}><label>New password<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/></label><label>Confirm new password<input type="password" value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={10} maxLength={128} required/></label><button className="auth-submit" type="submit" disabled={busy || !token}>{busy?<LoaderCircle size={17} className="spin"/>:<ShieldCheck size={17}/>}<span>{busy?"Updating password…":"Update password"}</span></button></form>}
+    {!message && <form onSubmit={submit}><label>New password<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/></label><label>Confirm new password<input type="password" value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/></label><button className="auth-submit" type="submit" disabled={busy || !token}>{busy?<LoaderCircle size={17} className="spin"/>:<ShieldCheck size={17}/>}<span>{busy?"Updating password…":"Update password"}</span></button></form>}
     {message && <button className="auth-submit" onClick={()=>window.location.assign("/")}>Return to sign in</button>}
   </section></main>;
 }
