@@ -5888,6 +5888,7 @@ const supportTicketSchema = z.object({
   category: z.enum(["ACCOUNT", "TECHNICAL", "BILLING", "ONBOARDING", "OTHER"]),
   subject: z.string().trim().min(4).max(140),
   message: z.string().trim().min(15).max(4000),
+  organizationId: z.string().cuid().optional(),
 });
 const supportMessageSchema = z.object({ message: z.string().trim().min(2).max(4000) });
 const supportTicketLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
@@ -5897,9 +5898,14 @@ app.post("/api/support/tickets", requireAuth, supportTicketLimiter, asyncRoute(a
   if (!parsed.success) return res.status(400).json({ success: false, message: "Please check the support request and try again." });
   const user = await prisma.user.findUnique({ where: { id: req.userId! }, select: { id: true, name: true, email: true } });
   if (!user) return res.status(401).json({ success: false, message: "Account not found." });
+  const organizationId = parsed.data.organizationId;
+  if (organizationId) {
+    const membership = await prisma.membership.findFirst({ where: { userId: user.id, organizationId }, select: { id: true } });
+    if (!membership) return res.status(403).json({ success: false, message: "You do not have access to this workspace." });
+  }
   const reference = `NX-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
   const ticket = await prisma.supportTicket.create({
-    data: { ...parsed.data, name: user.name, email: user.email, userId: user.id, reference, messages: { create: { senderRole: "CUSTOMER", senderName: user.name, body: parsed.data.message } } },
+    data: { name: user.name, email: user.email, category: parsed.data.category, subject: parsed.data.subject, message: parsed.data.message, userId: user.id, organizationId, reference, messages: { create: { senderRole: "CUSTOMER", senderName: user.name, body: parsed.data.message } } },
     select: { id: true, reference: true, createdAt: true },
   });
   return res.status(201).json({ success: true, ticket });
@@ -5963,6 +5969,11 @@ app.post("/api/platform/support/tickets/:ticketId/messages", requireAuth, requir
     data: { ticketId: ticket.id, senderRole: "ADMIN", senderName: admin?.name || "Nexora Support", body: parsed.data.message },
   });
   await prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: "WAITING_FOR_USER" } });
+  if (ticket.userId && ticket.organizationId) {
+    const notification = { organizationId: ticket.organizationId, userId: ticket.userId, type: "SUPPORT_REPLY", title: "Nexora Support replied", message: `There is a new reply to your support request: ${ticket.subject}.`, href: "Overview" };
+    await prisma.notification.create({ data: notification });
+    await sendPushToUser(notification);
+  }
   let emailStatus = "queued";
   try {
     const emailResult = await sendNotificationEmail({
