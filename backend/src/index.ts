@@ -297,10 +297,10 @@ const requireFeature = (feature: string, minimumLevel?: string) => asyncRoute(as
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
-  password: z.string().min(10).max(128),
+  password: z.string().min(8).max(128),
   organizationName: z.string().trim().min(2).max(120),
 });
-const passwordChangeSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(10).max(128) });
+const passwordChangeSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(8).max(128) });
 const platformBootstrapSchema = z.object({ setupToken: z.string().min(32).max(256) });
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -316,7 +316,7 @@ const passwordResetRequestSchema = z.object({
 });
 const passwordResetConfirmSchema = z.object({
   token: z.string().trim().min(32).max(200),
-  password: z.string().min(10).max(128),
+  password: z.string().min(8).max(128),
 });
 
 const jobOpeningSchema = z.object({
@@ -491,13 +491,13 @@ const employeeJoinRequestSchema = z.object({
   code: z.string().trim().min(16).max(64),
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
-  password: z.string().min(10).max(128).optional(),
+  password: z.string().min(8).max(128).optional(),
 });
 const employeeJoinDecisionSchema = z.object({ decision: z.enum(["APPROVE", "REJECT"]) });
 const invitationAcceptSchema = z.object({
   token: z.string().trim().min(32).max(200),
   name: z.string().trim().min(2).max(100),
-  password: z.string().min(10).max(128),
+  password: z.string().min(8).max(128),
 });
 const existingInvitationAcceptSchema = z.object({ token: z.string().trim().min(32).max(200) });
 const employeeRoleSchema = z.object({ role: z.enum(["ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]) });
@@ -4462,7 +4462,7 @@ app.post("/api/employees/:employeeId/invite", requireAuth, requireOrganization, 
 
 app.post("/api/auth/accept-invitation", authLimiter, asyncRoute(async (req, res) => {
   const parsed = invitationAcceptSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the invitation details and password. Passwords must be at least 10 characters." });
+  if (!parsed.success) return res.status(400).json({ success: false, message: "Check the invitation details and password. Passwords must be at least 8 characters." });
   const invitation = await prisma.employeeInvitation.findUnique({ where: { tokenHash: hashToken(parsed.data.token) }, include: { employee: true, organization: true } });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) return res.status(400).json({ success: false, message: "This invitation is invalid, expired, or already used." });
   if (invitation.organization.isSuspended) return res.status(403).json({ success: false, code: "ORGANIZATION_SUSPENDED", message: "This workspace has been suspended. Contact Nexora support." });
